@@ -58,15 +58,18 @@ use crate::barrier::{
     TracedEpoch,
 };
 use crate::controller::fragment::InflightFragmentInfo;
-use crate::manager::MetaOpts;
 use crate::model::{FragmentDownstreamRelation, StreamActor, StreamJobActorsToCreate};
 use crate::rpc::metrics::GLOBAL_META_METRICS;
 use crate::stream::source_manager::SplitAssignment;
 use crate::stream::{ExtendedFragmentBackfillOrder, build_actor_connector_splits};
 
-fn snapshot_backfill_max_pending_barrier_num(opts: &MetaOpts) -> usize {
-    opts.in_flight_barrier_nums
-        .saturating_mul(opts.snapshot_backfill_barrier_amplification_factor.max(1))
+/// The maximum number of upstream barriers a snapshot backfill partial graph may queue before
+/// the upstream is back-pressured.
+pub fn snapshot_backfill_max_pending_barrier_num(
+    in_flight_barrier_nums: usize,
+    snapshot_backfill_barrier_amplification_factor: usize,
+) -> usize {
+    in_flight_barrier_nums.saturating_mul(snapshot_backfill_barrier_amplification_factor.max(1))
 }
 
 #[derive(Debug)]
@@ -221,7 +224,10 @@ impl CreatingStreamingJobControl {
             .opts
             .snapshot_backfill_finish_max_lagged_barriers;
         let opts = &partial_graph_manager.control_stream_manager().env.opts;
-        let max_pending_barrier_num = snapshot_backfill_max_pending_barrier_num(opts);
+        let max_pending_barrier_num = snapshot_backfill_max_pending_barrier_num(
+            opts.in_flight_barrier_nums,
+            opts.snapshot_backfill_barrier_amplification_factor,
+        );
 
         let IndependentCheckpointJobControl::CreatingStreamingJob(job) = entry.insert(
             IndependentCheckpointJobControl::CreatingStreamingJob(Self {
@@ -702,7 +708,10 @@ impl CreatingStreamingJobControl {
             .opts
             .snapshot_backfill_finish_max_lagged_barriers;
         let opts = &partial_graph_recoverer.control_stream_manager().env.opts;
-        let max_pending_barrier_num = snapshot_backfill_max_pending_barrier_num(opts);
+        let max_pending_barrier_num = snapshot_backfill_max_pending_barrier_num(
+            opts.in_flight_barrier_nums,
+            opts.snapshot_backfill_barrier_amplification_factor,
+        );
 
         partial_graph_recoverer.recover_graph(
             partial_graph_id,
@@ -1154,20 +1163,13 @@ mod tests {
 
     #[test]
     fn test_snapshot_backfill_max_pending_barrier_num() {
-        let mut opts = MetaOpts::test(false);
-        opts.in_flight_barrier_nums = 10;
-
-        opts.snapshot_backfill_barrier_amplification_factor = 0;
-        assert_eq!(snapshot_backfill_max_pending_barrier_num(&opts), 10);
-
-        opts.snapshot_backfill_barrier_amplification_factor = 1;
-        assert_eq!(snapshot_backfill_max_pending_barrier_num(&opts), 10);
-
-        opts.snapshot_backfill_barrier_amplification_factor = 10;
-        assert_eq!(snapshot_backfill_max_pending_barrier_num(&opts), 100);
-
-        opts.in_flight_barrier_nums = usize::MAX;
-        assert_eq!(snapshot_backfill_max_pending_barrier_num(&opts), usize::MAX);
+        assert_eq!(snapshot_backfill_max_pending_barrier_num(10, 0), 10);
+        assert_eq!(snapshot_backfill_max_pending_barrier_num(10, 1), 10);
+        assert_eq!(snapshot_backfill_max_pending_barrier_num(10, 10), 100);
+        assert_eq!(
+            snapshot_backfill_max_pending_barrier_num(usize::MAX, 10),
+            usize::MAX
+        );
     }
 
     #[test]
