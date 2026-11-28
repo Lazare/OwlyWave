@@ -47,8 +47,19 @@
 //!   order, partition, window function arguments or predicate) picks the same rows whatever the
 //!   value, and passes the columns of each picked row through: `f` of the value of a picked row is
 //!   the same computed before or after the operator. No `NULL` is added by them.
+//!
+//! Through filters (`batch_narrow_values_through_filters`, `streaming_narrow_values_through_filters`):
+//! a filter right above a top-n, a deduplication or a window (through projections that only select
+//! columns) that reads the value through narrowing functions only, `Filter(f(x) = 'a')`, keeps the
+//! value above the operator although nothing else reads it. [`NarrowValueFilterRule`] (when
+//! nothing above the filter reads the value) and [`NarrowValuePushRule`] (for a projection above
+//! the filter that reads the value through narrowing functions only, too) compute the functions
+//! below the operator, which then passes the narrow value instead of the whole one. The filter
+//! itself stays where it is: it tests the same `f(x)` of the same rows, computed one operator
+//! lower (the operator does not read `x`, and the functions cannot fail on the rows that it drops).
 
 use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
 
 use fixedbitset::FixedBitSet;
 use itertools::Itertools;
@@ -58,6 +69,7 @@ use risingwave_expr::aggregate::{AggType, PbAggKind};
 use risingwave_pb::plan_common::JoinType;
 
 use super::ProjectMergeRule;
+use super::cost_based_join_ordering_rule::RequiredColumns;
 use super::prelude::{PlanRef, *};
 use crate::expr::{
     Expr, ExprImpl, ExprRewriter, ExprType, ExprVisitor, FunctionCall, InputRef, Literal,
@@ -634,11 +646,23 @@ impl Rule<Logical> for NarrowValueProjectMergeRule {
 /// each branch, and those it applies to a wide column of one side of a join into that side, when
 /// the projection reads the column only through them (and the join does not compare it). The
 /// union, the join, and the aggregations below them then carry the narrow value only.
-pub struct NarrowValuePushRule {}
+pub struct NarrowValuePushRule {
+    /// `*_narrow_values_through_filters`: also through a filter that reads the value.
+    through_filters: bool,
+}
 
 impl NarrowValuePushRule {
     pub fn create() -> BoxedRule {
-        Box::new(NarrowValuePushRule {})
+        Box::new(NarrowValuePushRule {
+            through_filters: false,
+        })
+    }
+
+    /// With `*_narrow_values_through_filters`.
+    pub fn create_through_filters() -> BoxedRule {
+        Box::new(NarrowValuePushRule {
+            through_filters: true,
+        })
     }
 }
 
@@ -676,7 +700,13 @@ impl Rule<Logical> for NarrowValuePushRule {
             // outputs.
             let project = plan.as_logical_project()?;
             let input = project.input();
-            Self::push(project, &|col| from_value_agg(&input, col))
+            Self::push(project, &|col| from_value_agg(&input, col)).or_else(|| {
+                if self.through_filters {
+                    push_below_filtered_row_operator(project)
+                } else {
+                    None
+                }
+            })
         }
     }
 }
@@ -1018,6 +1048,190 @@ impl NarrowValuePushRule {
             .map(|e| rewriter.rewrite_expr(e.clone()))
             .collect();
         Some(LogicalProject::create(new_join.into(), exprs))
+    }
+}
+
+/// A top-n, a deduplication or a window below `plan`, through projections that only select
+/// columns, with, for each column of `plan`, the column of the operator that it passes through.
+fn below_selections(plan: PlanRef) -> Option<(PlanRef, Vec<usize>)> {
+    let mut map: Vec<usize> = (0..plan.schema().len()).collect();
+    let mut node = plan;
+    while let Some(project) = node.as_logical_project()
+        && project.is_all_inputref()
+    {
+        map = map
+            .iter()
+            .map(|&i| project.exprs()[i].as_input_ref().unwrap().index())
+            .collect();
+        node = project.input();
+    }
+    (node.as_logical_top_n().is_some()
+        || node.as_logical_dedup().is_some()
+        || node.as_logical_over_window().is_some())
+    .then_some((node, map))
+}
+
+/// The narrowing functions of `exprs` (over the columns of `op`, a top-n, a deduplication or a
+/// window) that read a wide column of the input of `op` coming from a value aggregate, that `op`
+/// does not read, that `skip` does not exclude, and that `exprs` read through narrowing functions
+/// only. Returns `op` with them computed below it (at the end of its input columns, the results of
+/// a window after them), the number of columns of its input, and the functions.
+fn narrow_below_operator(
+    op: &PlanRef,
+    exprs: &[ExprImpl],
+    skip: &dyn Fn(usize) -> bool,
+) -> Option<(PlanRef, usize, Vec<ExprImpl>)> {
+    if op.as_logical_filter().is_some() {
+        return None;
+    }
+    let (input_len, read) = row_operator_reads(op)?;
+    let types = op.schema().data_types();
+    let col_num = types.len();
+    let mut units = vec![];
+    for (col, data_type) in types.iter().enumerate().take(input_len) {
+        if !is_wide(data_type) || read.contains(col) || skip(col) || !from_value_agg(op, col) {
+            continue;
+        }
+        let narrowing = Narrowing {
+            col,
+            col_num,
+            null_on_null: false,
+        };
+        if let Some(col_units) = narrowing.units(exprs) {
+            units.extend(col_units);
+        }
+    }
+    if units.is_empty() {
+        return None;
+    }
+    let below = op.inputs()[0].clone();
+    let new_op = op.clone_root_with_inputs(&[project_with(below, units.clone())]);
+    Some((new_op, input_len, units))
+}
+
+/// Rewrites expressions over the columns of an operator into expressions over the columns of the
+/// operator returned by [`narrow_below_operator`]: the functions become the new columns.
+struct OverNarrowed {
+    input_len: usize,
+    extra: usize,
+    rewriter: ReplaceUnits,
+}
+
+impl OverNarrowed {
+    fn new(input_len: usize, units: &[ExprImpl]) -> Self {
+        let replacements = units
+            .iter()
+            .enumerate()
+            .map(|(k, unit)| {
+                (
+                    unit.clone(),
+                    InputRef::new(input_len + k, unit.return_type()).into(),
+                )
+            })
+            .collect();
+        OverNarrowed {
+            input_len,
+            extra: units.len(),
+            rewriter: ReplaceUnits(replacements),
+        }
+    }
+
+    fn column(&self, col: usize) -> usize {
+        if col < self.input_len {
+            col
+        } else {
+            col + self.extra
+        }
+    }
+
+    fn rewrite(&mut self, expr: &ExprImpl) -> ExprImpl {
+        // The functions read columns of the input only, which keep their index.
+        let (input_len, extra) = (self.input_len, self.extra);
+        let shifted =
+            Renumber(|i| if i < input_len { i } else { i + extra }).rewrite_expr(expr.clone());
+        self.rewriter.rewrite_expr(shifted)
+    }
+}
+
+/// `*_narrow_values_through_filters`: the same as `NarrowValuePushRule::push_below_row_operator`,
+/// for a projection above a filter that reads the value too, right above a top-n, a deduplication
+/// or a window (through projections that only select columns): the narrowing functions of the
+/// projection and of the filter are computed below the operator.
+fn push_below_filtered_row_operator(project: &LogicalProject) -> Option<PlanRef> {
+    let input = project.input();
+    let filter = input.as_logical_filter()?;
+    let (op, to_op) = below_selections(filter.input())?;
+    let over_op = |e: &ExprImpl| Renumber(|i| to_op[i]).rewrite_expr(e.clone());
+    let exprs: Vec<ExprImpl> = project.exprs().iter().map(over_op).collect();
+    let predicate: Vec<ExprImpl> = filter
+        .predicate()
+        .conjunctions
+        .iter()
+        .map(over_op)
+        .collect();
+    let all: Vec<ExprImpl> = exprs.iter().chain(&predicate).cloned().collect();
+    let (new_op, input_len, units) = narrow_below_operator(&op, &all, &|_| false)?;
+    let mut over_narrowed = OverNarrowed::new(input_len, &units);
+    let new_filter = LogicalFilter::new(
+        new_op,
+        Condition {
+            conjunctions: predicate.iter().map(|e| over_narrowed.rewrite(e)).collect(),
+        },
+    );
+    let exprs = exprs.iter().map(|e| over_narrowed.rewrite(e)).collect();
+    Some(LogicalProject::create(new_filter.into(), exprs))
+}
+
+/// `*_narrow_values_through_filters`: a filter right above a top-n, a deduplication or a window
+/// (through projections that only select columns) that reads a wide value through narrowing
+/// functions only, when nothing above the filter reads the value: the functions are computed below
+/// the operator, the filter reads their results, and the value is left for the column pruning to
+/// remove. See the module documentation.
+pub struct NarrowValueFilterRule {
+    /// The columns of each node that the nodes above it read.
+    required: Arc<RequiredColumns>,
+}
+
+impl NarrowValueFilterRule {
+    pub fn create(required: Arc<RequiredColumns>) -> BoxedRule {
+        Box::new(NarrowValueFilterRule { required })
+    }
+}
+
+impl Rule<Logical> for NarrowValueFilterRule {
+    fn apply(&self, plan: PlanRef) -> Option<PlanRef> {
+        let filter = plan.as_logical_filter()?;
+        // A node created since the columns were collected is left alone.
+        let required = self.required.get(&plan.id())?;
+        let (op, to_op) = below_selections(filter.input())?;
+        let predicate: Vec<ExprImpl> = filter
+            .predicate()
+            .conjunctions
+            .iter()
+            .map(|e| Renumber(|i| to_op[i]).rewrite_expr(e.clone()))
+            .collect();
+        // The columns of the operator that the nodes above the filter read.
+        let read_above: HashSet<usize> = required.iter().map(|&c| to_op[c]).collect();
+        let (new_op, input_len, units) =
+            narrow_below_operator(&op, &predicate, &|col| read_above.contains(&col))?;
+        let mut over_narrowed = OverNarrowed::new(input_len, &units);
+        let new_filter: PlanRef = LogicalFilter::new(
+            new_op,
+            Condition {
+                conjunctions: predicate.iter().map(|e| over_narrowed.rewrite(e)).collect(),
+            },
+        )
+        .into();
+        // The columns of the filter as they were (the value included, unused above).
+        let types = new_filter.schema().data_types();
+        let exprs = to_op
+            .iter()
+            .map(|&c| {
+                let index = over_narrowed.column(c);
+                InputRef::new(index, types[index].clone()).into()
+            })
+            .collect();
+        Some(LogicalProject::create(new_filter, exprs))
     }
 }
 
