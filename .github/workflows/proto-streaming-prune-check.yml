@@ -204,8 +204,8 @@ jobs:
 
   tests:
     # The differential tests to run are listed in `.github/proto-differential-tests.txt`, one per
-    # line: `<name> <file under e2e_test/streaming without .slt> <minutes>`. A branch that works on
-    # one rule lists only its own test.
+    # line: `<name> <file under e2e_test/streaming without .slt> <minutes> [<node config file>]`. A
+    # branch that works on one rule lists only its own test.
     name: List the differential tests
     runs-on: ubuntu-24.04
     outputs:
@@ -220,7 +220,8 @@ jobs:
           for line in open('.github/proto-differential-tests.txt'):
               fields = line.split()
               if fields and not fields[0].startswith('#'):
-                  tests.append({'name': fields[0], 'file': fields[1], 'minutes': int(fields[2])})
+                  tests.append({'name': fields[0], 'file': fields[1], 'minutes': int(fields[2]),
+                                'config': fields[3] if len(fields) > 3 else ''})
           print('matrix=' + json.dumps(tests))
           PY
 
@@ -290,7 +291,17 @@ jobs:
       - name: Start a single node
         run: |
           mkdir -p "$RUNNER_TEMP/e2e"
-          nohup ./target/debug/risingwave single_node > "$RUNNER_TEMP/e2e/node.log" 2>&1 &
+          CONFIG='${{ matrix.test.config }}'
+          if [ -n "$CONFIG" ]; then
+            # A node configuration of the test (e.g. selective barriers): log the plans of the
+            # selective barrier planner (fragments left without the barrier).
+            cp "$CONFIG" "$RUNNER_TEMP/e2e/node-config.toml"
+            export RUST_LOG="info,risingwave_meta::barrier::checkpoint::selective=debug"
+            nohup ./target/debug/risingwave single_node --config-path "$CONFIG" \
+              > "$RUNNER_TEMP/e2e/node.log" 2>&1 &
+          else
+            nohup ./target/debug/risingwave single_node > "$RUNNER_TEMP/e2e/node.log" 2>&1 &
+          fi
           for _ in $(seq 1 120); do
             if (exec 3<>/dev/tcp/127.0.0.1/4566) 2>/dev/null; then echo ready; exit 0; fi
             sleep 2
@@ -314,6 +325,9 @@ jobs:
           grep -a -c 'pruned the sub-plans proven empty' "$RUNNER_TEMP/e2e/node.log" || true
           echo "memory contexts dropped with a negative usage:"
           grep -a -c 'memory context dropped with a negative usage' "$RUNNER_TEMP/e2e/node.log" || true
+          echo "selective barrier plans (all, with sleeping fragments):"
+          grep -a -c 'selective barrier plan' "$RUNNER_TEMP/e2e/node.log" || true
+          grep -a 'selective barrier plan' "$RUNNER_TEMP/e2e/node.log" | grep -a -v -c 'sleeping=0' || true
 
       - name: Upload the logs
         if: ${{ always() }}

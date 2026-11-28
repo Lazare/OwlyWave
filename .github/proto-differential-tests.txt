@@ -1,3 +1,4 @@
-# Differential tests run by `proto-streaming-prune-check.yml`: <name> <path under e2e_test, e.g. streaming/x or batch/x> <minutes>.
-lastseen streaming/last_seen_value_reordering 60
-setopfilters streaming/merge_set_operation_filters 60
+# Differential tests run by `proto-streaming-prune-check.yml`: <name> <path under e2e_test, e.g. streaming/x or batch/x> <minutes> [<node config file>].
+lastseen-selbar streaming/last_seen_value_selective 60 .github/proto-node-configs/selective-on.toml
+lastseen-selbar-cf12 streaming/last_seen_value_selective 60 .github/proto-node-configs/selective-on-cf12.toml
+lastseen-evict streaming/last_seen_value_reordering 90 .github/proto-node-configs/agg-mid-epoch-eviction.toml
