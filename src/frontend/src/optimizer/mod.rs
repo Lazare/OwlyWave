@@ -25,6 +25,8 @@ pub use plan_node::{Explain, LogicalPlanRef, PlanRef};
 
 pub mod property;
 
+// Batch spool (`batch_share_identical_subplans`).
+mod batch_share_subplans;
 mod delta_join_solver;
 mod heuristic_optimizer;
 mod plan_rewriter;
@@ -70,6 +72,8 @@ use risingwave_common::util::column_index_mapping::ColIndexMapping;
 use risingwave_common::util::iter_util::ZipEqDebug;
 use risingwave_connector::WithPropertiesExt;
 use risingwave_connector::sink::catalog::SinkFormatDesc;
+// Nullability of the columns of a logical plan, for the planning of `NOT IN`.
+pub(crate) use rule::is_never_null;
 
 use self::heuristic_optimizer::ApplyOrder;
 use self::plan_node::generic::{self, PhysicalPlanRef};
@@ -466,6 +470,19 @@ impl BatchOptimizedLogicalPlanRoot {
             ApplyOrder::BottomUp,
         ))?;
 
+        // Rule `BatchLimitDistinctRule` (`batch_limit_distinct`): a limit over a distinct reads the
+        // distinct values with an operator that stops after `limit + offset` values, also put into
+        // the branches of a `UNION ALL` below the distinct. On the physical plan before its
+        // distribution, which then splits the operator in two phases where its input is
+        // distributed.
+        if ctx.session_ctx().config().batch_limit_distinct() {
+            plan = plan.optimize_by_rules(&OptimizationStage::<Batch>::new(
+                "Limit Distinct",
+                vec![BatchLimitDistinctRule::create()],
+                ApplyOrder::TopDown,
+            ))?;
+        }
+
         // Inline session timezone
         plan = inline_session_timezone_in_exprs(ctx.clone(), plan)?;
 
@@ -588,6 +605,19 @@ impl BatchPlanRoot {
             ApplyOrder::BottomUp,
         ))?;
 
+        // Batch spool (`batch_share_identical_subplans`): compute once per task the identical
+        // sub-plans of a stage. Last, on the final distribution of the plan.
+        let plan = if plan
+            .ctx()
+            .session_ctx()
+            .config()
+            .batch_share_identical_subplans()
+        {
+            batch_share_subplans::share_identical_batch_subplans(plan)
+        } else {
+            plan
+        };
+
         Ok(plan)
     }
 
@@ -627,6 +657,19 @@ impl BatchPlanRoot {
             vec![BatchPushLimitToScanRule::create()],
             ApplyOrder::BottomUp,
         ))?;
+
+        // Batch spool (`batch_share_identical_subplans`): compute once per task the identical
+        // sub-plans of a stage. Last, on the final distribution of the plan.
+        let plan = if plan
+            .ctx()
+            .session_ctx()
+            .config()
+            .batch_share_identical_subplans()
+        {
+            batch_share_subplans::share_identical_batch_subplans(plan)
+        } else {
+            plan
+        };
 
         Ok(plan)
     }

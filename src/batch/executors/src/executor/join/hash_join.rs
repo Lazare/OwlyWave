@@ -34,6 +34,7 @@ use risingwave_common::util::iter_util::ZipEqFast;
 use risingwave_common_estimate_size::EstimateSize;
 use risingwave_expr::expr::{BoxedExpression, build_from_prost};
 use risingwave_pb::Message;
+use risingwave_pb::batch_plan::PlanNode as PbPlanNode;
 use risingwave_pb::batch_plan::plan_node::NodeBody;
 use risingwave_pb::data::DataChunk as PbDataChunk;
 
@@ -103,7 +104,48 @@ pub struct HashJoinExecutor<K> {
     /// Where the join takes the memory of the build rows that spilling cannot split, once its
     /// own memory is exhausted. See [`UnsplittableMemory`].
     unsplittable_memory: Option<UnsplittableMemory>,
+    /// Whether the probe side runs entirely in this task: it reads nothing from other tasks (no
+    /// exchange). It may then be left unexecuted, see [`output_needs_probe_side`].
+    probe_side_in_task: bool,
     _phantom: PhantomData<K>,
+}
+
+/// Whether the output of a join may hold rows that depend on its probe (left) side, once its
+/// build (right) side is known to hold `build_row_count` rows, of which none has a join key that
+/// can match (`no_matching_key`: the hash map is empty).
+///
+/// When it can not, the join outputs nothing, whatever the probe side:
+///
+/// - inner (and as-of inner), left semi and right semi joins only output rows that match, and
+///   no probe row can match a build key when there is none;
+/// - right outer and right anti joins output (some of) the build rows, and there is none.
+///
+/// The other joins output the probe rows that match nothing (left outer, left anti, full outer,
+/// as-of left outer), and the right outer and anti joins output the build rows whose key can not
+/// match: those need the probe side.
+fn output_needs_probe_side(
+    join_type: JoinType,
+    build_row_count: usize,
+    no_matching_key: bool,
+) -> bool {
+    match join_type {
+        JoinType::Inner | JoinType::AsOfInner | JoinType::LeftSemi | JoinType::RightSemi => {
+            !no_matching_key
+        }
+        JoinType::RightOuter | JoinType::RightAnti => build_row_count > 0,
+        JoinType::LeftOuter
+        | JoinType::LeftAnti
+        | JoinType::FullOuter
+        | JoinType::AsOfLeftOuter => true,
+    }
+}
+
+/// Whether a batch plan node reads from other tasks: it, or a node below it, is an exchange.
+fn reads_other_tasks(plan_node: &PbPlanNode) -> bool {
+    matches!(
+        plan_node.node_body,
+        Some(NodeBody::Exchange(_) | NodeBody::MergeSortExchange(_))
+    ) || plan_node.children.iter().any(reads_other_tasks)
 }
 
 /// Creates the memory of the build rows of a join that spilling cannot split, because they share
@@ -161,6 +203,27 @@ impl<K: HashKey> SingleBuildKey<K> {
         self.checked_chunks = build_side.len();
         true
     }
+}
+
+/// When the join needs memory, before it spills or waits: compacts the kept slices of shared
+/// columns that no other chunk shares any more and of which fewer than half of the rows are
+/// visible. The other consumers of the columns spilled, ended or dropped them: copying the visible
+/// rows frees the rest. The consumers of a stage run the same plan and usually keep their slices
+/// at the same time: a slice that others still share is never copied, which would only duplicate
+/// it. Returns whether memory was released.
+fn compact_sole_held_slices(build_side: &mut [DataChunk], mem_ctx: &MemoryContext) -> bool {
+    let mut released = false;
+    for chunk in build_side.iter_mut() {
+        if chunk.is_sole_holder_of_shared_memory() && chunk.cardinality() * 2 < chunk.capacity() {
+            let before = chunk.kept_bytes() as i64;
+            let compacted = std::mem::replace(chunk, DataChunk::new_dummy(0)).compact_vis();
+            let after = compacted.estimated_heap_size() as i64;
+            *chunk = compacted;
+            mem_ctx.force_add(after - before);
+            released = true;
+        }
+    }
+    released
 }
 
 /// Takes `bytes` from the memory of the query for a join that cannot reduce its memory by
@@ -624,10 +687,20 @@ impl<K: HashKey> HashJoinExecutor<K> {
             let build_chunk = build_chunk?;
             if build_chunk.cardinality() > 0 {
                 build_row_count += build_chunk.cardinality();
-                let chunk_estimated_heap_size = build_chunk.estimated_heap_size();
+                // A slice of an exchange is counted for its share of the columns that it shares
+                // with the slices of the other consumers (`DataChunk::kept_bytes`).
+                let chunk_estimated_heap_size = build_chunk.kept_bytes();
+                let mut granted = self.mem_ctx.add(chunk_estimated_heap_size as i64);
+                if !granted && compact_sole_held_slices(&mut build_side, &self.mem_ctx) {
+                    granted = self.mem_ctx.add(chunk_estimated_heap_size as i64);
+                }
+                if granted {
+                    // Counted here: no longer in the shared count of the columns.
+                    build_chunk.adopt_shared_memory();
+                }
                 // push build_chunk to build_side before checking memory limit, otherwise we will lose that chunk when spilling.
                 build_side.push(build_chunk);
-                if !self.mem_ctx.add(chunk_estimated_heap_size as i64) && check_memory {
+                if !granted && check_memory {
                     if self.spill_backend.is_none() {
                         Err(BatchError::OutOfMemory(self.mem_ctx.mem_limit()))?;
                     }
@@ -711,6 +784,17 @@ impl<K: HashKey> HashJoinExecutor<K> {
             }
         }
 
+        // The build side holds no key that can match (or no row at all): for some join types the
+        // output is empty whatever the probe side, which is then not executed. Only when the probe
+        // side runs entirely in this task: an exchange that is never read would leave the tasks
+        // that feed it waiting to send their rows.
+        if !need_to_spill
+            && self.probe_side_in_task
+            && !output_needs_probe_side(self.join_type, build_row_count, hash_map.is_empty())
+        {
+            return Ok(());
+        }
+
         if need_to_spill {
             // A spilling version of hash join based on the RFC: Spill Hash Join https://github.com/risingwavelabs/rfcs/pull/91
             // When HashJoinExecutor told memory is insufficient, JoinSpillManager will start to partition the hash table and spill to disk.
@@ -738,7 +822,7 @@ impl<K: HashKey> HashJoinExecutor<K> {
             let tracked_chunks = build_side.len() - last_build_chunk_untracked as usize;
             let tracked_chunk_bytes: i64 = build_side[..tracked_chunks]
                 .iter()
-                .map(|chunk| chunk.estimated_heap_size() as i64)
+                .map(|chunk| chunk.kept_bytes() as i64)
                 .sum();
             self.mem_ctx
                 .add(-(mem_added_by_hash_table + tracked_chunk_bytes - unsplittable_bytes));
@@ -837,7 +921,9 @@ impl<K: HashKey> HashJoinExecutor<K> {
                     self.shutdown_rx.clone(),
                     self.mem_ctx.clone(),
                 )
-                .with_unsplittable_memory(self.unsplittable_memory.clone());
+                .with_unsplittable_memory(self.unsplittable_memory.clone())
+                // The probe side of a partition is read from a spill file of this task.
+                .with_probe_side_in_task(true);
 
                 debug!(
                     "create sub_hash_join {} for hash_join {} to spill",
@@ -2504,6 +2590,13 @@ impl BoxedExecutorBuilder for HashJoinExecutor<()> {
 
         let identity = context.plan_node().get_identity().clone();
 
+        // The probe side is the left child.
+        let probe_side_in_task = context
+            .plan_node()
+            .children
+            .first()
+            .is_some_and(|probe| !reads_other_tasks(probe));
+
         let asof_desc = hash_join_node
             .asof_desc
             .map(|desc| AsOfDesc::from_protobuf(&desc))
@@ -2537,6 +2630,7 @@ impl BoxedExecutorBuilder for HashJoinExecutor<()> {
                 let identity = identity.clone();
                 Arc::new(move || context.create_executor_memory(&identity))
             },
+            probe_side_in_task,
         }
         .dispatch())
     }
@@ -2560,6 +2654,7 @@ struct HashJoinExecutorArgs {
     shutdown_rx: ShutdownToken,
     mem_ctx: MemoryContext,
     unsplittable_memory: UnsplittableMemory,
+    probe_side_in_task: bool,
 }
 
 impl HashKeyDispatcher for HashJoinExecutorArgs {
@@ -2584,7 +2679,8 @@ impl HashKeyDispatcher for HashJoinExecutorArgs {
                 self.shutdown_rx,
                 self.mem_ctx,
             )
-            .with_unsplittable_memory(Some(self.unsplittable_memory)),
+            .with_unsplittable_memory(Some(self.unsplittable_memory))
+            .with_probe_side_in_task(self.probe_side_in_task),
         )
     }
 
@@ -2693,6 +2789,7 @@ impl<K> HashJoinExecutor<K> {
             spill_depth,
             mem_ctx,
             unsplittable_memory: None,
+            probe_side_in_task: false,
             _phantom: PhantomData,
         }
     }
@@ -2705,6 +2802,14 @@ impl<K> HashJoinExecutor<K> {
         unsplittable_memory: Option<UnsplittableMemory>,
     ) -> Self {
         self.unsplittable_memory = unsplittable_memory;
+        self
+    }
+
+    /// Tells the join that its probe side reads nothing from other tasks, so that it may leave
+    /// it unexecuted when its build side holds no key that can match, see
+    /// [`output_needs_probe_side`].
+    pub fn with_probe_side_in_task(mut self, probe_side_in_task: bool) -> Self {
+        self.probe_side_in_task = probe_side_in_task;
         self
     }
 }
@@ -4609,5 +4714,205 @@ mod tests {
         let test_fixture = TestFixture::with_join_type(JoinType::RightSemi);
         test_fixture.do_test_shutdown(false).await;
         test_fixture.do_test_shutdown(true).await;
+    }
+
+    /// A kept slice of shared columns is copied only once no other chunk shares them, and only
+    /// when fewer than half of its rows are visible.
+    #[test]
+    fn test_compact_sole_held_slices() {
+        use std::sync::Arc;
+
+        use risingwave_common::array::{Array, I64Array};
+        use risingwave_common::bitmap::Bitmap;
+        use risingwave_common::memory::SharedChunkMemory;
+        use risingwave_common_estimate_size::EstimateSize;
+
+        let query = MemoryContext::root(LabelGuardedIntGauge::test_int_gauge::<4>(), u64::MAX);
+        let join = MemoryContext::new(
+            Some(query.clone()),
+            LabelGuardedIntGauge::test_int_gauge::<4>(),
+        );
+        let block = DataChunk::new(vec![I64Array::from_iter(0..1000i64).into_ref()], 1000);
+        let bytes = block.estimated_heap_size() as i64;
+        let block =
+            block.with_shared_memory(Arc::new(SharedChunkMemory::new(query.clone(), bytes)));
+        let quarter = (0..1000).map(|i| i % 4 == 0).collect::<Vec<_>>();
+        let others = quarter.iter().map(|v| !v).collect::<Vec<_>>();
+        // The join keeps a quarter of the rows, another consumer the rest.
+        let kept = block.with_visibility(Bitmap::from_bool_slice(&quarter));
+        let other = block.with_visibility(Bitmap::from_bool_slice(&others));
+        drop(block);
+        assert!(join.add(kept.kept_bytes() as i64));
+        kept.adopt_shared_memory();
+        assert_eq!(query.get_bytes_used(), bytes);
+        let mut build_side = vec![kept];
+        // Shared with the other consumer: never copied.
+        assert!(!super::compact_sole_held_slices(&mut build_side, &join));
+        assert_eq!(build_side[0].capacity(), 1000);
+        // The other consumer is done: the hidden rows are freed by a copy of the visible ones.
+        drop(other);
+        assert!(super::compact_sole_held_slices(&mut build_side, &join));
+        assert_eq!(build_side[0].capacity(), 250);
+        assert!(build_side[0].shared_memory().is_none());
+        assert_eq!(
+            query.get_bytes_used(),
+            build_side[0].estimated_heap_size() as i64
+        );
+        assert_eq!(build_side[0].column_at(0).as_int64().value_at(1), Some(4));
+        drop(build_side);
+        drop(join);
+        assert_eq!(query.get_bytes_used(), 0);
+    }
+
+    /// A probe side that records whether it was executed.
+    struct ProbeSpy {
+        inner: MockExecutor,
+        executed: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    }
+
+    impl Executor for ProbeSpy {
+        fn schema(&self) -> &Schema {
+            self.inner.schema()
+        }
+
+        fn identity(&self) -> &str {
+            "ProbeSpy"
+        }
+
+        fn execute(self: Box<Self>) -> crate::executor::BoxedDataChunkStream {
+            self.executed
+                .store(true, std::sync::atomic::Ordering::SeqCst);
+            Box::new(self.inner).execute()
+        }
+    }
+
+    /// Joins three probe rows (`1`, `2`, `NULL`) with the given build rows, with or without a
+    /// probe side that runs in the task. Returns the number of output rows and whether the probe
+    /// side was executed.
+    async fn join_with_build_side(
+        join_type: JoinType,
+        build: Option<&str>,
+        probe_side_in_task: bool,
+    ) -> (usize, bool) {
+        let schema = Schema {
+            fields: vec![Field::unnamed(DataType::Int32)],
+        };
+        let probe = MockExecutor::with_chunk(
+            DataChunk::from_pretty(
+                "i
+                 1
+                 2
+                 .",
+            ),
+            schema.clone(),
+        );
+        let executed = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let probe = Box::new(ProbeSpy {
+            inner: probe,
+            executed: executed.clone(),
+        });
+        let mut build_executor = MockExecutor::new(schema);
+        if let Some(build) = build {
+            build_executor.add(DataChunk::from_pretty(build));
+        }
+        let output_indices = match join_type {
+            JoinType::LeftSemi | JoinType::LeftAnti | JoinType::RightSemi | JoinType::RightAnti => {
+                vec![0]
+            }
+            _ => vec![0, 1],
+        };
+        let join = Box::new(
+            HashJoinExecutor::<Key32>::new(
+                join_type,
+                output_indices,
+                probe,
+                Box::new(build_executor),
+                vec![0],
+                vec![0],
+                vec![false],
+                None,
+                "HashJoinExecutor".to_owned(),
+                CHUNK_SIZE,
+                None,
+                None,
+                BatchSpillMetrics::for_test(),
+                ShutdownToken::empty(),
+                MemoryContext::none(),
+            )
+            .with_probe_side_in_task(probe_side_in_task),
+        );
+        let mut rows = 0;
+        #[for_await]
+        for chunk in join.execute() {
+            rows += chunk.unwrap().cardinality();
+        }
+        (rows, executed.load(std::sync::atomic::Ordering::SeqCst))
+    }
+
+    /// An empty build side: the joins whose output can not depend on the probe side do not
+    /// execute it.
+    #[tokio::test]
+    async fn test_empty_build_side_skips_probe_side() {
+        for join_type in [
+            JoinType::Inner,
+            JoinType::LeftSemi,
+            JoinType::RightSemi,
+            JoinType::RightOuter,
+            JoinType::RightAnti,
+        ] {
+            assert_eq!(
+                join_with_build_side(join_type, None, true).await,
+                (0, false),
+                "{join_type:?}"
+            );
+            // Not when the probe side reads from other tasks.
+            assert_eq!(
+                join_with_build_side(join_type, None, false).await,
+                (0, true),
+                "{join_type:?}"
+            );
+        }
+        // The probe rows are output without a match.
+        for join_type in [JoinType::LeftOuter, JoinType::LeftAnti, JoinType::FullOuter] {
+            assert_eq!(
+                join_with_build_side(join_type, None, true).await,
+                (3, true),
+                "{join_type:?}"
+            );
+        }
+    }
+
+    /// Build rows whose keys are all `NULL` match nothing: the inner and semi joins do not execute
+    /// the probe side, the right outer and anti joins output the build rows after reading it.
+    #[tokio::test]
+    async fn test_build_side_without_matching_key() {
+        let build = Some(
+            "i
+             .
+             .",
+        );
+        for join_type in [JoinType::Inner, JoinType::LeftSemi, JoinType::RightSemi] {
+            assert_eq!(
+                join_with_build_side(join_type, build, true).await,
+                (0, false),
+                "{join_type:?}"
+            );
+        }
+        for join_type in [JoinType::RightOuter, JoinType::RightAnti] {
+            assert_eq!(
+                join_with_build_side(join_type, build, true).await,
+                (2, true),
+                "{join_type:?}"
+            );
+        }
+        // A build side with a matching key: the probe side is read.
+        let build = Some(
+            "i
+             2",
+        );
+        assert_eq!(
+            join_with_build_side(JoinType::Inner, build, true).await,
+            (1, true)
+        );
     }
 }

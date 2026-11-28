@@ -30,10 +30,11 @@ use super::{
 use crate::error::{ErrorCode, Result, RwError};
 use crate::expr::{
     AggCall, Expr, ExprImpl, ExprRewriter, ExprType, ExprVisitor, FunctionCall, InputRef, Literal,
-    OrderBy, OrderByExpr, WindowFunction,
+    OrderBy, OrderByExpr, SubqueryKind, WindowFunction,
 };
 use crate::optimizer::plan_node::expr_visitable::ExprVisitable;
 use crate::optimizer::plan_node::generic::GenericPlanNode;
+use crate::optimizer::plan_node::logical_union::input_to_stream_for_required_dist;
 use crate::optimizer::plan_node::stream_global_approx_percentile::StreamGlobalApproxPercentile;
 use crate::optimizer::plan_node::stream_local_approx_percentile::StreamLocalApproxPercentile;
 use crate::optimizer::plan_node::stream_row_merge::StreamRowMerge;
@@ -1060,7 +1061,7 @@ impl ExprRewriter for LogicalAggBuilder {
         }
     }
 
-    fn rewrite_subquery(&mut self, subquery: crate::expr::Subquery) -> ExprImpl {
+    fn rewrite_subquery(&mut self, mut subquery: crate::expr::Subquery) -> ExprImpl {
         if subquery.is_correlated_by_depth(0) {
             self.error = Some(
                 not_implemented!(
@@ -1070,6 +1071,14 @@ impl ExprRewriter for LogicalAggBuilder {
                 .into(),
             );
         }
+        // The expression compared by `IN`, `SOME` or `ALL` is evaluated on the rows of the
+        // aggregation, like the rest of the expression: it must refer to its outputs.
+        subquery.kind = match subquery.kind {
+            SubqueryKind::In(expr) => SubqueryKind::In(self.rewrite_expr(expr)),
+            SubqueryKind::Some(expr, op) => SubqueryKind::Some(self.rewrite_expr(expr), op),
+            SubqueryKind::All(expr, op) => SubqueryKind::All(self.rewrite_expr(expr), op),
+            kind => kind,
+        };
         subquery.into()
     }
 }
@@ -1431,7 +1440,15 @@ impl ToStream for LogicalAgg {
         let eowc = ctx.emit_on_window_close();
         let input = self.input();
 
-        let stream_input = input.to_stream(ctx)?;
+        // `streaming_distributed_union`: a shuffle aggregation (`gen_shuffle_plan`) asks a union
+        // below it to be distributed by the group key directly.
+        let stream_input = if !self.group_key().is_empty() && !self.core.must_try_two_phase_agg() {
+            let required =
+                RequiredDist::shard_by_key(input.schema().len(), &self.group_key().to_vec());
+            input_to_stream_for_required_dist(&input, &required, ctx)?
+        } else {
+            input.to_stream(ctx)?
+        };
 
         // Use Dedup operator, if possible.
         if stream_input.append_only() && self.agg_calls().is_empty() && !self.group_key().is_empty()

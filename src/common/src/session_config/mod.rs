@@ -241,6 +241,15 @@ pub struct SessionConfig {
     #[parameter(default = false, alias = "rw_streaming_force_filter_inside_join")]
     streaming_force_filter_inside_join: bool,
 
+    /// Plan exactly, in a new streaming job, a `NOT IN` over a correlated subquery whose
+    /// correlated conditions have no equality (`x NOT IN (SELECT y FROM t WHERE t.a > outer.b)`)
+    /// when `x` or `y` may be `NULL`. That needs a nested-loop anti join, which streaming jobs do
+    /// not support: such a job then fails to plan. Off, such a `NOT IN` keeps the anti join on
+    /// `x = y`, which keeps the rows whose `x` is `NULL` and ignores the `NULL` values of `y`.
+    /// Other `NOT IN` subqueries are always planned exactly. Defaults to false.
+    #[parameter(default = false)]
+    streaming_exact_not_in_without_equality: bool,
+
     /// Deprecated. Arrangement backfill is always used as the fallback backfill type for new
     /// streaming jobs, and this setting is ignored.
     #[parameter(
@@ -296,7 +305,11 @@ pub struct SessionConfig {
 
     /// In the plan of a new streaming job, remove what only adds duplicates that a consumer above
     /// does not see: the default branch of a top-1 per key over a union, when the other side of
-    /// the join that reads the top-1 already carries its row. Defaults to false.
+    /// the join that reads the top-1 already carries its row (`TopOneDefaultBranchRule`), and the
+    /// left outer joins whose right side is not used below an operator that depends only on the
+    /// set of its input rows: `min`, `max`, `bool_and`, `bool_or` or `DISTINCT` aggregations, a
+    /// top-1 per group whose tied rows are equal, the right side of a semi or anti join
+    /// (`UnusedJoinUnderDedupRule`). Defaults to false.
     #[parameter(default = false, flags = "SESSION_INIT")]
     streaming_merge_lookups_under_dedup: bool,
 
@@ -503,6 +516,339 @@ pub struct SessionConfig {
     /// only waits for other queries to release memory, and fails when none can. Defaults to false.
     #[parameter(default = false, flags = "SESSION_INIT")]
     batch_spill_on_memory_wait: bool,
+
+    // Memory of batch exchanges (`output_buffer.rs`, `hash_shuffle_channel.rs`).
+    /// In a distributed batch query, a hash exchange copies the rows of each consumer into chunks
+    /// of their own, sent when full, instead of sending each consumer the whole chunk with the
+    /// visibility of its rows. Each consumer then holds only its rows, in full chunks, at the cost
+    /// of one copy of each row. Defaults to false.
+    #[parameter(default = false, flags = "SESSION_INIT")]
+    batch_compact_shuffle_output: bool,
+
+    /// In a distributed batch query, the memory, in MB, that the chunks waiting in the output
+    /// channels of a task may use, on top of their number per channel: a task whose consumers are
+    /// slow then waits before it sends more. The chunks are counted in the memory of the query
+    /// whether or not they are bounded. 0 for no bound. Defaults to 0.
+    #[parameter(default = 0u32, flags = "SESSION_INIT")]
+    batch_exchange_buffer_max_mb: u32,
+
+    // Batch spool (`share_identical_batch_subplans`).
+    /// In a batch query, compute once per task the identical sub-plans of a stage that aggregate
+    /// or join, keep their rows in memory (spilled to disk when the memory of the query is
+    /// short), and read them again for each other copy. Only deterministic sub-plans that read
+    /// tables. Defaults to false.
+    #[parameter(default = false, flags = "SESSION_INIT")]
+    batch_share_identical_subplans: bool,
+
+    // Rule `LimitUnionJoinPushDownRule`.
+    /// In a batch query, put a copy of a `LIMIT` (or of an `ORDER BY .. LIMIT`) into each branch of
+    /// a `UNION ALL` below it, and into the side of a left or right join that keeps all its rows
+    /// (a top-n only when it is ordered by columns of that side), with `LIMIT n + OFFSET` rows;
+    /// the limit itself stays above. Not through `UNION`, inner, semi, anti or full joins, nor
+    /// through a filter. Defaults to false.
+    #[parameter(default = false, flags = "SESSION_INIT")]
+    batch_push_down_limit: bool,
+
+    // Rule `BatchLimitDistinctRule`, operator `BatchLimitDistinct`.
+    /// In a batch query, read the distinct rows under a `LIMIT` (`SELECT DISTINCT .. LIMIT n`,
+    /// `UNION .. LIMIT n`) with an operator that emits each distinct row the first time it sees it
+    /// and stops reading its input after `n + OFFSET` rows, instead of a hash aggregation that
+    /// reads its whole input first; the branches of a `UNION` get the same operator. Defaults to
+    /// false.
+    #[parameter(default = false, flags = "SESSION_INIT")]
+    batch_limit_distinct: bool,
+
+    // Rule `NullSafeEqToEqRule`.
+    /// In the plan of a new streaming job, turn `a IS NOT DISTINCT FROM b` into `a = b` in a join
+    /// condition, a filter or a scan predicate (top-level conjuncts only) when `a` or `b` is never
+    /// `NULL` (a constant, a `NOT NULL` column, a column filtered with `IS NOT NULL`...):
+    /// both then reject the same rows. Subquery decorrelation writes such conditions, and a join
+    /// on `=` keeps no row whose key is `NULL`. Defaults to false.
+    #[parameter(default = false, flags = "SESSION_INIT")]
+    streaming_null_safe_eq_to_eq: bool,
+
+    /// The same as `streaming_null_safe_eq_to_eq`, for batch queries. Defaults to false.
+    #[parameter(default = false, flags = "SESSION_INIT")]
+    batch_null_safe_eq_to_eq: bool,
+
+    // Rule `ExistsSubquerySimplifyRule`.
+    /// In the plan of a new streaming job, remove from a correlated `EXISTS` / `NOT EXISTS`
+    /// subquery what can not change whether it returns a row: a `LIMIT` of at least one row
+    /// without `OFFSET` (with its `ORDER BY`), a `DISTINCT` and a `GROUP BY` without aggregates
+    /// and without `HAVING`; from a correlated `IN` / `NOT IN` subquery, only the `DISTINCT` and
+    /// such a `GROUP BY`. The subquery is then decorrelated without the per-row top-n or
+    /// aggregation. Defaults to false.
+    #[parameter(default = false, flags = "SESSION_INIT")]
+    streaming_simplify_exists_subquery: bool,
+
+    /// The same as `streaming_simplify_exists_subquery`, for batch queries. Defaults to false.
+    #[parameter(default = false, flags = "SESSION_INIT")]
+    batch_simplify_exists_subquery: bool,
+
+    // Rule `OuterJoinReduceRule`.
+    /// In the plan of a new streaming job, turn an outer join into an inner (or a full join into
+    /// a left or right) join when a filter or a join condition right above it can not be true on
+    /// its rows padded with `NULL`s (a function of a padded column, `IS NOT NULL`, `IN`, `OR` of
+    /// such conditions...), and `LEFT JOIN r ... WHERE r.c IS NULL` into a left anti join when
+    /// `r.c` is never `NULL` in a matched row (a `NOT NULL` column, a column compared with `=` in
+    /// the join condition). Defaults to false.
+    #[parameter(default = false, flags = "SESSION_INIT")]
+    streaming_reduce_outer_joins: bool,
+
+    /// The same as `streaming_reduce_outer_joins`, for batch queries. Defaults to false.
+    #[parameter(default = false, flags = "SESSION_INIT")]
+    batch_reduce_outer_joins: bool,
+
+    // Rule `ValuesJoinInlineRule`.
+    /// In the plan of a new streaming job, replace a join with a small relation of constant rows
+    /// (`VALUES` of at most 64 rows) with a filter (`IN` list) and a projection (`CASE`) of the
+    /// other side: semi and anti joins always; inner and outer joins when a key of the constant
+    /// rows, compared with `=`, holds distinct literals (each row matches at most one constant
+    /// row). No join state and no fragment for the constant rows. Defaults to false.
+    #[parameter(default = false, flags = "SESSION_INIT")]
+    streaming_inline_values_join: bool,
+
+    /// The same as `streaming_inline_values_join`, for batch queries. Defaults to false.
+    #[parameter(default = false, flags = "SESSION_INIT")]
+    batch_inline_values_join: bool,
+
+    // Rule `OrRestrictionDeriveRule`.
+    /// In the plan of a new streaming job, derive from a condition `(a.x = 1 AND b.y = 2) OR
+    /// (a.x = 3 AND b.y = 4)` of a join a restriction of each side (`a.x = 1 OR a.x = 3`,
+    /// `b.y = 2 OR b.y = 4`), pushed into that side, the original condition being kept: fewer
+    /// rows in the join states. Only from parts that are deterministic and can not fail. Defaults
+    /// to false.
+    #[parameter(default = false, flags = "SESSION_INIT")]
+    streaming_derive_or_restrictions: bool,
+
+    /// The same as `streaming_derive_or_restrictions`, for batch queries. Defaults to false.
+    #[parameter(default = false, flags = "SESSION_INIT")]
+    batch_derive_or_restrictions: bool,
+
+    // Rule `OrJoinToUnionRule`.
+    /// In the plan of a new streaming job, split a join whose condition has no equality between
+    /// its sides, but an `OR` of 2 to 4 disjuncts that each have one (`a.id = b.id1 OR a.id =
+    /// b.id2`), into equi-joins on the disjuncts combined with `UNION ALL` (inner and left outer
+    /// joins) or chained (semi and anti joins), each pair of rows matched once. Such a join can
+    /// not be planned in streaming otherwise (nested-loop join). Each equi-join keeps its own
+    /// state. Defaults to false.
+    #[parameter(default = false, flags = "SESSION_INIT")]
+    streaming_or_join_to_union: bool,
+
+    /// The same as `streaming_or_join_to_union`, for batch queries: hash joins instead of a
+    /// nested-loop join. Defaults to false.
+    #[parameter(default = false, flags = "SESSION_INIT")]
+    batch_or_join_to_union: bool,
+
+    // Rule `TransitivePredicateRule`, and the implied equalities of the cost-based join ordering.
+    /// In the plan of a new streaming job, copy to one side of a join the predicates that hold on
+    /// every row of its other side (the filter of a view, a constant column, the tags of the
+    /// branches of a `UNION ALL`) and only read the columns compared with `=`, rewritten on the
+    /// columns they are compared with: the rows that can not match are dropped before the join
+    /// state. Defaults to false.
+    #[parameter(default = false, flags = "SESSION_INIT")]
+    streaming_transitive_predicates: bool,
+
+    /// The same as `streaming_transitive_predicates`, for batch queries; with
+    /// `batch_cost_based_join_ordering`, the equalities implied by those between the inner joins
+    /// (`a.x = b.y` and `b.y = c.z` give `a.x = c.z`) also link their inputs. Defaults to false.
+    #[parameter(default = false, flags = "SESSION_INIT")]
+    batch_transitive_predicates: bool,
+
+    // Rules `AggJoinTransposeRule` and `AggUnionTransposeRule`.
+    /// In the plan of a new streaming job, compute an aggregation over a join on one side of the
+    /// join, before the join, when the other side is unique on the join columns and the group key
+    /// holds the join columns of the aggregated side (`GROUP BY f.k, d.name` over `f LEFT JOIN d ON
+    /// f.k = d.id`, with `d.id` a key): the join keeps one row per group instead of one per row,
+    /// and a change of the other side changes one row per group. Defaults to false.
+    #[parameter(default = false, flags = "SESSION_INIT")]
+    streaming_push_agg_below_join: bool,
+
+    /// The same as `streaming_push_agg_below_join`, for batch queries: the aggregation runs on one
+    /// side before an outer join, or before an inner join with a whole table. Defaults to false.
+    #[parameter(default = false, flags = "SESSION_INIT")]
+    batch_push_agg_below_join: bool,
+
+    /// In a batch query, aggregate partially one side of a join (`count`, `sum`, `min`, `max`,
+    /// `bool_and`, `bool_or`...) grouped by its group key and join columns, before the join, and
+    /// finish the aggregation above it, when the cardinality feedback learning
+    /// (`batch_cardinality_feedback_learning`) has seen that this grouping reduces the rows enough.
+    /// Defaults to false.
+    #[parameter(default = false, flags = "SESSION_INIT")]
+    batch_partial_agg_below_join: bool,
+
+    /// In a batch query, aggregate partially each branch of a `UNION ALL` under an aggregation
+    /// (`count`, `sum`, `min`, `max`, `bool_and`, `bool_or`...) and finish the aggregation above the
+    /// union: always without group key, otherwise for the branches whose grouping the cardinality
+    /// feedback learning (`batch_cardinality_feedback_learning`) has seen reduce the rows enough.
+    /// Defaults to false.
+    #[parameter(default = false, flags = "SESSION_INIT")]
+    batch_partial_agg_into_union: bool,
+
+    // Rule `SetOperationToCountRule` (`*_set_operation_to_count`).
+    /// In the plan of a new streaming job, compute `INTERSECT` and `EXCEPT` with one aggregation
+    /// that counts the copies of each distinct row in each input, over a `UNION ALL` of the inputs,
+    /// instead of semi or anti joins and a `DISTINCT`: one state keeps each distinct row once. Only
+    /// when every column has a type whose equal values are identical. Defaults to false.
+    #[parameter(default = false, flags = "SESSION_INIT")]
+    streaming_set_operation_to_count: bool,
+
+    /// The same as `streaming_set_operation_to_count`, for batch queries. Defaults to false.
+    #[parameter(default = false, flags = "SESSION_INIT")]
+    batch_set_operation_to_count: bool,
+
+    // Rule `SetOperationFilterMergeRule` (`*_merge_set_operation_filters`).
+    /// In the plan of a new streaming job, turn a `UNION`, `INTERSECT` or `EXCEPT` of branches that
+    /// filter the same table (or shared sub-plan) and output the same columns into one filter of it
+    /// (`OR`, `AND`, `AND .. IS NOT TRUE`) and a `DISTINCT`. Defaults to false.
+    #[parameter(default = false, flags = "SESSION_INIT")]
+    streaming_merge_set_operation_filters: bool,
+
+    /// The same as `streaming_merge_set_operation_filters`, for batch queries. Defaults to false.
+    #[parameter(default = false, flags = "SESSION_INIT")]
+    batch_merge_set_operation_filters: bool,
+
+    // Rule `AggGroupKeyReduceRule` (`*_reduce_group_keys`).
+    /// In the plan of a new streaming job, remove from the group key of an aggregation the columns
+    /// that the other group key columns determine (a key of a table, a constant), and replace
+    /// `min`, `max`, `first_value` and `last_value` of such a column by its value: the state is
+    /// keyed by fewer columns and keeps one value per group instead of every value. Not below a
+    /// source, `now()` or a table with a watermark. Defaults to false.
+    #[parameter(default = false, flags = "SESSION_INIT")]
+    streaming_reduce_group_keys: bool,
+
+    /// The same as `streaming_reduce_group_keys`, for batch queries. Defaults to false.
+    #[parameter(default = false, flags = "SESSION_INIT")]
+    batch_reduce_group_keys: bool,
+
+    // Rule `AggUnionNullBranchRule` (`*_prune_null_union_branches`).
+    /// In the plan of a new streaming job, remove the branches of a `UNION ALL` that only feed
+    /// `NULL` to the aggregation above (`sum`, `min`, `max`, `count(x)`... ignore them, no
+    /// `count(*)`), or with a group key the `GROUP BY` or `DISTINCT` at the top of such a branch.
+    /// Defaults to false.
+    #[parameter(default = false, flags = "SESSION_INIT")]
+    streaming_prune_null_union_branches: bool,
+
+    /// The same as `streaming_prune_null_union_branches`, for batch queries. Defaults to false.
+    #[parameter(default = false, flags = "SESSION_INIT")]
+    batch_prune_null_union_branches: bool,
+
+    // Batch join rules of the survey of Calcite and PostgreSQL rules.
+    /// In a batch query, turn an inner join into a semi join when no column of one side is read
+    /// above it and that side is unique on the compared columns (a `DISTINCT` subquery, a table
+    /// joined on its key), and drop the `DISTINCT` of the side that a semi or anti join only
+    /// tests when the estimates say it removes few rows. Defaults to false.
+    #[parameter(default = false, flags = "SESSION_INIT")]
+    batch_inner_join_to_semi_join: bool,
+
+    /// In a batch query, filter out below a join the rows whose column compared with `=` to the
+    /// other side is `NULL` (`c IS NOT NULL`, pushed into the scans), on the sides whose rows
+    /// without a match are not output: such rows are then neither read nor shuffled further.
+    /// Defaults to false.
+    #[parameter(default = false, flags = "SESSION_INIT")]
+    batch_join_keys_not_null: bool,
+
+    /// In a batch query, turn a comparison of `date_trunc(unit, x)`, `x::date`,
+    /// `extract(year from x)` or `date_part('year', x)` with a constant into a range of `x`
+    /// (`x >= lo AND x < hi`), which a scan reads as a key range when `x` leads the key of the
+    /// table. For `date` and `timestamp` values, and `timestamptz` values in the `UTC` time zone.
+    /// Defaults to false.
+    #[parameter(default = false, flags = "SESSION_INIT")]
+    batch_date_range_predicates: bool,
+
+    /// In a batch query whose inner joins are ordered by cost (`batch_cost_based_join_ordering`),
+    /// also place the semi and anti joins above them: push one into the input of the inner joins
+    /// whose columns it tests, or join a semi join whose other side is unique on the compared
+    /// columns as one more inner join, when the estimates say that it costs less. Defaults to
+    /// false.
+    #[parameter(default = false, flags = "SESSION_INIT")]
+    batch_semi_join_ordering: bool,
+
+    // `LogicalUnion::to_stream_with_dist_required` (`streaming_distributed_union`).
+    /// In the plan of a new streaming job, shuffle the inputs of a `UNION ALL` directly by the
+    /// columns that the operator above needs (the group key of an aggregation or a top-n, the key
+    /// of a join, the partition key of a window), when those columns are part of the stream key of
+    /// the union, instead of shuffling them by the whole stream key and then the union by those
+    /// columns: one exchange and one fragment fewer per union. Defaults to false.
+    #[parameter(default = false, flags = "SESSION_INIT")]
+    streaming_distributed_union: bool,
+
+    // `optimize_below_key_operator` and `StreamMaterialize` (`streaming_preserve_mv_key`).
+    /// In the plan of a new streaming job, keep the key that the job would have without the plan
+    /// reductions of the other `streaming_*` variables, when it is still a valid key: the
+    /// aggregation, top-1 per group or dedup at the top of the plan is not removed by
+    /// `streaming_simplify_on_unique_key` if the key of its input is not within its group key, and
+    /// a materialized view keeps the distribution key it would have without the reductions if those
+    /// columns are still part of its key. Consumers of the view (batch lookup joins, streaming
+    /// joins, the rules that rely on the key of a scanned table) then see the same key. Defaults to
+    /// false.
+    #[parameter(default = false, flags = "SESSION_INIT")]
+    streaming_preserve_mv_key: bool,
+
+    // Rules `NullContradictionRule` (`*_fold_null_contradictions`) and
+    // `InListCoalesceSimplifyRule` (`*_simplify_in_lists_and_coalesce`).
+    /// In the plan of a new streaming job, remove the sub-plans whose filter, scan or join
+    /// condition holds both `e IS NULL` and a conjunct that can not be true when `e` is `NULL` (a
+    /// comparison, `LIKE`, a regular expression match, arithmetic, a cast... of `e`), for any
+    /// deterministic expression `e`, such as a `COALESCE` of several columns. Defaults to false.
+    #[parameter(default = false, flags = "SESSION_INIT")]
+    streaming_fold_null_contradictions: bool,
+
+    /// The same as `streaming_fold_null_contradictions`, for batch queries. Defaults to false.
+    #[parameter(default = false, flags = "SESSION_INIT")]
+    batch_fold_null_contradictions: bool,
+
+    /// In the plan of a new streaming job, intersect the conjuncts of a filter, scan or join
+    /// condition that restrict the same expression to lists of constants (`c IN (1, 2) AND c IN
+    /// (1, 3)` becomes `c = 1`, an empty intersection removes the sub-plan), and remove the
+    /// arguments of `COALESCE` that repeat an earlier argument. Defaults to false.
+    #[parameter(default = false, flags = "SESSION_INIT")]
+    streaming_simplify_in_lists_and_coalesce: bool,
+
+    /// The same as `streaming_simplify_in_lists_and_coalesce`, for batch queries. Defaults to
+    /// false.
+    #[parameter(default = false, flags = "SESSION_INIT")]
+    batch_simplify_in_lists_and_coalesce: bool,
+
+    // Rule `ConstantKeyJoinRule` and `BatchNestedLoopJoin::to_distributed`
+    // (`batch_broadcast_cross_join`).
+    /// In a batch query, run a cross join (an inner join without equality between its sides, or
+    /// whose equalities compare the same constant on both sides, such as `a.one = b.one` with
+    /// `1 AS one` on both sides) as a nested loop join that copies its smaller side (by the
+    /// estimates, when there are some) to every task of the other side, instead of gathering both
+    /// sides into one task. Also for right outer, semi and anti nested loop joins. Defaults to
+    /// false.
+    #[parameter(default = false, flags = "SESSION_INIT")]
+    batch_broadcast_cross_join: bool,
+
+    // Rule `JoinBelowGroupOpRule` (`batch_push_join_below_group_ops`).
+    /// In a batch query, compute an inner or semi join on the group columns of a top-n per group
+    /// (`DISTINCT ON`), a deduplication, a window partitioned by them or an aggregation below that
+    /// operator, when the other side is unique on the compared columns (not needed for a semi
+    /// join): the operator then only sees the groups that the join keeps. Through filters, projections
+    /// and the branches of a `UNION ALL`, into the operators below on the same columns. When the
+    /// estimates say that the join keeps at most a quarter of the rows, or without estimates when
+    /// the other side is filtered and the join compares all the group columns. Defaults to false.
+    #[parameter(default = false, flags = "SESSION_INIT")]
+    batch_push_join_below_group_ops: bool,
+
+    // Batch top-n per group (`group_top_n.rs`, `LogicalTopN::to_batch`).
+    /// In a batch query, drop from the order of a top-n per group (`DISTINCT ON`, `row_number() <=
+    /// n` per partition) the columns of its group key, which are equal within a group. A top-n per
+    /// group left without order, `WITH TIES` and offset emits the first rows of each group as they
+    /// arrive and keeps only the group keys in memory, instead of keeping rows until its input
+    /// ends. Which row of a group is returned may then change among rows that are equal in the
+    /// order. Defaults to false.
+    #[parameter(default = false, flags = "SESSION_INIT")]
+    batch_streaming_unordered_group_topn: bool,
+
+    /// In a batch query, a top-n per group that has an order spills to disk when the memory of its
+    /// query is short: the rows that it keeps and the rest of its input are written to partitions
+    /// by a hash of the group key, then the partitions are processed one by one. It is then counted
+    /// as a spillable operator of its query (`batch_spill_on_memory_wait` can ask it to spill).
+    /// Defaults to false.
+    #[parameter(default = false, flags = "SESSION_INIT")]
+    batch_spill_group_topn: bool,
 
     /// Separate consecutive `StreamHashJoin` by no-shuffle `StreamExchange`
     #[parameter(default = false)]

@@ -249,6 +249,50 @@ static STREAM_SIMPLE_UNNESTING_AGG: LazyLock<OptimizationStage> = LazyLock::new(
     )
 });
 
+// Rule `OuterJoinReduceRule` (`streaming_reduce_outer_joins`, `batch_reduce_outer_joins`): an
+// outer join whose padded rows a filter or a join above rejects becomes an inner join, and one
+// filtered on `r.c IS NULL` for a column never `NULL` in a matched row becomes an anti join.
+// Top-down: a join reduced above lets the conditions it pushes down reach the joins below.
+// Before join ordering, an outer join whose padded side is an inner join is not made inner: it is
+// reduced by `REDUCE_OUTER_JOINS_AFTER_JOIN_ORDERING`, which keeps the join order.
+static REDUCE_OUTER_JOINS: LazyLock<OptimizationStage> = LazyLock::new(|| {
+    OptimizationStage::new(
+        "Reduce Outer Joins",
+        vec![OuterJoinReduceRule::create_before_join_ordering()],
+        ApplyOrder::TopDown,
+    )
+});
+
+static REDUCE_OUTER_JOINS_AFTER_JOIN_ORDERING: LazyLock<OptimizationStage> = LazyLock::new(|| {
+    OptimizationStage::new(
+        "Reduce Outer Joins After Join Ordering",
+        vec![OuterJoinReduceRule::create()],
+        ApplyOrder::TopDown,
+    )
+});
+
+// Rule `NullSafeEqToEqRule` (`streaming_null_safe_eq_to_eq`, `batch_null_safe_eq_to_eq`):
+// `a IS NOT DISTINCT FROM b` becomes `a = b` in a predicate when `a` or `b` is never `NULL`.
+// Bottom-up: a join condition rewritten below tells the join above that its keys are not `NULL`.
+static NULL_SAFE_EQ_TO_EQ: LazyLock<OptimizationStage> = LazyLock::new(|| {
+    OptimizationStage::new(
+        "Null-Safe Equality To Equality",
+        vec![NullSafeEqToEqRule::create()],
+        ApplyOrder::BottomUp,
+    )
+});
+
+// Rule `ExistsSubquerySimplifyRule` (`streaming_simplify_exists_subquery`,
+// `batch_simplify_exists_subquery`): the limit, `DISTINCT` and `GROUP BY` without aggregates that
+// can not change the result of a correlated `EXISTS` / `IN` subquery are removed before unnesting.
+static SIMPLIFY_EXISTS_SUBQUERY: LazyLock<OptimizationStage> = LazyLock::new(|| {
+    OptimizationStage::new(
+        "Simplify Exists Subquery",
+        vec![ExistsSubquerySimplifyRule::create()],
+        ApplyOrder::TopDown,
+    )
+});
+
 // Batch counterparts of `STREAM_PRUNE_EMPTY_RELATION`, `STREAM_SIMPLIFY_ON_UNIQUE_KEY` and
 // `STREAM_MERGE_REPEATED_LOOKUPS`, with the same rules (`batch_simplify_column_facts`,
 // `batch_simplify_on_unique_key`, `batch_merge_repeated_lookups`), see `reduce_batch_on_keys`.
@@ -277,7 +321,11 @@ static BATCH_SIMPLE_UNNESTING_AGG: LazyLock<OptimizationStage> = LazyLock::new(|
     OptimizationStage::new(
         "Batch Simple Unnesting of Aggregations",
         vec![
-            ApplyOneRowJoinSplitRule::create(),
+            // Split only when every subquery is then unnested alone: a batch plan copies the
+            // domain of each apply that goes through the general unnesting.
+            ApplyOneRowJoinSplitRule::create_for_batch(
+                PullUpCorrelatedPredicateAggRule::create_for_stream(),
+            ),
             PullUpCorrelatedPredicateAggRule::create_for_stream(),
         ],
         ApplyOrder::BottomUp,
@@ -341,7 +389,8 @@ static BATCH_UNNEST_LATERAL_FUNCTIONS: LazyLock<OptimizationStage> = LazyLock::n
     OptimizationStage::new(
         "Batch Unnest Lateral Functions",
         vec![
-            ApplyOneRowJoinSplitRule::create(),
+            // As above: split only when every subquery is then unnested alone.
+            ApplyOneRowJoinSplitRule::create_for_batch(LateralTableFunctionRule::create_for_batch()),
             LateralTableFunctionRule::create_for_batch(),
         ],
         ApplyOrder::BottomUp,
@@ -372,6 +421,49 @@ static BATCH_MERGE_UNION_SCANS: LazyLock<OptimizationStage> = LazyLock::new(|| {
     OptimizationStage::new(
         "Merge Union Scans For Batch",
         vec![UnionScanMergeRule::create_for_batch()],
+        ApplyOrder::BottomUp,
+    )
+});
+
+// Batch join rules of the survey of Calcite and PostgreSQL rules, each behind its own variable.
+// Rules `InnerJoinToSemiJoinRule` and `SemiJoinDistinctRemoveRule`
+// (`batch_inner_join_to_semi_join`): the second one applies to the semi join that the first one
+// makes, in the same pass.
+static BATCH_INNER_JOIN_TO_SEMI_JOIN: LazyLock<OptimizationStage> = LazyLock::new(|| {
+    OptimizationStage::new(
+        "Inner Join To Semi Join For Batch",
+        vec![
+            InnerJoinToSemiJoinRule::create(),
+            SemiJoinDistinctRemoveRule::create(),
+        ],
+        ApplyOrder::TopDown,
+    )
+});
+
+// Rule `JoinKeyNotNullRule` (`batch_join_keys_not_null`).
+static BATCH_JOIN_KEYS_NOT_NULL: LazyLock<OptimizationStage> = LazyLock::new(|| {
+    OptimizationStage::new(
+        "Join Keys Not Null For Batch",
+        vec![JoinKeyNotNullRule::create()],
+        ApplyOrder::TopDown,
+    )
+});
+
+// Rule `DateRangePredicateRule` (`batch_date_range_predicates`).
+static BATCH_DATE_RANGE_PREDICATES: LazyLock<OptimizationStage> = LazyLock::new(|| {
+    OptimizationStage::new(
+        "Date Range Predicates For Batch",
+        vec![DateRangePredicateRule::create()],
+        ApplyOrder::TopDown,
+    )
+});
+
+// Rule `SemiJoinPlacementRule` (`batch_semi_join_ordering`): bottom-up, so that a semi join
+// stacked over another one sees the inner joins that the lower one was pushed into.
+static BATCH_SEMI_JOIN_PLACEMENT: LazyLock<OptimizationStage> = LazyLock::new(|| {
+    OptimizationStage::new(
+        "Semi Join Placement For Batch",
+        vec![SemiJoinPlacementRule::create()],
         ApplyOrder::BottomUp,
     )
 });
@@ -447,6 +539,58 @@ static STATUS_LADDER_CASE: LazyLock<OptimizationStage> = LazyLock::new(|| {
         "Status Ladder Case",
         vec![StatusLadderCaseRule::create()],
         ApplyOrder::BottomUp,
+    )
+});
+
+// Rule `SetOperationToCountRule` (`*_set_operation_to_count`).
+static SET_OPERATION_TO_COUNT: LazyLock<OptimizationStage> = LazyLock::new(|| {
+    OptimizationStage::new(
+        "Set Operation To Count",
+        vec![SetOperationToCountRule::create()],
+        ApplyOrder::BottomUp,
+    )
+});
+
+// Rule `SetOperationFilterMergeRule` (`*_merge_set_operation_filters`).
+static STREAM_MERGE_SET_OPERATION_FILTERS: LazyLock<OptimizationStage> = LazyLock::new(|| {
+    OptimizationStage::new(
+        "Merge Set Operation Filters",
+        vec![SetOperationFilterMergeRule::create()],
+        ApplyOrder::BottomUp,
+    )
+});
+
+static BATCH_MERGE_SET_OPERATION_FILTERS: LazyLock<OptimizationStage> = LazyLock::new(|| {
+    OptimizationStage::new(
+        "Merge Set Operation Filters",
+        vec![SetOperationFilterMergeRule::create_for_batch()],
+        ApplyOrder::BottomUp,
+    )
+});
+
+// Rule `AggGroupKeyReduceRule` (`*_reduce_group_keys`).
+static STREAM_REDUCE_GROUP_KEYS: LazyLock<OptimizationStage> = LazyLock::new(|| {
+    OptimizationStage::new(
+        "Reduce Group Keys",
+        vec![AggGroupKeyReduceRule::create_for_stream()],
+        ApplyOrder::TopDown,
+    )
+});
+
+static BATCH_REDUCE_GROUP_KEYS: LazyLock<OptimizationStage> = LazyLock::new(|| {
+    OptimizationStage::new(
+        "Reduce Group Keys",
+        vec![AggGroupKeyReduceRule::create_for_batch()],
+        ApplyOrder::TopDown,
+    )
+});
+
+// Rule `AggUnionNullBranchRule` (`*_prune_null_union_branches`).
+static PRUNE_NULL_UNION_BRANCHES: LazyLock<OptimizationStage> = LazyLock::new(|| {
+    OptimizationStage::new(
+        "Prune Null Union Branches",
+        vec![AggUnionNullBranchRule::create()],
+        ApplyOrder::TopDown,
     )
 });
 
@@ -839,10 +983,40 @@ static STREAM_SIMPLIFY_ON_UNIQUE_KEY: LazyLock<OptimizationStage> = LazyLock::ne
     )
 });
 
+// Rule `TransitivePredicateRule` (`streaming_transitive_predicates`, `batch_transitive_predicates`):
+// the predicates that hold on every row of a side of a join are copied to its other side through
+// the equalities of the join. Bottom-up, so that a join sees the filters that the rule added below
+// it; the caller pushes the new filters down.
+static STREAM_TRANSITIVE_PREDICATES: LazyLock<OptimizationStage> = LazyLock::new(|| {
+    OptimizationStage::new(
+        "Transitive Predicates",
+        vec![TransitivePredicateRule::create_for_stream()],
+        ApplyOrder::BottomUp,
+    )
+});
+
+static BATCH_TRANSITIVE_PREDICATES: LazyLock<OptimizationStage> = LazyLock::new(|| {
+    OptimizationStage::new(
+        "Transitive Predicates",
+        vec![TransitivePredicateRule::create_for_batch()],
+        ApplyOrder::BottomUp,
+    )
+});
+
 static LIMIT_PUSH_DOWN: LazyLock<OptimizationStage> = LazyLock::new(|| {
     OptimizationStage::new(
         "Push Down Limit",
         vec![LimitPushDownRule::create()],
+        ApplyOrder::TopDown,
+    )
+});
+
+// `batch_push_down_limit`: rule `LimitUnionJoinPushDownRule`. Top-down: the copy of a limit put
+// into a branch is pushed further into the unions and outer joins below it.
+static BATCH_PUSH_DOWN_LIMIT: LazyLock<OptimizationStage> = LazyLock::new(|| {
+    OptimizationStage::new(
+        "Push Down Limit Into Unions And Outer Joins For Batch",
+        vec![LimitUnionJoinPushDownRule::create()],
         ApplyOrder::TopDown,
     )
 });
@@ -949,6 +1123,42 @@ static CORRELATED_TOP_N_TO_VECTOR_SEARCH_FOR_STREAM: LazyLock<OptimizationStage>
         )
     });
 
+// Aggregation pushed below a join (`streaming_push_agg_below_join`, `batch_push_agg_below_join`,
+// `batch_partial_agg_below_join`) and into the branches of a `UNION ALL`
+// (`batch_partial_agg_into_union`). Top-down: an aggregation pushed below a join is pushed again
+// below the join under it.
+static STREAM_PUSH_AGG_BELOW_JOIN: LazyLock<OptimizationStage> = LazyLock::new(|| {
+    OptimizationStage::new(
+        "Push Aggregation Below Join For Stream",
+        vec![AggJoinTransposeRule::create_for_stream()],
+        ApplyOrder::TopDown,
+    )
+});
+
+static BATCH_PUSH_AGG_BELOW_JOIN: LazyLock<OptimizationStage> = LazyLock::new(|| {
+    OptimizationStage::new(
+        "Push Aggregation Below Join For Batch",
+        vec![AggJoinTransposeRule::create_for_batch()],
+        ApplyOrder::TopDown,
+    )
+});
+
+static BATCH_PARTIAL_AGG_BELOW_JOIN: LazyLock<OptimizationStage> = LazyLock::new(|| {
+    OptimizationStage::new(
+        "Partial Aggregation Below Join For Batch",
+        vec![AggJoinTransposeRule::create_partial_for_batch()],
+        ApplyOrder::TopDown,
+    )
+});
+
+static BATCH_PARTIAL_AGG_INTO_UNION: LazyLock<OptimizationStage> = LazyLock::new(|| {
+    OptimizationStage::new(
+        "Partial Aggregation Into Union For Batch",
+        vec![AggUnionTransposeRule::create()],
+        ApplyOrder::TopDown,
+    )
+});
+
 static BATCH_MV_SELECTION: LazyLock<OptimizationStage> = LazyLock::new(|| {
     OptimizationStage::new(
         "Batch Mv Selection",
@@ -984,6 +1194,25 @@ impl LogicalOptimizer {
         // Bail our if no apply operators.
         if !has_logical_apply(plan.clone()) {
             return Ok(plan);
+        }
+        // Rule `ExistsSubquerySimplifyRule` (`streaming_simplify_exists_subquery`,
+        // `batch_simplify_exists_subquery`): before the simple unnesting, so that a correlated
+        // `EXISTS (... LIMIT 1)` becomes a semi join on the correlated columns instead of going
+        // through the domain and a top-n per correlated value. On demand only.
+        let simplify_exists_subquery = if for_stream {
+            ctx.session_ctx()
+                .config()
+                .streaming_simplify_exists_subquery()
+                && !ctx.is_stream_prune_baseline()
+        } else {
+            ctx.session_ctx().config().batch_simplify_exists_subquery()
+        };
+        if simplify_exists_subquery {
+            let applied_before = ctx.total_rule_applied();
+            plan = plan.optimize_by_rules(&SIMPLIFY_EXISTS_SUBQUERY)?;
+            if for_stream {
+                ctx.add_stream_prune_rule_applied(ctx.total_rule_applied() - applied_before);
+            }
         }
         // Simple Unnesting.
         plan = plan.optimize_by_rules(&SIMPLE_UNNESTING)?;
@@ -1160,6 +1389,42 @@ impl LogicalOptimizer {
             }
         }
         plan = plan.optimize_by_rules(&SET_OPERATION_MERGE)?;
+        // Rule `SetOperationFilterMergeRule` (`streaming_merge_set_operation_filters`): a `UNION`,
+        // `INTERSECT` or `EXCEPT` of filters over the same input becomes one filter, before the
+        // set operations become joins or aggregations (`SetOperationToCountRule` below). On demand
+        // only. A shared scan that only the merged branches read is no longer shared.
+        if ctx
+            .session_ctx()
+            .config()
+            .streaming_merge_set_operation_filters()
+            && !ctx.is_stream_prune_baseline()
+        {
+            let applied_before = ctx.total_rule_applied();
+            plan = plan.optimize_by_rules(&STREAM_MERGE_SET_OPERATION_FILTERS)?;
+            let applied = ctx.total_rule_applied() - applied_before;
+            if applied > 0 {
+                ctx.add_stream_prune_rule_applied(applied);
+                if enable_share_plan {
+                    plan = plan.prune_share();
+                }
+            }
+        }
+        // Rule `SetOperationToCountRule` (`streaming_set_operation_to_count`): `INTERSECT` and
+        // `EXCEPT` become one counting aggregation before they become semi and anti joins. On
+        // demand only: the plan of a streaming job is frozen when the job is created.
+        if ctx
+            .session_ctx()
+            .config()
+            .streaming_set_operation_to_count()
+            && !ctx.is_stream_prune_baseline()
+        {
+            let applied_before = ctx.total_rule_applied();
+            plan = plan.optimize_by_rules(&SET_OPERATION_TO_COUNT)?;
+            let applied = ctx.total_rule_applied() - applied_before;
+            if applied > 0 {
+                ctx.add_stream_prune_rule_applied(applied);
+            }
+        }
         plan = plan.optimize_by_rules(&SET_OPERATION_TO_JOIN)?;
         // Convert `generate_series` ends with `now()` to a `Now` source. Only for streaming mode.
         // Should be applied before converting table function to project set.
@@ -1184,6 +1449,127 @@ impl LogicalOptimizer {
         // Predicate Push-down
         plan = Self::predicate_pushdown(plan, explain_trace, &ctx);
 
+        // Rule `OuterJoinReduceRule` (`streaming_reduce_outer_joins`): after the predicate pushdown,
+        // which leaves right above an outer join the conjuncts that it could not push into it, and
+        // before join ordering, which then sees the inner joins. Each round pushes down again the
+        // conjuncts that a reduced join lets through, which may reduce the joins below. On demand
+        // only: the plan of a streaming job is frozen when the job is created.
+        if ctx.session_ctx().config().streaming_reduce_outer_joins()
+            && !ctx.is_stream_prune_baseline()
+        {
+            for _ in 0..3 {
+                let applied_before = ctx.total_rule_applied();
+                plan = plan.optimize_by_rules(&REDUCE_OUTER_JOINS)?;
+                let applied = ctx.total_rule_applied() - applied_before;
+                if applied == 0 {
+                    break;
+                }
+                ctx.add_stream_prune_rule_applied(applied);
+                plan = Self::predicate_pushdown(plan, explain_trace, &ctx);
+            }
+        }
+
+        // Rules `InListCoalesceSimplifyRule` (`streaming_simplify_in_lists_and_coalesce`) and
+        // `NullContradictionRule` (`streaming_fold_null_contradictions`): after the first predicate
+        // pushdown, the conjuncts on the same expression are in the same filter, scan or join
+        // condition, and the expressions of a join condition are not yet computed below it.
+        plan = Self::simplify_conjunctions_for_stream(plan, explain_trace, &ctx)?;
+
+        // Rule `NullSafeEqToEqRule` (`streaming_null_safe_eq_to_eq`): after the predicate pushdown,
+        // which puts the filters that prove a column not `NULL` next to the scans, and before join
+        // ordering, which then sees plain equi-joins. On demand only: the plan of a streaming job
+        // is frozen when the job is created.
+        if ctx.session_ctx().config().streaming_null_safe_eq_to_eq()
+            && !ctx.is_stream_prune_baseline()
+        {
+            let applied_before = ctx.total_rule_applied();
+            plan = plan.optimize_by_rules(&NULL_SAFE_EQ_TO_EQ)?;
+            ctx.add_stream_prune_rule_applied(ctx.total_rule_applied() - applied_before);
+        }
+
+        // Rule `ValuesJoinInlineRule` (`streaming_inline_values_join`): a join with a small
+        // relation of constant rows becomes a filter (`IN` list) and a projection (`CASE`) of its
+        // other side. Before join ordering, which would take the constant rows as one of its
+        // inputs; the new filter is then pushed down. On demand only.
+        if ctx.session_ctx().config().streaming_inline_values_join()
+            && !ctx.is_stream_prune_baseline()
+        {
+            let applied_before = ctx.total_rule_applied();
+            plan = plan.optimize_by_rules(&OptimizationStage::new(
+                "Inline Values Join For Stream",
+                vec![ValuesJoinInlineRule::create()],
+                ApplyOrder::BottomUp,
+            ))?;
+            let applied = ctx.total_rule_applied() - applied_before;
+            if applied > 0 {
+                ctx.add_stream_prune_rule_applied(applied);
+                plan = Self::predicate_pushdown(plan, explain_trace, &ctx);
+            }
+        }
+
+        // Rule `OrRestrictionDeriveRule` (`streaming_derive_or_restrictions`): an `OR` of the
+        // condition of a join that refers to both sides gives each side the `OR` of its own parts,
+        // pushed into that side; the condition is kept. On demand only.
+        if ctx
+            .session_ctx()
+            .config()
+            .streaming_derive_or_restrictions()
+            && !ctx.is_stream_prune_baseline()
+        {
+            let applied_before = ctx.total_rule_applied();
+            plan = plan.optimize_by_rules(&OptimizationStage::new(
+                "Derive Or Restrictions For Stream",
+                vec![OrRestrictionDeriveRule::create()],
+                ApplyOrder::TopDown,
+            ))?;
+            let applied = ctx.total_rule_applied() - applied_before;
+            if applied > 0 {
+                ctx.add_stream_prune_rule_applied(applied);
+                plan = Self::predicate_pushdown(plan, explain_trace, &ctx);
+            }
+        }
+
+        // Rule `OrJoinToUnionRule` (`streaming_or_join_to_union`): a join without equality whose
+        // condition is an `OR` of equi-conditions becomes equi-joins on the disjuncts (a `UNION ALL`
+        // for inner and left joins, a chain of anti joins for semi and anti joins), instead of a
+        // nested-loop join that streaming refuses. After the restrictions derived from the `OR`
+        // above, which are then pushed below the shared sides. On demand only.
+        if ctx.session_ctx().config().streaming_or_join_to_union()
+            && !ctx.is_stream_prune_baseline()
+        {
+            let applied_before = ctx.total_rule_applied();
+            plan = plan.optimize_by_rules(&OptimizationStage::new(
+                "Or Join To Union For Stream",
+                vec![OrJoinToUnionRule::create_for_stream()],
+                ApplyOrder::BottomUp,
+            ))?;
+            let applied = ctx.total_rule_applied() - applied_before;
+            if applied > 0 {
+                ctx.add_stream_prune_rule_applied(applied);
+                plan = Self::predicate_pushdown(plan, explain_trace, &ctx);
+            }
+        }
+
+        // Rule `TransitivePredicateRule` (`streaming_transitive_predicates`): after the first
+        // predicate pushdown, which puts the filters of the views next to their scans, and before
+        // join ordering. The copied filters are pushed down, then derived further down by the
+        // pushdown through the joins below; a second round sees the filters in their scans. On
+        // demand only: the plan of a streaming job is frozen when the job is created.
+        if ctx.session_ctx().config().streaming_transitive_predicates()
+            && !ctx.is_stream_prune_baseline()
+        {
+            for _ in 0..2 {
+                let applied_before = ctx.total_rule_applied();
+                plan = plan.optimize_by_rules(&STREAM_TRANSITIVE_PREDICATES)?;
+                let applied = ctx.total_rule_applied() - applied_before;
+                if applied == 0 {
+                    break;
+                }
+                ctx.add_stream_prune_rule_applied(applied);
+                plan = Self::predicate_pushdown(plan, explain_trace, &ctx);
+            }
+        }
+
         if plan.ctx().session_ctx().config().enable_join_ordering() {
             // Merge inner joins and intermediate filters into multijoin
             // This rule assumes that filters have already been pushed down near to
@@ -1200,6 +1586,24 @@ impl LogicalOptimizer {
                 plan = plan.optimize_by_rules(&BUSHY_TREE_JOIN_ORDERING)?;
             } else {
                 plan = plan.optimize_by_rules(&LEFT_DEEP_JOIN_ORDERING)?;
+            }
+        }
+
+        // Rule `OuterJoinReduceRule` (`streaming_reduce_outer_joins`), second pass: the outer joins
+        // whose padded side is an inner join, left by the pass before join ordering so that they
+        // keep their order. Each round pushes down the conjuncts that a reduced join lets through.
+        if ctx.session_ctx().config().streaming_reduce_outer_joins()
+            && !ctx.is_stream_prune_baseline()
+        {
+            for _ in 0..3 {
+                let applied_before = ctx.total_rule_applied();
+                plan = plan.optimize_by_rules(&REDUCE_OUTER_JOINS_AFTER_JOIN_ORDERING)?;
+                let applied = ctx.total_rule_applied() - applied_before;
+                if applied == 0 {
+                    break;
+                }
+                ctx.add_stream_prune_rule_applied(applied);
+                plan = Self::predicate_pushdown(plan, explain_trace, &ctx);
             }
         }
 
@@ -1255,6 +1659,11 @@ impl LogicalOptimizer {
         plan = Self::column_pruning(plan, explain_trace, &ctx);
         plan = Self::predicate_pushdown(plan, explain_trace, &ctx);
 
+        // Rules `InListCoalesceSimplifyRule` (`streaming_simplify_in_lists_and_coalesce`) and
+        // `NullContradictionRule` (`streaming_fold_null_contradictions`), again after the final
+        // predicate pushdown.
+        plan = Self::simplify_conjunctions_for_stream(plan, explain_trace, &ctx)?;
+
         // After the final predicate pushdown, the conjuncts that contradict each other have been
         // merged into the same filter, scan or join. Remove the sub-plans that are proven to be
         // empty, so that their fragments, backfills and states are never created. On demand
@@ -1305,7 +1714,13 @@ impl LogicalOptimizer {
         {
             for _ in 0..3 {
                 let applied_before = ctx.total_rule_applied();
-                plan = plan.optimize_by_rules(&STREAM_SIMPLIFY_ON_UNIQUE_KEY)?;
+                // `streaming_preserve_mv_key`: the operator that gives the job its key is kept
+                // when removing it would change the key (see `optimize_below_key_operator`).
+                plan = if ctx.session_ctx().config().streaming_preserve_mv_key() {
+                    optimize_below_key_operator(plan, &STREAM_SIMPLIFY_ON_UNIQUE_KEY)?
+                } else {
+                    plan.optimize_by_rules(&STREAM_SIMPLIFY_ON_UNIQUE_KEY)?
+                };
                 let applied = ctx.total_rule_applied() - applied_before;
                 if applied == 0 {
                     break;
@@ -1447,6 +1862,23 @@ impl LogicalOptimizer {
                 plan = plan.optimize_by_rules(&PROJECT_REMOVE)?;
             }
         }
+        // Rule `AggJoinTransposeRule` (`streaming_push_agg_below_join`): an aggregation over a join
+        // whose other side is unique on the join columns is computed before the join, on the
+        // aggregated side: the join keeps one row per group instead of one per row. After the
+        // simplifications above, which may remove joins, and before the merge of stacked
+        // aggregations below, which may merge the moved aggregation with one under it.
+        if ctx.session_ctx().config().streaming_push_agg_below_join()
+            && !ctx.is_stream_prune_baseline()
+        {
+            let applied_before = ctx.total_rule_applied();
+            plan = plan.optimize_by_rules(&STREAM_PUSH_AGG_BELOW_JOIN)?;
+            let applied = ctx.total_rule_applied() - applied_before;
+            if applied > 0 {
+                ctx.add_stream_prune_rule_applied(applied);
+                plan = Self::column_pruning(plan, explain_trace, &ctx);
+                plan = plan.optimize_by_rules(&PROJECT_REMOVE)?;
+            }
+        }
         // Merge an aggregation over another one into a single aggregation of the input of the inner
         // one (`StackedAggMergeRule`), then share the stateful sub-plans that the simplifications
         // above made identical (`share_identical_subplans`): the common sub-plan sharing at the
@@ -1487,6 +1919,21 @@ impl LogicalOptimizer {
                     ctx.trace(plan.explain_to_string());
                 }
             }
+            // Rule `StatusLadderCaseRule`, again: the branches of a status ladder whose copies of
+            // the same join or aggregation were merged above now read the same shared core, and
+            // become one branch that picks the best of them with a `CASE`.
+            if merged_copies > 0 && ctx.session_ctx().config().streaming_status_ladder_case() {
+                let applied_before = ctx.total_rule_applied();
+                plan = plan.optimize_by_rules(&STATUS_LADDER_CASE)?;
+                let applied = ctx.total_rule_applied() - applied_before;
+                if applied > 0 {
+                    // No predicate pushdown here: as after the widening, the plan is final but
+                    // for its columns.
+                    ctx.add_stream_prune_rule_applied(applied);
+                    plan = Self::column_pruning(plan, explain_trace, &ctx);
+                    plan = plan.optimize_by_rules(&PROJECT_REMOVE)?;
+                }
+            }
             let (shared, new_shares) = share_identical_subplans(plan);
             plan = shared;
             if new_shares > 0 {
@@ -1495,6 +1942,42 @@ impl LogicalOptimizer {
                     ctx.trace("Share Identical Sub-plans:");
                     ctx.trace(plan.explain_to_string());
                 }
+            }
+        }
+        // Rule `AggUnionNullBranchRule` (`streaming_prune_null_union_branches`): after the final
+        // column pruning, which leaves in the branches of a union only the columns that the
+        // aggregation above reads, and before `AggGroupKeyReduceRule`. On demand only. The scans
+        // of a removed branch, and the columns that a removed `GROUP BY` read, are then pruned.
+        if ctx
+            .session_ctx()
+            .config()
+            .streaming_prune_null_union_branches()
+            && !ctx.is_stream_prune_baseline()
+        {
+            let applied_before = ctx.total_rule_applied();
+            plan = plan.optimize_by_rules(&PRUNE_NULL_UNION_BRANCHES)?;
+            let applied = ctx.total_rule_applied() - applied_before;
+            if applied > 0 {
+                ctx.add_stream_prune_rule_applied(applied);
+                plan = Self::column_pruning(plan, explain_trace, &ctx);
+                plan = plan.optimize_by_rules(&PROJECT_REMOVE)?;
+            }
+        }
+        // Rule `AggGroupKeyReduceRule` (`streaming_reduce_group_keys`): after the final column
+        // pruning, which leaves in the input of an aggregation only the columns that it reads, so
+        // that the functional dependencies of the input are those of the columns read. On demand
+        // only. The columns that a replaced aggregate read may no longer be needed. The projections
+        // are removed by the `PROJECT_REMOVE` below only: one more round would pull the
+        // computations of both sides of a join above it (`JoinProjectTransposeRule`).
+        if ctx.session_ctx().config().streaming_reduce_group_keys()
+            && !ctx.is_stream_prune_baseline()
+        {
+            let applied_before = ctx.total_rule_applied();
+            plan = plan.optimize_by_rules(&STREAM_REDUCE_GROUP_KEYS)?;
+            let applied = ctx.total_rule_applied() - applied_before;
+            if applied > 0 {
+                ctx.add_stream_prune_rule_applied(applied);
+                plan = Self::column_pruning(plan, explain_trace, &ctx);
             }
         }
         crate::optimizer::rule::diagnose_repeated_reads(&plan);
@@ -1601,6 +2084,114 @@ impl LogicalOptimizer {
         Ok((plan, reduced))
     }
 
+    /// The stage of the rules `InListCoalesceSimplifyRule` (with `in_lists`) and
+    /// `NullContradictionRule` (with `contradictions`), followed by the rules that remove what a
+    /// never-true predicate empties. Bottom-up, so that an empty relation is propagated to the
+    /// top in one pass. The streaming variants never empty a part of the plan that may carry a
+    /// watermark.
+    fn simplify_conjunctions_stage(
+        for_stream: bool,
+        in_lists: bool,
+        contradictions: bool,
+    ) -> OptimizationStage {
+        let mut rules = vec![];
+        if in_lists {
+            rules.push(InListCoalesceSimplifyRule::create());
+            // An empty intersection of lists is a `FALSE` conjunct.
+            rules.push(if for_stream {
+                NeverTruePredicateRule::create_for_stream()
+            } else {
+                NeverTruePredicateRule::create()
+            });
+        }
+        if contradictions {
+            rules.push(if for_stream {
+                NullContradictionRule::create_for_stream()
+            } else {
+                NullContradictionRule::create()
+            });
+        }
+        if for_stream {
+            rules.push(EmptyRelationPropagateRule::create_for_stream());
+            rules.push(EmptyInputSimplifyRule::create_for_stream());
+        } else {
+            rules.push(EmptyRelationPropagateRule::create());
+            rules.push(EmptyInputSimplifyRule::create());
+        }
+        OptimizationStage::new(
+            if for_stream {
+                "Simplify Conjunctions For Stream"
+            } else {
+                "Simplify Conjunctions For Batch"
+            },
+            rules,
+            ApplyOrder::BottomUp,
+        )
+    }
+
+    /// [`Self::simplify_conjunctions_stage`] for a streaming job, on demand
+    /// (`streaming_simplify_in_lists_and_coalesce`, `streaming_fold_null_contradictions`): the plan
+    /// of a streaming job is frozen when the job is created.
+    fn simplify_conjunctions_for_stream(
+        mut plan: LogicalPlanRef,
+        explain_trace: bool,
+        ctx: &OptimizerContextRef,
+    ) -> Result<LogicalPlanRef> {
+        let (in_lists, contradictions) = {
+            let config = ctx.session_ctx().config();
+            (
+                config.streaming_simplify_in_lists_and_coalesce(),
+                config.streaming_fold_null_contradictions(),
+            )
+        };
+        if !(in_lists || contradictions) || ctx.is_stream_prune_baseline() {
+            return Ok(plan);
+        }
+        let applied_before = ctx.total_rule_applied();
+        plan = plan.optimize_by_rules(&Self::simplify_conjunctions_stage(
+            true,
+            in_lists,
+            contradictions,
+        ))?;
+        let applied = ctx.total_rule_applied() - applied_before;
+        ctx.add_stream_prune_rule_applied(applied);
+        if applied > 0 {
+            // The removed sub-plans may have been the only readers of some columns.
+            plan = Self::column_pruning(plan, explain_trace, ctx);
+        }
+        Ok(plan)
+    }
+
+    /// [`Self::simplify_conjunctions_stage`] for a batch query, on demand
+    /// (`batch_simplify_in_lists_and_coalesce`, `batch_fold_null_contradictions`).
+    fn simplify_conjunctions_for_batch(
+        mut plan: LogicalPlanRef,
+        explain_trace: bool,
+        ctx: &OptimizerContextRef,
+    ) -> Result<LogicalPlanRef> {
+        let (in_lists, contradictions) = {
+            let config = ctx.session_ctx().config();
+            (
+                config.batch_simplify_in_lists_and_coalesce(),
+                config.batch_fold_null_contradictions(),
+            )
+        };
+        if !(in_lists || contradictions) {
+            return Ok(plan);
+        }
+        let applied_before = ctx.total_rule_applied();
+        plan = plan.optimize_by_rules(&Self::simplify_conjunctions_stage(
+            false,
+            in_lists,
+            contradictions,
+        ))?;
+        if ctx.total_rule_applied() != applied_before {
+            // The removed sub-plans may have been the only readers of some columns.
+            plan = Self::column_pruning(plan, explain_trace, ctx);
+        }
+        Ok(plan)
+    }
+
     /// Whether the plan reads an Iceberg table, which the DataFusion engine may run
     /// (`batch_over_window_to_topn`).
     fn reads_iceberg_table(plan: &LogicalPlanRef) -> bool {
@@ -1636,6 +2227,21 @@ impl LogicalOptimizer {
         plan = plan.optimize_by_rules(&GROUPING_SETS)?;
         plan = plan.optimize_by_rules(&REWRITE_LIKE_EXPR)?;
         plan = plan.optimize_by_rules(&SET_OPERATION_MERGE)?;
+        // Rule `SetOperationFilterMergeRule` (`batch_merge_set_operation_filters`): a set operation
+        // of filters over the same input becomes one filter, before the set operations become
+        // joins or aggregations. On demand.
+        if ctx
+            .session_ctx()
+            .config()
+            .batch_merge_set_operation_filters()
+        {
+            plan = plan.optimize_by_rules(&BATCH_MERGE_SET_OPERATION_FILTERS)?;
+        }
+        // Rule `SetOperationToCountRule` (`batch_set_operation_to_count`): `INTERSECT` and `EXCEPT`
+        // become one counting aggregation before they become semi and anti joins. On demand.
+        if ctx.session_ctx().config().batch_set_operation_to_count() {
+            plan = plan.optimize_by_rules(&SET_OPERATION_TO_COUNT)?;
+        }
         plan = plan.optimize_by_rules(&SET_OPERATION_TO_JOIN)?;
         plan = plan.optimize_by_rules(&ALWAYS_FALSE_FILTER)?;
         // Table function should be converted into `file_scan` before `project_set`.
@@ -1661,10 +2267,45 @@ impl LogicalOptimizer {
         let mut last_total_rule_applied_before_predicate_pushdown = ctx.total_rule_applied();
         plan = Self::predicate_pushdown(plan, explain_trace, &ctx);
 
+        // Rule `OuterJoinReduceRule` (`batch_reduce_outer_joins`): after the predicate pushdown,
+        // which leaves right above an outer join the conjuncts that it could not push into it, and
+        // before join ordering, which then sees the inner joins. Each round pushes down again the
+        // conjuncts that a reduced join lets through, which may reduce the joins below.
+        if ctx.session_ctx().config().batch_reduce_outer_joins() {
+            for _ in 0..3 {
+                let applied_before = ctx.total_rule_applied();
+                plan = plan.optimize_by_rules(&REDUCE_OUTER_JOINS)?;
+                if ctx.total_rule_applied() == applied_before {
+                    break;
+                }
+                plan = Self::predicate_pushdown(plan, explain_trace, &ctx);
+            }
+        }
+
+        // Rule `NullSafeEqToEqRule` (`batch_null_safe_eq_to_eq`): after the predicate pushdown,
+        // which puts the filters that prove a column not `NULL` next to the scans, and before the
+        // reductions on keys and join ordering, which then see plain equi-joins.
+        if ctx.session_ctx().config().batch_null_safe_eq_to_eq() {
+            plan = plan.optimize_by_rules(&NULL_SAFE_EQ_TO_EQ)?;
+        }
+
+        // Range form of the comparisons of `date_trunc`, `extract(year ...)` and casts to `date`
+        // with a constant (`batch_date_range_predicates`): after the predicate pushdown, which
+        // puts the conjuncts into the scans, where they become key ranges. The conjuncts are
+        // rewritten in place: nothing needs to be pushed again.
+        if ctx.session_ctx().config().batch_date_range_predicates() {
+            plan = plan.optimize_by_rules(&BATCH_DATE_RANGE_PREDICATES)?;
+        }
+
         // Simplifications with column facts and unique keys, and merge of repeated lookups, on
         // demand (`batch_simplify_column_facts`, `batch_simplify_on_unique_key`,
         // `batch_merge_repeated_lookups`): before join ordering.
         plan = Self::reduce_batch_on_keys(plan, explain_trace, &ctx)?;
+        // Rules `InListCoalesceSimplifyRule` (`batch_simplify_in_lists_and_coalesce`) and
+        // `NullContradictionRule` (`batch_fold_null_contradictions`): after the first predicate
+        // pushdown, before join ordering, so that the joins of a removed sub-plan are not
+        // ordered. Applied again after the final predicate pushdown, below.
+        plan = Self::simplify_conjunctions_for_batch(plan, explain_trace, &ctx)?;
         // Batch counterparts of stages of the streaming plan reduction prototype, each behind its
         // own batch variable, before join ordering: the joins of the branches of a union are
         // still as written, and the filters are next to the scans. The filters that a rewrite
@@ -1701,6 +2342,83 @@ impl LogicalOptimizer {
             }
         }
 
+        // Rule `ValuesJoinInlineRule` (`batch_inline_values_join`): a join with a small relation
+        // of constant rows becomes a filter (`IN` list, scan ranges) and a projection (`CASE`) of
+        // its other side, before join ordering. The new filter is then pushed down.
+        if ctx.session_ctx().config().batch_inline_values_join() {
+            let applied_before = ctx.total_rule_applied();
+            plan = plan.optimize_by_rules(&OptimizationStage::new(
+                "Inline Values Join For Batch",
+                vec![ValuesJoinInlineRule::create()],
+                ApplyOrder::BottomUp,
+            ))?;
+            if ctx.total_rule_applied() != applied_before {
+                plan = Self::predicate_pushdown(plan, explain_trace, &ctx);
+            }
+        }
+
+        // Rule `OrRestrictionDeriveRule` (`batch_derive_or_restrictions`): an `OR` of the condition
+        // of a join that refers to both sides gives each side the `OR` of its own parts (scan
+        // ranges, fewer rows joined), pushed into that side; the condition is kept.
+        if ctx.session_ctx().config().batch_derive_or_restrictions() {
+            let applied_before = ctx.total_rule_applied();
+            plan = plan.optimize_by_rules(&OptimizationStage::new(
+                "Derive Or Restrictions For Batch",
+                vec![OrRestrictionDeriveRule::create()],
+                ApplyOrder::TopDown,
+            ))?;
+            if ctx.total_rule_applied() != applied_before {
+                plan = Self::predicate_pushdown(plan, explain_trace, &ctx);
+            }
+        }
+
+        // Rule `OrJoinToUnionRule` (`batch_or_join_to_union`): a join without equality whose
+        // condition is an `OR` of equi-conditions becomes hash joins on the disjuncts (a
+        // `UNION ALL` for inner and left joins, a chain of anti joins for semi and anti joins)
+        // instead of a nested-loop join, before join ordering.
+        if ctx.session_ctx().config().batch_or_join_to_union() {
+            let applied_before = ctx.total_rule_applied();
+            plan = plan.optimize_by_rules(&OptimizationStage::new(
+                "Or Join To Union For Batch",
+                vec![OrJoinToUnionRule::create()],
+                ApplyOrder::BottomUp,
+            ))?;
+            if ctx.total_rule_applied() != applied_before {
+                plan = Self::predicate_pushdown(plan, explain_trace, &ctx);
+            }
+        }
+
+        // Rule `TransitivePredicateRule` (`batch_transitive_predicates`): before join ordering, so
+        // that the estimates of the inputs count the copied filters, as for streaming above.
+        if ctx.session_ctx().config().batch_transitive_predicates() {
+            for _ in 0..2 {
+                let applied_before = ctx.total_rule_applied();
+                plan = plan.optimize_by_rules(&BATCH_TRANSITIVE_PREDICATES)?;
+                if ctx.total_rule_applied() == applied_before {
+                    break;
+                }
+                plan = Self::predicate_pushdown(plan, explain_trace, &ctx);
+            }
+        }
+
+        // Rule `JoinBelowGroupOpRule` (`batch_push_join_below_group_ops`): an inner or semi join
+        // on the group columns of a top-n per group, a deduplication, a window or an aggregation,
+        // with a side unique on the compared columns, goes below the operator (and through the
+        // branches of a `UNION ALL` into the operators below), when it is selective. After the
+        // predicate pushdown, which puts the filters of the other side into it, and before join
+        // ordering, which then orders the joins below the operators.
+        if ctx.session_ctx().config().batch_push_join_below_group_ops() {
+            let applied_before = ctx.total_rule_applied();
+            plan = plan.optimize_by_rules(&OptimizationStage::new(
+                "Push Join Below Group Operators For Batch",
+                vec![JoinBelowGroupOpRule::create()],
+                ApplyOrder::TopDown,
+            ))?;
+            if ctx.total_rule_applied() != applied_before {
+                plan = Self::predicate_pushdown(plan, explain_trace, &ctx);
+            }
+        }
+
         if plan.ctx().session_ctx().config().enable_join_ordering() {
             // Merge inner joins and intermediate filters into multijoin
             // This rule assumes that filters have already been pushed down near to
@@ -1717,6 +2435,12 @@ impl LogicalOptimizer {
                 .config()
                 .batch_cost_based_join_ordering()
             {
+                // Semi and anti joins placed by the cost-based ordering
+                // (`batch_semi_join_ordering`): pushed into an input of the inner joins below
+                // them, or merged as one more inner join, before the inner joins are ordered.
+                if plan.ctx().session_ctx().config().batch_semi_join_ordering() {
+                    plan = plan.optimize_by_rules(&BATCH_SEMI_JOIN_PLACEMENT)?;
+                }
                 // The columns that the plan reads, for the widths of the inputs of the joins:
                 // the scans still read all the columns of their tables at this point.
                 let required = Arc::new(required_output_columns(&plan));
@@ -1737,6 +2461,19 @@ impl LogicalOptimizer {
             plan = plan.optimize_by_rules(&LEFT_DEEP_JOIN_ORDERING)?;
         }
 
+        // Rule `OuterJoinReduceRule` (`batch_reduce_outer_joins`), second pass: the outer joins
+        // whose padded side is an inner join, which keep their order (see streaming).
+        if ctx.session_ctx().config().batch_reduce_outer_joins() {
+            for _ in 0..3 {
+                let applied_before = ctx.total_rule_applied();
+                plan = plan.optimize_by_rules(&REDUCE_OUTER_JOINS_AFTER_JOIN_ORDERING)?;
+                if ctx.total_rule_applied() == applied_before {
+                    break;
+                }
+                plan = Self::predicate_pushdown(plan, explain_trace, &ctx);
+            }
+        }
+
         // Predicate Push-down: apply filter pushdown rules again since we pullup all join
         // conditions into a filter above the multijoin.
         if last_total_rule_applied_before_predicate_pushdown != ctx.total_rule_applied() {
@@ -1744,8 +2481,48 @@ impl LogicalOptimizer {
             plan = Self::predicate_pushdown(plan, explain_trace, &ctx);
         }
 
+        // Aggregations pushed below joins and into the branches of a `UNION ALL`, each behind its
+        // own variable: after join ordering, which then orders the joins as written, and before
+        // the conversion of distinct aggregates and the column pruning, which apply to the moved
+        // aggregations too.
+        // - `batch_push_agg_below_join`: exact form of `AggJoinTransposeRule` (the other side is
+        //   unique on the join columns; an inner join only when it reads a whole table);
+        // - `batch_partial_agg_below_join`: partial form, when the learned group ratio of the
+        //   partial aggregation is small (`batch_cardinality_feedback_learning`);
+        // - `batch_partial_agg_into_union`: `AggUnionTransposeRule`.
+        for (enabled, stage) in [
+            (
+                ctx.session_ctx().config().batch_push_agg_below_join(),
+                &BATCH_PUSH_AGG_BELOW_JOIN,
+            ),
+            (
+                ctx.session_ctx().config().batch_partial_agg_below_join(),
+                &BATCH_PARTIAL_AGG_BELOW_JOIN,
+            ),
+            (
+                ctx.session_ctx().config().batch_partial_agg_into_union(),
+                &BATCH_PARTIAL_AGG_INTO_UNION,
+            ),
+        ] {
+            if enabled {
+                plan = plan.optimize_by_rules(stage)?;
+            }
+        }
+
         // Push down the calculation of inputs of join's condition.
         plan = plan.optimize_by_rules(&PUSH_CALC_OF_JOIN)?;
+
+        // `IS NOT NULL` filters on the columns that a join compares with `=`
+        // (`batch_join_keys_not_null`): after the join ordering, which would count them in its
+        // estimates, and after the calculation of the keys is pushed below the joins, so that
+        // the keys are columns. The filters are pushed into the scans.
+        if ctx.session_ctx().config().batch_join_keys_not_null() {
+            let applied_before = ctx.total_rule_applied();
+            plan = plan.optimize_by_rules(&BATCH_JOIN_KEYS_NOT_NULL)?;
+            if ctx.total_rule_applied() != applied_before {
+                plan = Self::predicate_pushdown(plan, explain_trace, &ctx);
+            }
+        }
 
         // Duplicates found with `lag` over a window ordered by the column
         // (`batch_rewrite_lag_duplicates`): after predicate pushdown, which puts the filter
@@ -1800,6 +2577,15 @@ impl LogicalOptimizer {
         }
         plan = plan.optimize_by_rules(&SIMPLIFY_AGG)?;
 
+        // Inner join to semi join on a unique side that is not read, and `DISTINCT` removed
+        // under a semi or anti join (`batch_inner_join_to_semi_join`): after the join ordering
+        // (the inner join was ordered as such) and the column pruning (the output of a join only
+        // holds the columns read above it), before `JOIN_COMMUTE` turns a right semi join into
+        // a left one and the sides of the semi joins are chosen by cost.
+        if ctx.session_ctx().config().batch_inner_join_to_semi_join() {
+            plan = plan.optimize_by_rules(&BATCH_INNER_JOIN_TO_SEMI_JOIN)?;
+        }
+
         plan = plan.optimize_by_rules(&JOIN_COMMUTE)?;
 
         // Cost-based sides of the outer, semi and anti joins (`batch_cost_based_join_ordering`):
@@ -1844,6 +2630,22 @@ impl LogicalOptimizer {
             }
         }
 
+        // Rules `InListCoalesceSimplifyRule` and `NullContradictionRule`, again after the final
+        // predicate pushdown (`batch_simplify_in_lists_and_coalesce`,
+        // `batch_fold_null_contradictions`).
+        plan = Self::simplify_conjunctions_for_batch(plan, explain_trace, &ctx)?;
+
+        // Rule `ConstantKeyJoinRule` (`batch_broadcast_cross_join`): after the last change of the
+        // joins, an equality of the same constant on both sides is removed, and the smaller side
+        // of a cross join is put on the left, which `BatchNestedLoopJoin` copies to every task.
+        if ctx.session_ctx().config().batch_broadcast_cross_join() {
+            plan = plan.optimize_by_rules(&OptimizationStage::new(
+                "Constant Key Join For Batch",
+                vec![ConstantKeyJoinRule::create()],
+                ApplyOrder::BottomUp,
+            ))?;
+        }
+
         // After the final predicate pushdown, contradictory conjuncts like
         // `x IS NULL AND x IN (...)` have been merged into the same filter or scan. Remove the
         // sub-plans that are proven to be empty. Only for batch queries.
@@ -1860,6 +2662,26 @@ impl LogicalOptimizer {
             }
         }
 
+        // Rule `AggUnionNullBranchRule` (`batch_prune_null_union_branches`): after the final column
+        // pruning, as for streaming. On demand.
+        if ctx.session_ctx().config().batch_prune_null_union_branches() {
+            let applied_before = ctx.total_rule_applied();
+            plan = plan.optimize_by_rules(&PRUNE_NULL_UNION_BRANCHES)?;
+            if ctx.total_rule_applied() != applied_before {
+                plan = Self::column_pruning(plan, explain_trace, &ctx);
+                plan = plan.optimize_by_rules(&PROJECT_REMOVE)?;
+            }
+        }
+        // Rule `AggGroupKeyReduceRule` (`batch_reduce_group_keys`): after the final column pruning,
+        // as for streaming (the `PROJECT_REMOVE` below only). On demand.
+        if ctx.session_ctx().config().batch_reduce_group_keys() {
+            let applied_before = ctx.total_rule_applied();
+            plan = plan.optimize_by_rules(&BATCH_REDUCE_GROUP_KEYS)?;
+            if ctx.total_rule_applied() != applied_before {
+                plan = Self::column_pruning(plan, explain_trace, &ctx);
+            }
+        }
+
         // Materialize Iceberg intermediate scans after predicate pushdown and column pruning.
         plan = plan.optimize_by_rules(&MATERIALIZE_ICEBERG_SCAN)?;
 
@@ -1872,6 +2694,17 @@ impl LogicalOptimizer {
         plan = plan.optimize_by_rules(&ICEBERG_COUNT_STAR)?;
 
         plan = plan.optimize_by_rules(&PULL_UP_HOP)?;
+
+        // Rule `LimitUnionJoinPushDownRule` (`batch_push_down_limit`): a copy of a limit or top-n
+        // goes into each branch of a `UNION ALL` and into the preserved side of an outer join
+        // below it. After the last predicate pushdown, which has moved into the branches the
+        // filters that the limit could not cross, and after the column pruning (only projections,
+        // which the rule sees through, are left between them). Before `TOP_N_AGG_ON_INDEX`, so
+        // that a top-n put on a scan can read an index ordered by its key, and before
+        // `LIMIT_PUSH_DOWN` and the batch rule that puts a limit into a scan.
+        if ctx.session_ctx().config().batch_push_down_limit() {
+            plan = plan.optimize_by_rules(&BATCH_PUSH_DOWN_LIMIT)?;
+        }
 
         plan = plan.optimize_by_rules(&TOP_N_AGG_ON_INDEX)?;
 

@@ -219,6 +219,16 @@ mod common_join_over_union_rule;
 pub use common_join_over_union_rule::*;
 mod apply_one_row_join_split_rule;
 pub use apply_one_row_join_split_rule::*;
+// Rule `NullSafeEqToEqRule` (`batch_null_safe_eq_to_eq`, `streaming_null_safe_eq_to_eq`).
+mod null_safe_eq_to_eq_rule;
+pub use null_safe_eq_to_eq_rule::*;
+// Rule `ExistsSubquerySimplifyRule` (`batch_simplify_exists_subquery`,
+// `streaming_simplify_exists_subquery`).
+mod exists_subquery_simplify_rule;
+pub use exists_subquery_simplify_rule::*;
+// Rule `OuterJoinReduceRule` (`batch_reduce_outer_joins`, `streaming_reduce_outer_joins`).
+mod outer_join_reduce_rule;
+pub use outer_join_reduce_rule::*;
 // Rule `NullKeyJoinRule` (`batch_simplify_null_join_keys`, `streaming_simplify_null_join_keys`).
 mod null_key_join_rule;
 pub use null_key_join_rule::*;
@@ -232,6 +242,19 @@ pub use lag_duplicates_rule::*;
 // Cost-based ordering of the inner joins of batch queries (`batch_cost_based_join_ordering`).
 mod cost_based_join_ordering_rule;
 pub use cost_based_join_ordering_rule::*;
+// Batch join rules of the survey of Calcite and PostgreSQL rules, each behind its own variable.
+// Inner join to semi join (`batch_inner_join_to_semi_join`).
+mod inner_join_to_semi_join_rule;
+pub use inner_join_to_semi_join_rule::*;
+// `IS NOT NULL` on equi-join keys (`batch_join_keys_not_null`).
+mod join_key_not_null_rule;
+pub use join_key_not_null_rule::*;
+// Range form of date predicates (`batch_date_range_predicates`).
+mod date_range_predicate_rule;
+pub use date_range_predicate_rule::*;
+// Semi and anti joins placed by the cost-based ordering (`batch_semi_join_ordering`).
+mod semi_join_placement_rule;
+pub use semi_join_placement_rule::*;
 // Rule `UnionScanMergeRule` (`streaming_merge_union_scans`).
 mod union_scan_merge_rule;
 pub use union_scan_merge_rule::*;
@@ -250,6 +273,15 @@ pub use widened_subplan_share::*;
 // Rule `StatusLadderCaseRule` (`streaming_status_ladder_case`, `batch_status_ladder_case`).
 mod status_ladder_case_rule;
 pub use status_ladder_case_rule::*;
+// Rule `ValuesJoinInlineRule` (`batch_inline_values_join`, `streaming_inline_values_join`).
+mod values_join_inline_rule;
+pub use values_join_inline_rule::*;
+// Rule `OrRestrictionDeriveRule` (`batch_derive_or_restrictions`, `streaming_derive_or_restrictions`).
+mod or_restriction_derive_rule;
+pub use or_restriction_derive_rule::*;
+// Rule `OrJoinToUnionRule` (`batch_or_join_to_union`, `streaming_or_join_to_union`).
+mod or_join_to_union_rule;
+pub use or_join_to_union_rule::*;
 mod repeated_lookup_merge_rule;
 pub use repeated_lookup_merge_rule::*;
 // The default branch of a top-1 over a union, the unused joins below an operator that does not
@@ -258,12 +290,52 @@ mod top_one_default_branch_rule;
 pub use top_one_default_branch_rule::*;
 mod unused_join_under_dedup_rule;
 pub use unused_join_under_dedup_rule::*;
+// Rule `TransitivePredicateRule` (`streaming_transitive_predicates`, `batch_transitive_predicates`).
+mod transitive_predicate_rule;
+pub use transitive_predicate_rule::*;
 mod unique_key_simplify_rule;
 pub use unique_key_simplify_rule::*;
+// Aggregation pushed below a join (`streaming_push_agg_below_join`, `batch_push_agg_below_join`,
+// `batch_partial_agg_below_join`) and into the branches of a `UNION ALL`
+// (`batch_partial_agg_into_union`).
+mod agg_join_transpose_rule;
+pub use agg_join_transpose_rule::*;
+mod agg_union_transpose_rule;
+pub use agg_union_transpose_rule::*;
+// Rule `SetOperationToCountRule` (`*_set_operation_to_count`).
+mod set_operation_to_count_rule;
+pub use set_operation_to_count_rule::*;
+// Rule `SetOperationFilterMergeRule` (`*_merge_set_operation_filters`).
+mod set_operation_filter_merge_rule;
+pub use set_operation_filter_merge_rule::*;
+// Rule `AggGroupKeyReduceRule` (`*_reduce_group_keys`).
+mod agg_group_key_reduce_rule;
+pub use agg_group_key_reduce_rule::*;
+// Rule `AggUnionNullBranchRule` (`*_prune_null_union_branches`).
+mod agg_union_null_branch_rule;
+pub use agg_union_null_branch_rule::*;
+// The operator that gives a streaming job its key is kept (`streaming_preserve_mv_key`).
+mod key_operator_guard;
+pub use key_operator_guard::*;
+// Rules `NullContradictionRule` (`*_fold_null_contradictions`) and `InListCoalesceSimplifyRule`
+// (`*_simplify_in_lists_and_coalesce`).
+mod null_contradiction_rule;
+pub use null_contradiction_rule::*;
+mod in_list_coalesce_simplify_rule;
+pub use in_list_coalesce_simplify_rule::*;
+// Rule `ConstantKeyJoinRule` (`batch_broadcast_cross_join`).
+mod constant_key_join_rule;
+pub use constant_key_join_rule::*;
+// Rule `JoinBelowGroupOpRule` (`batch_push_join_below_group_ops`).
+mod join_below_group_op_rule;
+pub use join_below_group_op_rule::*;
 mod join_project_transpose_rule;
 pub use join_project_transpose_rule::*;
 mod limit_push_down_rule;
 pub use limit_push_down_rule::*;
+// Rule `LimitUnionJoinPushDownRule` (`batch_push_down_limit`).
+mod limit_union_join_push_down_rule;
+pub use limit_union_join_push_down_rule::*;
 mod pull_up_hop_rule;
 pub use pull_up_hop_rule::*;
 mod apply_offset_rewriter;
@@ -333,6 +405,7 @@ mod table_function_to_postgres_query_rule;
 mod top_n_to_vector_search_rule;
 mod values_extract_project_rule;
 pub use add_logstore_rule::*;
+pub use batch::batch_limit_distinct_rule::*;
 pub use batch::batch_push_limit_to_scan_rule::*;
 pub use correlated_topn_to_vector_search::*;
 pub use iceberg_count_star_rule::IcebergCountStarRule;
@@ -411,6 +484,9 @@ macro_rules! for_all_rules {
             , { UnusedJoinUnderDedupRule }
             , { CommonJoinOverUnionRule }
             , { ApplyOneRowJoinSplitRule }
+            , { NullSafeEqToEqRule }
+            , { ExistsSubquerySimplifyRule }
+            , { OuterJoinReduceRule }
             , { NullKeyJoinRule }
             , { NarrowValueAggRule }
             , { NarrowValuePushRule }
@@ -419,6 +495,11 @@ macro_rules! for_all_rules {
             , { CostBasedJoinOrderingRule }
             , { CostBasedJoinSidesRule }
             , { CostBasedOuterJoinSidesRule }
+            , { InnerJoinToSemiJoinRule }
+            , { SemiJoinDistinctRemoveRule }
+            , { JoinKeyNotNullRule }
+            , { DateRangePredicateRule }
+            , { SemiJoinPlacementRule }
             , { UnionScanMergeRule }
             , { StackedAggMergeRule }
             , { LateralTableFunctionRule }
@@ -427,6 +508,12 @@ macro_rules! for_all_rules {
             , { SelfAggregateJoinRule }
             , { StackedAggOverUnionMergeRule }
             , { StatusLadderCaseRule }
+            , { ValuesJoinInlineRule }
+            , { OrRestrictionDeriveRule }
+            , { OrJoinToUnionRule }
+            , { TransitivePredicateRule }
+            , { AggJoinTransposeRule }
+            , { AggUnionTransposeRule }
             , { BushyTreeJoinOrderingRule }
             , { StreamProjectMergeRule }
             , { StreamProjectSplitRule }
@@ -434,6 +521,7 @@ macro_rules! for_all_rules {
             , { LogicalFilterExpressionSimplifyRule }
             , { JoinProjectTransposeRule }
             , { LimitPushDownRule }
+            , { LimitUnionJoinPushDownRule }
             , { PullUpHopRule }
             , { IntersectToSemiJoinRule }
             , { ExceptToAntiJoinRule }
@@ -464,6 +552,7 @@ macro_rules! for_all_rules {
             , { UnifyFirstLastValueRule }
             , { ValuesExtractProjectRule }
             , { BatchPushLimitToScanRule }
+            , { BatchLimitDistinctRule }
             , { PullUpCorrelatedPredicateAggRule }
             , { SourceToKafkaScanRule }
             , { IcebergEngineStorageSelectionRule }
@@ -474,6 +563,14 @@ macro_rules! for_all_rules {
             , { TopNToVectorSearchRule }
             , { CorrelatedTopNToVectorSearchRule }
             , { MvSelectionRule }
+            , { SetOperationToCountRule }
+            , { SetOperationFilterMergeRule }
+            , { AggGroupKeyReduceRule }
+            , { AggUnionNullBranchRule }
+            , { NullContradictionRule }
+            , { InListCoalesceSimplifyRule }
+            , { ConstantKeyJoinRule }
+            , { JoinBelowGroupOpRule }
         }
     };
 }

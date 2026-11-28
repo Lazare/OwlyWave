@@ -26,6 +26,7 @@ use super::{
 };
 use crate::error::{ErrorCode, Result, RwError};
 use crate::optimizer::plan_node::expr_visitable::ExprVisitable;
+use crate::optimizer::plan_node::logical_union::input_to_stream_for_required_dist;
 use crate::optimizer::plan_node::{
     BatchTopN, ColumnPruningContext, LogicalProject, PredicatePushdownContext,
     RewriteStreamContext, StreamTopN, ToStreamContext,
@@ -298,7 +299,21 @@ impl PredicatePushdown for LogicalTopN {
 impl ToBatch for LogicalTopN {
     fn to_batch(&self) -> Result<crate::optimizer::plan_node::BatchPlanRef> {
         let new_input = self.input().to_batch()?;
-        let core = self.core.clone_with_input(new_input);
+        let mut core = self.core.clone_with_input(new_input);
+        // `batch_streaming_unordered_group_topn`: the columns of the group key are equal within a
+        // group, ordering a group by them changes nothing. Without them, a group top-n may be left
+        // unordered, which its executor runs without keeping rows.
+        if !core.group_key.is_empty()
+            && self
+                .ctx()
+                .session_ctx()
+                .config()
+                .batch_streaming_unordered_group_topn()
+        {
+            core.order
+                .column_orders
+                .retain(|order| !core.group_key.contains(&order.column_index));
+        }
         if self.group_key().is_empty() {
             Ok(BatchTopN::new(core).into())
         } else {
@@ -323,9 +338,11 @@ impl ToStream for LogicalTopN {
             )));
         }
         Ok(if !self.group_key().is_empty() {
-            let input = self.input().to_stream(ctx)?;
-            let input = RequiredDist::shard_by_key(self.input().schema().len(), self.group_key())
-                .streaming_enforce_if_not_satisfies(input)?;
+            let required =
+                RequiredDist::shard_by_key(self.input().schema().len(), self.group_key());
+            // `streaming_distributed_union`: a union below is asked for the group key directly.
+            let input = input_to_stream_for_required_dist(&self.input(), &required, ctx)?;
+            let input = required.streaming_enforce_if_not_satisfies(input)?;
             let core = self.core.clone_with_input(input);
             StreamGroupTopN::new(core, None)?.into()
         } else {

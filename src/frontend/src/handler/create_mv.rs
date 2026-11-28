@@ -132,6 +132,34 @@ pub fn gen_create_mv_plan_bound(
         context.warn_to_user("The session variable CREATE_COMPACTION_GROUP_FOR_MV has been deprecated. It will not take effect.");
     }
 
+    // `streaming_preserve_mv_key`: the view is planned once without the plan reductions, to find
+    // the distribution key it would have; `StreamMaterialize` keeps it if it is still valid.
+    if session.config().streaming_preserve_mv_key() && !context.is_stream_prune_baseline() {
+        let baseline: OptimizerContextRef = context.new_stream_prune_baseline().into();
+        if let Ok((_, table)) = gen_create_mv_plan_bound(
+            session,
+            baseline,
+            query.clone(),
+            name.clone(),
+            columns.clone(),
+            emit_mode.clone(),
+            refresh_interval_sec,
+        ) {
+            // Only visible columns: the hidden ones may differ between the two plans.
+            let names: Option<Vec<String>> = table
+                .distribution_key
+                .iter()
+                .map(|&index| {
+                    let column = &table.columns[index];
+                    (!column.is_hidden).then(|| column.name().to_owned())
+                })
+                .collect();
+            if let Some(names) = names {
+                context.set_preferred_mv_distribution(names);
+            }
+        }
+    }
+
     let db_name = &session.database();
     let (schema_name, table_name) = Binder::resolve_schema_qualified_name(db_name, &name)?;
 
@@ -393,6 +421,38 @@ pub(crate) fn gen_create_mv_graph(
             || config.streaming_simplify_null_join_keys()
             // Rules `NarrowValueAggRule` and `NarrowValuePushRule`.
             || config.streaming_narrow_value_aggregates()
+            // Rule `NullSafeEqToEqRule`.
+            || config.streaming_null_safe_eq_to_eq()
+            // Rule `ExistsSubquerySimplifyRule`.
+            || config.streaming_simplify_exists_subquery()
+            // Rule `OuterJoinReduceRule`.
+            || config.streaming_reduce_outer_joins()
+            // Rules `NullContradictionRule` and `InListCoalesceSimplifyRule`.
+            || config.streaming_fold_null_contradictions()
+            || config.streaming_simplify_in_lists_and_coalesce()
+            // Rule `ValuesJoinInlineRule`.
+            || config.streaming_inline_values_join()
+            // Rule `OrRestrictionDeriveRule`.
+            || config.streaming_derive_or_restrictions()
+            // Rule `OrJoinToUnionRule`.
+            || config.streaming_or_join_to_union()
+            // Rule `TransitivePredicateRule`.
+            || config.streaming_transitive_predicates()
+            // Rule `AggJoinTransposeRule`.
+            || config.streaming_push_agg_below_join()
+            // Rule `SetOperationToCountRule`.
+            || config.streaming_set_operation_to_count()
+            // Rule `SetOperationFilterMergeRule`.
+            || config.streaming_merge_set_operation_filters()
+            // Rule `AggGroupKeyReduceRule`.
+            || config.streaming_reduce_group_keys()
+            // Rule `AggUnionNullBranchRule`.
+            || config.streaming_prune_null_union_branches()
+            // `LogicalUnion::to_stream_with_dist_required`.
+            || config.streaming_distributed_union()
+            // Rules `NullContradictionRule` and `InListCoalesceSimplifyRule`.
+            || config.streaming_fold_null_contradictions()
+            || config.streaming_simplify_in_lists_and_coalesce()
     };
     let baseline_args = prune_enabled.then(|| {
         (

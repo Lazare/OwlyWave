@@ -213,6 +213,9 @@ pub fn move_stateful_operators_out_of_root_stage(plan: PlanRef) -> PlanRef {
             BatchExchange => return true,
             BatchHashJoin | BatchHashAgg | BatchSort | BatchNestedLoopJoin | BatchTopN
             | BatchGroupTopN => *stateful = true,
+            // Batch spool (`batch_share_identical_subplans`): the producer keeps the rows of its
+            // sub-plan, a reader has no input.
+            BatchSpool => *stateful = true,
             BatchSimpleAgg | BatchSortAgg | BatchProject | BatchFilter | BatchLimit
             | BatchUnion | BatchHopWindow | BatchExpand | BatchProjectSet | BatchOverWindow
             | BatchMaxOneRow | BatchValues => {}
@@ -355,6 +358,11 @@ pub struct Query {
     /// `batch_spill_on_memory_wait`: on the compute nodes, an operator that cannot spill and
     /// waits for memory asks the spillable operators of the query to spill.
     pub spill_on_memory_wait: bool,
+    /// `batch_compact_shuffle_output`: hash exchanges send each consumer chunks of its own rows.
+    pub compact_shuffle_output: bool,
+    /// `batch_exchange_buffer_max_mb`, in bytes: what the output channels of a task may hold at
+    /// most, 0 for no bound beyond their number of chunks.
+    pub exchange_buffer_max_bytes: u64,
 }
 
 impl Query {
@@ -859,12 +867,17 @@ impl StageGraph {
     /// of the query.
     pub fn spillable_operator_instances(&self) -> u32 {
         fn count(node: &ExecutionPlanNode) -> u32 {
-            let own = matches!(
+            let own = (matches!(
                 node.plan_node_type,
                 BatchPlanNodeType::BatchHashAgg
                     | BatchPlanNodeType::BatchHashJoin
                     | BatchPlanNodeType::BatchSort
-            ) as u32;
+            ) || (node.plan_node_type == BatchPlanNodeType::BatchSpool
+                // Batch spool (`batch_share_identical_subplans`): the producer spills.
+                && !node.children.is_empty())
+                // `batch_spill_group_topn`: a top-n per group that spills.
+                || matches!(&node.node, NodeBody::GroupTopN(top_n) if top_n.spill))
+                as u32;
             own + node.children.iter().map(count).sum::<u32>()
         }
         let default_parallelism = self.batch_parallelism.max(1) as u32;
@@ -1148,6 +1161,8 @@ impl BatchPlanFragmenter {
             stage_graph: new_stage_graph,
             cardinality_feedback: None,
             spill_on_memory_wait: false,
+            compact_shuffle_output: false,
+            exchange_buffer_max_bytes: 0,
         })
     }
 
