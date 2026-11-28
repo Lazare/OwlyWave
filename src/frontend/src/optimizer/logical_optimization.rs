@@ -2426,11 +2426,15 @@ impl LogicalOptimizer {
         // branches of a `UNION ALL` into the operators below), when it is selective. After the
         // predicate pushdown, which puts the filters of the other side into it, and before join
         // ordering, which then orders the joins below the operators.
-        if ctx.session_ctx().config().batch_push_join_below_group_ops() {
+        // With `batch_semi_join_below_group_ops`, an inner join that does not go below the
+        // operator (its other side is not unique) leaves a semi join copy below it instead.
+        let push_join = ctx.session_ctx().config().batch_push_join_below_group_ops();
+        let copy_semi_join = ctx.session_ctx().config().batch_semi_join_below_group_ops();
+        if push_join || copy_semi_join {
             let applied_before = ctx.total_rule_applied();
             plan = plan.optimize_by_rules(&OptimizationStage::new(
                 "Push Join Below Group Operators For Batch",
-                vec![JoinBelowGroupOpRule::create()],
+                vec![JoinBelowGroupOpRule::create_with(push_join, copy_semi_join)],
                 ApplyOrder::TopDown,
             ))?;
             if ctx.total_rule_applied() != applied_before {

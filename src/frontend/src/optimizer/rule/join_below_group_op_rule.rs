@@ -70,6 +70,33 @@
 //! Batch only. In a streaming job the join below the operator would keep every input row of the
 //! operator in its state, instead of one row (or one aggregated value) per group: not a reduction
 //! of the state in general.
+//!
+//! # Semi join copy (`batch_semi_join_below_group_ops`)
+//!
+//! An inner join whose other side `T` is not unique on the compared columns cannot go below the
+//! operator: a group would meet several rows of `T` and be computed once per row. The join then
+//! stays where it is, and a left semi join of the operator's side with `T` on the equalities of
+//! the condition between a column of each side (all of them, or else one of them alone) goes
+//! below the operator instead, as above:
+//!
+//! ```text
+//! Join(Inner, x.k = t.u)                 Join(Inner, x.k = t.u)
+//! ├─TopN(group x.k, ...)                 ├─TopN(group x.k, ...)
+//! │ └─x                          =>      │ └─Join(LeftSemi, x.k = t.u)
+//! └─t (not unique on u)                  │   ├─x
+//!                                        │   └─t
+//!                                        └─t
+//! ```
+//!
+//! Why the result is the same. The copy's condition `c` is a conjunction of conjuncts of the
+//! condition `on` of the join, so `on(l, r)` implies `c(l, r)`. Below the operator, the semi join
+//! keeps all the rows of a group or none (see above): the operator computes the same result for
+//! each kept group, and nothing for the others. A row `l` of the operator's output that the join
+//! above matches with some row `r` (`on(l, r)`) belongs to a group whose rows satisfy `c` with the
+//! same `r` (`c` reads only group columns of `l`): its group is kept. A group that the copy drops
+//! has no row `r` with `c`, hence none with `on`: the join above drops its rows anyway. The join
+//! above sees the same rows that it keeps, and outputs the same result. `T` is read twice (the
+//! copy and the join); the copy is pushed under the same conditions of selectivity as the join.
 
 use std::collections::BTreeSet;
 
@@ -96,11 +123,20 @@ pub const SELECTIVE_JOIN_RATIO: f64 = 0.25;
 /// Pushes an inner or left semi join below a per-group operator of one of its sides (a top-n per
 /// group, a deduplication, a window partitioned by the group, an aggregation), when the condition
 /// only reads the group columns of that side. See the module documentation.
-pub struct JoinBelowGroupOpRule {}
+pub struct JoinBelowGroupOpRule {
+    /// `batch_push_join_below_group_ops`: the join itself goes below the operator.
+    push_join: bool,
+    /// `batch_semi_join_below_group_ops`: a semi join copy of an inner join goes below the
+    /// operator, when the join itself does not.
+    copy_semi_join: bool,
+}
 
 impl JoinBelowGroupOpRule {
-    pub fn create() -> BoxedRule {
-        Box::new(JoinBelowGroupOpRule {})
+    pub fn create_with(push_join: bool, copy_semi_join: bool) -> BoxedRule {
+        Box::new(JoinBelowGroupOpRule {
+            push_join,
+            copy_semi_join,
+        })
     }
 }
 
@@ -110,11 +146,20 @@ impl Rule<Logical> for JoinBelowGroupOpRule {
         if join.should_be_temporal_join() || join.on().conjunctions.iter().any(|e| e.is_impure()) {
             return None;
         }
-        match join.join_type() {
-            JoinType::Inner => push_left(join).or_else(|| push_left(&swap(join))),
-            JoinType::LeftSemi => push_left(join),
-            _ => None,
-        }
+        let pushed = if self.push_join {
+            match join.join_type() {
+                JoinType::Inner => push_left(join).or_else(|| push_left(&swap(join))),
+                JoinType::LeftSemi => push_left(join),
+                _ => None,
+            }
+        } else {
+            None
+        };
+        pushed.or_else(|| {
+            (self.copy_semi_join && join.join_type() == JoinType::Inner)
+                .then(|| copy_semi_left(join).or_else(|| copy_semi_left(&swap(join))))
+                .flatten()
+        })
     }
 }
 
@@ -167,6 +212,73 @@ fn push_left(join: &LogicalJoin) -> Option<PlanRef> {
         .map(|&i| InputRef::new(i, types[i].clone()).into())
         .collect();
     Some(LogicalProject::create(sunk, exprs))
+}
+
+/// `batch_semi_join_below_group_ops`: the inner join with, below the per-group operators of its
+/// left side, a left semi join with its right side on the equalities of its condition between a
+/// column of each side (all of them, or else one alone). See the module documentation.
+fn copy_semi_left(join: &LogicalJoin) -> Option<PlanRef> {
+    let left = join.left();
+    let right = join.right();
+    let left_len = left.schema().len();
+    let equalities: Vec<ExprImpl> = join
+        .on()
+        .conjunctions
+        .iter()
+        .filter(|expr| {
+            expr.as_eq_cond()
+                .or_else(|| expr.as_is_not_distinct_from_cond())
+                .is_some_and(|(a, b)| a.index() < left_len && b.index() >= left_len)
+        })
+        .cloned()
+        .collect();
+    if equalities.is_empty() || has_semi_copy(&left, &right) {
+        return None;
+    }
+    let push = Push {
+        join_type: JoinType::LeftSemi,
+        right_types: right.schema().data_types(),
+        right_restricted: is_restricted(&right),
+        right_whole_table: reads_whole_table(&right),
+        right: right.clone(),
+    };
+    let mut candidates = vec![equalities.clone()];
+    if equalities.len() > 1 {
+        candidates.extend(equalities.into_iter().map(|e| vec![e]));
+    }
+    // The semi join keeps the columns of the left side: the inner join reads them as before.
+    let sunk = candidates
+        .into_iter()
+        .find_map(|conjunctions| push.sink(&left, &Condition { conjunctions }))?;
+    Some(
+        LogicalJoin::with_output_indices(
+            sunk,
+            right,
+            JoinType::Inner,
+            join.on().clone(),
+            join.output_indices().to_vec(),
+        )
+        .into(),
+    )
+}
+
+/// Whether `plan` already holds, through projections, filters, unions and per-group operators, a
+/// left semi join with `right`: a copy made before, not made again.
+fn has_semi_copy(plan: &PlanRef, right: &PlanRef) -> bool {
+    if let Some(join) = plan.as_logical_join() {
+        return join.join_type() == JoinType::LeftSemi && join.right() == *right;
+    }
+    if plan.as_logical_project().is_some()
+        || plan.as_logical_filter().is_some()
+        || plan.as_logical_union().is_some()
+        || GroupOp::of(plan).is_some()
+    {
+        return plan
+            .inputs()
+            .iter()
+            .any(|input| has_semi_copy(input, right));
+    }
+    false
 }
 
 /// What stays the same while the join goes down its left side.
