@@ -38,3 +38,4 @@ without conflicts. Each file gives:
 | [hash-agg-spill-ordered-aggregates.md](hash-agg-spill-ordered-aggregates.md) | spill of a batch hash aggregation: error with ordered aggregates, groups emitted twice | upstream |
 | [hash-agg-spill-reload-memory.md](hash-agg-spill-reload-memory.md) | spilled aggregation states reloaded beyond the memory limit | upstream |
 | [mv-selection-hidden-columns.md](mv-selection-hidden-columns.md) | materialized view selection read a hidden column (panic in debug builds) | upstream |
+| [last-seen-value-reordering.md](last-seen-value-reordering.md) | a column determined by the group key kept a stale value when the changes of an update reached the aggregation through different actors | upstream |
