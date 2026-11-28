@@ -18,6 +18,7 @@ batchmem batch/spill_on_memory_wait 60
 batchnarrowvalue batch/narrow_value_aggregates 60
 batchpass2 batch/reduce_keys_after_conversions 60
 batchphased batch/phased_stages 60
+batchscanmem batch/scan_read_memory 60
 batchsemijoin batch/inner_join_to_semi_join 60
 batchsemiorder batch/semi_join_ordering 60
 batchspool batch/share_identical_subplans 60

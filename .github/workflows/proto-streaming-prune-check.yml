@@ -145,6 +145,13 @@ jobs:
           cargo nextest run --locked --no-fail-fast --lib \
             -p risingwave_batch_executors -E 'test(spool)'
 
+      # Memory of the storage reads of batch scans (`scan_memory.rs`, SST iterators, blocks).
+      - name: Storage scan memory unit tests
+        if: ${{ !cancelled() && steps.planner.outcome != 'skipped' }}
+        run: |
+          cargo nextest run --locked --no-fail-fast --lib -p risingwave_storage \
+            -E 'test(scan_memory) | test(/hummock::sstable::/) | test(/table::batch_table/)'
+
   clippy:
     name: Clippy on the frontend
     runs-on: ubuntu-24.04
@@ -328,6 +335,9 @@ jobs:
           echo "selective barrier plans (all, with sleeping fragments):"
           grep -a -c 'selective barrier plan' "$RUNNER_TEMP/e2e/node.log" || true
           grep -a 'selective barrier plan' "$RUNNER_TEMP/e2e/node.log" | grep -a -v -c 'sleeping=0' || true
+          echo "batch scans that held at least 8 MB of blocks:"
+          grep -a -c 'batch scan storage reads' "$RUNNER_TEMP/e2e/node.log" || true
+          grep -a 'batch scan storage reads' "$RUNNER_TEMP/e2e/node.log" | tail -40 || true
 
       - name: Upload the logs
         if: ${{ always() }}
