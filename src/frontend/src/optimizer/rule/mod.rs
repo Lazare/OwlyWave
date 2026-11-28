@@ -329,6 +329,9 @@ pub use constant_key_join_rule::*;
 // Rule `JoinBelowGroupOpRule` (`batch_push_join_below_group_ops`).
 mod join_below_group_op_rule;
 pub use join_below_group_op_rule::*;
+// Filters on group columns below a top-n per group (`*_push_filters_below_group_topn`).
+mod group_key_filter_pushdown;
+pub use group_key_filter_pushdown::*;
 mod join_project_transpose_rule;
 pub use join_project_transpose_rule::*;
 mod limit_push_down_rule;
