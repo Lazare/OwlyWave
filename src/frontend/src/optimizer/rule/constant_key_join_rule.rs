@@ -15,12 +15,13 @@
 use risingwave_pb::plan_common::JoinType;
 
 use super::column_facts_simplify_rule::{ColumnFacts, column_facts, expr_facts};
-use super::cost_based_join_ordering_rule::estimated_rows;
+use super::cost_based_join_ordering_rule::{estimated_rows, table_rows};
 use super::join_commute_rule::swap_join_sides;
 use super::prelude::{PlanRef, *};
 use crate::expr::{Expr, ExprImpl, ExprType, InputRef};
 use crate::optimizer::plan_node::generic::GenericPlanRef;
-use crate::optimizer::plan_node::{LogicalJoin, PlanTreeNodeBinary};
+use crate::optimizer::plan_node::{LogicalJoin, PlanTreeNodeBinary, PlanTreeNodeUnary};
+use crate::optimizer::plan_visitor::{CardinalityVisitor, PlanVisitor};
 use crate::utils::Condition;
 
 /// Batch only (`batch_broadcast_cross_join`): prepares the joins that are cross joins for a
@@ -36,6 +37,14 @@ use crate::utils::Condition;
 ///    buffers, and the one that `BatchNestedLoopJoin` copies to every task.
 ///
 /// See `BatchNestedLoopJoin::to_distributed` for the distribution.
+///
+/// Without estimates of both sides, a side is copied to every task only when it is provably small
+/// ([`is_provably_small`]: constant rows, a limit, an aggregation without group key, a table whose
+/// statistics count few rows...): an inner join whose right side is provably small and whose left
+/// side is not has its sides swapped, and the left side of a nested loop join that is neither
+/// provably small nor estimated smaller than the right side is not copied
+/// ([`may_broadcast_left_side`]); the equality on a constant is then kept (1.), so that the join
+/// stays the plan it was without the variable.
 ///
 /// # Correctness
 ///
@@ -55,16 +64,82 @@ impl Rule<Logical> for ConstantKeyJoinRule {
         ) {
             return None;
         }
-        let removed = remove_constant_equalities(join);
+        // A join left without equality is a nested loop join: the equality on a constant is
+        // removed only when that join copies a side that is small enough to every task.
+        let removed = remove_constant_equalities(join)
+            .filter(|removed| !removed.eq_indexes().is_empty() || may_broadcast_a_side(removed));
         let current = removed.as_ref().unwrap_or(join);
         let swapped = (current.join_type() == JoinType::Inner
             && current.eq_indexes().is_empty()
-            && matches!(
-                (estimated_rows(&current.left()), estimated_rows(&current.right())),
-                (Some(left), Some(right)) if right < left
-            ))
+            && should_swap(&current.left(), &current.right()))
         .then(|| swap_join_sides(current));
         swapped.or(removed).map(Into::into)
+    }
+}
+
+/// The most rows of a side that a cross join copies to every task without estimates of both sides.
+pub const SMALL_BROADCAST_ROWS: usize = 10_000;
+
+/// Whether `plan` holds at most [`SMALL_BROADCAST_ROWS`] rows: by its structure (constant rows, a
+/// limit, an aggregation without group key or on constant keys, see `CardinalityVisitor`), or as a
+/// table, below projections and filters, whose statistics count at most that many rows.
+pub fn is_provably_small(plan: &PlanRef) -> bool {
+    if CardinalityVisitor
+        .visit(plan.clone())
+        .hi()
+        .is_some_and(|hi| hi <= SMALL_BROADCAST_ROWS)
+    {
+        return true;
+    }
+    let mut node = plan.clone();
+    loop {
+        node = if let Some(project) = node.as_logical_project() {
+            project.input()
+        } else if let Some(filter) = node.as_logical_filter() {
+            filter.input()
+        } else {
+            break;
+        };
+    }
+    node.as_logical_scan().is_some_and(|scan| {
+        scan.as_of().is_none()
+            && table_rows(scan).is_some_and(|rows| rows <= SMALL_BROADCAST_ROWS as f64)
+    })
+}
+
+/// Whether the left side of a nested loop join may be copied to every task of its right side
+/// (`batch_broadcast_cross_join`): it is provably small, or the estimates of both sides say that
+/// it is not larger than the right side.
+pub fn may_broadcast_left_side(left: &PlanRef, right: &PlanRef) -> bool {
+    is_provably_small(left)
+        || matches!(
+            (estimated_rows(left), estimated_rows(right)),
+            (Some(left), Some(right)) if left <= right
+        )
+}
+
+/// Whether the nested loop join that `join` becomes copies one of its sides to every task: its
+/// left side, or for an inner join, either side (the smaller one is put on the left).
+fn may_broadcast_a_side(join: &LogicalJoin) -> bool {
+    match join.join_type() {
+        JoinType::Inner => {
+            may_broadcast_left_side(&join.left(), &join.right())
+                || may_broadcast_left_side(&join.right(), &join.left())
+        }
+        JoinType::RightOuter | JoinType::RightSemi | JoinType::RightAnti => {
+            may_broadcast_left_side(&join.left(), &join.right())
+        }
+        _ => false,
+    }
+}
+
+/// Whether the sides of an inner nested loop join are swapped, so that the left side, the one
+/// copied to every task, is the smaller one: by the estimates of both sides when there are some,
+/// else when only the right side is provably small.
+fn should_swap(left: &PlanRef, right: &PlanRef) -> bool {
+    match (estimated_rows(left), estimated_rows(right)) {
+        (Some(left), Some(right)) => right < left,
+        _ => !is_provably_small(left) && is_provably_small(right),
     }
 }
 

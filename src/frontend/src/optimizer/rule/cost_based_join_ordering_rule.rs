@@ -1695,6 +1695,18 @@ pub(crate) fn estimated_rows(plan: &PlanRef) -> Option<f64> {
     })
 }
 
+/// The rows of the table that `scan` reads, by the statistics, or `None` without statistics
+/// (`batch_broadcast_cross_join`: a table known to be small).
+pub(crate) fn table_rows(scan: &LogicalScan) -> Option<f64> {
+    with_estimator(&scan.ctx(), |estimator| {
+        let stats = estimator
+            .stats
+            .table_stats
+            .get(&scan.table().id.as_raw_id())?;
+        Some(stats.total_key_count.max(0) as f64)
+    })
+}
+
 /// Whether the planner may read `plan`, the right side of a join, by key with the given columns
 /// (a lookup join): it is a table scan whose key prefix the columns give, or a table with an index.
 pub(super) fn may_be_lookup_join_side(plan: &PlanRef, columns: &BTreeSet<usize>) -> bool {

@@ -29,7 +29,44 @@
   expected_outputs:
   - batch_plan
 
-# Rewritten.
+# Rewritten: a side that is provably small (constant rows, an aggregation without group key, a
+# limit) is copied to every task, on the left.
+
+- name: a cross join with constant rows
+  before: [setup]
+  sql: |
+    select t.id, v.x from t cross join (values (1), (2), (3)) v(x);
+  expected_outputs:
+  - batch_plan
+- name: a cross join with an aggregation without group key
+  before: [setup]
+  sql: |
+    select t.id, m.mx from t cross join (select max(rate) as mx from c) m;
+  expected_outputs:
+  - batch_plan
+- name: a join without equality with a limit
+  before: [setup]
+  sql: |
+    select t.id, l.id as cid from t join (select id, rate from c order by id limit 2) l on t.v > l.rate;
+  expected_outputs:
+  - batch_plan
+- name: a join on the same constant with an aggregation without group key
+  before: [setup]
+  sql: |
+    select tv.id, m.mx from tv join (select 1 as one, max(rate) as mx from c) m on tv.one = m.one;
+  expected_outputs:
+  - optimized_logical_plan_for_batch
+  - batch_plan
+- name: a right join on true with an aggregation without group key on the left
+  before: [setup]
+  sql: |
+    select m.mx, t.id from (select max(rate) as mx from c) m right join t on t.v > m.mx;
+  expected_outputs:
+  - batch_plan
+
+# Kept without estimates: the planner tests have no table statistics, so neither table is known to
+# be small; the join keeps its plan without the variable (a hash join on the constant, or a nested
+# loop join in one task).
 
 - name: a join on the same constant on both sides
   before: [setup]
