@@ -1749,8 +1749,14 @@ impl ToBatch for LogicalJoin {
             )
             .into())
         } else {
+            // `batch_broadcast_cross_join`: whether the left side is small enough to be copied
+            // to every task of the right side.
+            let broadcast_left = config.batch_broadcast_cross_join()
+                && crate::optimizer::rule::may_broadcast_left_side(&self.left(), &self.right());
             // Convert to Nested-loop Join for non-equal joins
-            Ok(BatchNestedLoopJoin::new(batch_join).into())
+            Ok(BatchNestedLoopJoin::new(batch_join)
+                .with_broadcast_left(broadcast_left)
+                .into())
         }
     }
 }

@@ -1,0 +1,148 @@
+# Tests for `batch_semi_join_below_group_ops` (`JoinBelowGroupOpRule`, semi join copy): an inner
+# join on the group columns of a top-n per group, a deduplication, a window or an aggregation whose
+# other side is not unique on the compared columns stays where it is, and a semi join with the other
+# side on the same equalities goes below the operator (through filters, projections and the branches
+# of a `UNION ALL`, into the operators below on the same columns). The planner tests have no table
+# statistics: the rule decides without estimates (the other side is restricted and the copy
+# compares all the group columns).
+- id: tables
+  sql: |
+    create table ea (id int primary key, k int, ts bigint, doc jsonb, g int);
+    create table eb (id int primary key, k int, ts bigint, doc jsonb, g int);
+    create table tk (tid int primary key, kind varchar, sid int);
+    create table att (rid int primary key, id int, tid int);
+    create table d (u int primary key, state varchar, w int);
+    create table en (id int primary key, k numeric, ts bigint, doc jsonb);
+    create table atn (rid int primary key, id numeric, tid int);
+    create view va as select k, last_value(doc order by ts) as doc, max(ts) as ts from ea group by k;
+    create view vb as select k, last_value(doc order by ts) as doc, max(ts) as ts from eb group by k;
+    create view vu as select distinct on (k) * from (select * from va union all select * from vb) s
+      order by k, ts desc;
+    create view vt as select distinct on (k) k, ts, doc from ea order by k, ts desc;
+    create view vd as select distinct on (k) k, ts from ea;
+    create view vg as select k, g, last_value(doc order by ts) as doc from ea group by k, g;
+    create view vn as select distinct on (k) k, ts, doc from en order by k, ts desc;
+    create view sel as select att.rid, att.id, tk.sid from att join tk on att.tid = tk.tid
+      where tk.kind in ('a', 'b');
+  expected_outputs: []
+- id: setup
+  sql: |
+    set batch_semi_join_below_group_ops = true;
+  expected_outputs: []
+- id: setup_both
+  sql: |
+    set batch_semi_join_below_group_ops = true;
+    set batch_push_join_below_group_ops = true;
+  expected_outputs: []
+
+# The variable is off by default: nothing changes.
+- name: off by default
+  before: [tables]
+  sql: |
+    select sel.sid, vu.ts, vu.doc->'a'->>'b' as b from vu join sel on vu.k = sel.id;
+  expected_outputs:
+  - batch_plan
+- name: off by default - the join rule alone leaves a join with a side that is not unique
+  before: [tables]
+  sql: |
+    set batch_push_join_below_group_ops = true;
+    select sel.sid, vu.ts, vu.doc->'a'->>'b' as b from vu join sel on vu.k = sel.id;
+  expected_outputs:
+  - batch_plan
+
+# Rewritten.
+- name: top-n per group over a union of aggregations, joined with a join that is not unique on the key
+  before: [tables, setup]
+  sql: |
+    select sel.sid, sel.rid, vu.ts, vu.doc->'a'->>'b' as b from vu join sel on vu.k = sel.id;
+  expected_outputs:
+  - optimized_logical_plan_for_batch
+  - batch_plan
+- name: top-n per group on the right side of the join
+  before: [tables, setup]
+  sql: |
+    select sel.rid, vt.ts from sel join vt on sel.id = vt.k;
+  expected_outputs:
+  - batch_plan
+- name: aggregation joined with a filtered table that is not unique on the key
+  before: [tables, setup]
+  sql: |
+    select att.rid, va.doc->>'c' as c from va join att on va.k = att.id where att.tid in (1, 2);
+  expected_outputs:
+  - batch_plan
+- name: deduplication
+  before: [tables, setup]
+  sql: |
+    select vd.k, sel.rid from vd join sel on vd.k = sel.id;
+  expected_outputs:
+  - batch_plan
+- name: window partitioned by the key
+  before: [tables, setup]
+  sql: |
+    select s.k, s.ts, s.n from (select k, ts, count(*) over (partition by k) as n from ea) s
+      join att on s.k = att.id where att.tid = 1;
+  expected_outputs:
+  - batch_plan
+- name: an equality on a column that is not a group column - the copy compares the key only
+  before: [tables, setup]
+  sql: |
+    select vu.k, vu.ts from vu join att on vu.k = att.id and vu.ts = att.rid where att.tid = 1;
+  expected_outputs:
+  - batch_plan
+- name: a condition that is not an equality between the sides stays in the join above
+  before: [tables, setup]
+  sql: |
+    select vu.k, vu.ts from vu join att on vu.k = att.id and vu.ts > att.rid where att.tid = 1;
+  expected_outputs:
+  - batch_plan
+- name: aggregation on two columns, the join compares both
+  before: [tables, setup]
+  sql: |
+    select vg.k, vg.g, vg.doc->>'c' as c from vg join att on vg.k = att.id and vg.g = att.tid
+      where att.rid > 10;
+  expected_outputs:
+  - batch_plan
+- name: with the join rule too, a side that is not unique gets the copy
+  before: [tables, setup_both]
+  sql: |
+    select sel.sid, vu.ts from vu join sel on vu.k = sel.id;
+  expected_outputs:
+  - batch_plan
+
+# Kept.
+- name: kept - with the join rule too, a unique side takes the join itself below the operator
+  before: [tables, setup_both]
+  sql: |
+    select d.w, vu.ts from vu join d on vu.k = d.u where d.state = 'open';
+  expected_outputs:
+  - batch_plan
+- name: kept - the other side is not restricted (no estimates)
+  before: [tables, setup]
+  sql: |
+    select att.rid, vu.ts from vu join att on vu.k = att.id;
+  expected_outputs:
+  - batch_plan
+- name: kept - left join
+  before: [tables, setup]
+  sql: |
+    select sel.rid, vu.ts from sel left join vu on vu.k = sel.id;
+  expected_outputs:
+  - batch_plan
+- name: kept - the join compares a column that is not a group column
+  before: [tables, setup]
+  sql: |
+    select vu.k, sel.rid from vu join sel on vu.ts = sel.id;
+  expected_outputs:
+  - batch_plan
+- name: kept - a group key whose equal values may differ (numeric)
+  before: [tables, setup]
+  sql: |
+    select atn.rid, vn.ts from vn join atn on vn.k = atn.id where atn.tid = 1;
+  expected_outputs:
+  - batch_plan
+- name: kept - aggregation on two columns, the join compares one of them only
+  before: [tables, setup]
+  sql: |
+    select vg.k, vg.g from vg join att on vg.k = att.id where att.tid = 1;
+  expected_outputs:
+  - batch_plan

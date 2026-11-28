@@ -894,6 +894,43 @@ pub struct SessionConfig {
     #[parameter(default = false, flags = "SESSION_INIT")]
     batch_admission_by_estimate: bool,
 
+    // Follow-ups of the per-group operators: `JoinBelowGroupOpRule` (semi join copy), the filters
+    // on group columns below a top-n per group, the narrowing through filters.
+    /// In a batch query, an inner join on the group columns of a top-n per group (`DISTINCT ON`),
+    /// a deduplication, a window partitioned by them or an aggregation, whose other side is not
+    /// unique on the compared columns, stays where it is, and a semi join with the other side on
+    /// the same equalities is computed below the operator (through filters, projections and the
+    /// branches of a `UNION ALL`, into the operators below on the same columns): the operator then
+    /// only sees the groups that the join can keep. Under the same conditions of selectivity as
+    /// `batch_push_join_below_group_ops`. Defaults to false.
+    #[parameter(default = false, flags = "SESSION_INIT")]
+    batch_semi_join_below_group_ops: bool,
+
+    /// In a batch query, push the conjuncts of a filter above a top-n per group (`DISTINCT ON`,
+    /// `row_number() <= n` per partition) or a deduplication that read only columns of its group
+    /// key (of types whose equal values are identical, without impure function or `now()`) below
+    /// it: they keep or remove whole groups. Defaults to false.
+    #[parameter(default = false, flags = "SESSION_INIT")]
+    batch_push_filters_below_group_topn: bool,
+
+    /// The same as `batch_push_filters_below_group_topn`, in the plan of a new streaming job: the
+    /// top-n or deduplication keeps the state of the groups that pass the filter only. Defaults to
+    /// false.
+    #[parameter(default = false, flags = "SESSION_INIT")]
+    streaming_push_filters_below_group_topn: bool,
+
+    /// With `batch_narrow_value_aggregates`, also narrow a wide value that a filter right above a
+    /// top-n, a deduplication or a window reads through narrowing functions (`->>`, `->`,
+    /// comparisons...): the functions are computed below the operator, which then carries the
+    /// narrow value when nothing above reads the whole value. Defaults to false.
+    #[parameter(default = false, flags = "SESSION_INIT")]
+    batch_narrow_values_through_filters: bool,
+
+    /// The same as `batch_narrow_values_through_filters`, in the plan of a new streaming job, with
+    /// `streaming_narrow_value_aggregates`. Defaults to false.
+    #[parameter(default = false, flags = "SESSION_INIT")]
+    streaming_narrow_values_through_filters: bool,
+
     /// Separate consecutive `StreamHashJoin` by no-shuffle `StreamExchange`
     #[parameter(default = false)]
     streaming_separate_consecutive_join: bool,

@@ -37,13 +37,27 @@ use crate::utils::ConditionDisplay;
 pub struct BatchNestedLoopJoin {
     pub base: PlanBase<Batch>,
     core: generic::Join<PlanRef>,
+    /// `batch_broadcast_cross_join`: the left side is small enough to be copied to every task of
+    /// the right side (provably small, or estimated not larger than the right side, see
+    /// `may_broadcast_left_side`).
+    broadcast_left: bool,
 }
 
 impl BatchNestedLoopJoin {
     pub fn new(core: generic::Join<PlanRef>) -> Self {
         let dist = Self::derive_dist(core.left.distribution(), core.right.distribution());
         let base = PlanBase::new_batch_with_core(&core, dist, Order::any());
-        Self { base, core }
+        Self {
+            base,
+            core,
+            broadcast_left: false,
+        }
+    }
+
+    /// The same join, whose left side may be copied to every task or not (`broadcast_left`).
+    pub fn with_broadcast_left(mut self, broadcast_left: bool) -> Self {
+        self.broadcast_left = broadcast_left;
+        self
     }
 
     /// The logical join, read by the cardinality feedback (`optimizer::cardinality_feedback`).
@@ -68,11 +82,13 @@ impl BatchNestedLoopJoin {
     /// own (no left row padded with `NULL`s, no left row tested for a match), so that the copies
     /// of a left row in the tasks that do not hold its matches output nothing.
     fn may_broadcast_left(&self) -> bool {
-        self.base
-            .ctx()
-            .session_ctx()
-            .config()
-            .batch_broadcast_cross_join()
+        self.broadcast_left
+            && self
+                .base
+                .ctx()
+                .session_ctx()
+                .config()
+                .batch_broadcast_cross_join()
             && matches!(
                 self.core.join_type,
                 JoinType::Inner | JoinType::RightOuter | JoinType::RightSemi | JoinType::RightAnti
@@ -118,7 +134,7 @@ impl PlanTreeNodeBinary<Batch> for BatchNestedLoopJoin {
         let mut core = self.core.clone();
         core.left = left;
         core.right = right;
-        Self::new(core)
+        Self::new(core).with_broadcast_left(self.broadcast_left)
     }
 }
 
@@ -180,7 +196,9 @@ impl ExprRewritable<Batch> for BatchNestedLoopJoin {
     fn rewrite_exprs(&self, r: &mut dyn ExprRewriter) -> PlanRef {
         let mut core = self.core.clone();
         core.rewrite_exprs(r);
-        Self::new(core).into()
+        Self::new(core)
+            .with_broadcast_left(self.broadcast_left)
+            .into()
     }
 }
 

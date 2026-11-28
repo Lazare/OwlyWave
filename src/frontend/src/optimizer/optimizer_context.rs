@@ -69,6 +69,10 @@ pub struct OptimizerContext {
     /// Whether `NarrowValueAggRule` or `NarrowValuePushRule` applied to the plan: the projections
     /// that narrow a value below a join are then kept there.
     values_narrowed: Cell<bool>,
+    /// `batch_push_filters_below_group_topn` / `streaming_push_filters_below_group_topn`, set by
+    /// the pipeline that plans the query: the predicate pushdown moves the conjuncts that read
+    /// only group columns below a top-n per group or a deduplication.
+    filters_below_group_topn: Cell<bool>,
     /// `streaming_preserve_mv_key`: the distribution key (names of visible columns) that the
     /// materialized view would have without the plan reductions, kept if still valid.
     preferred_mv_distribution: RefCell<Option<Vec<String>>>,
@@ -129,6 +133,7 @@ impl OptimizerContext {
             stream_prune_baseline: Cell::new(false),
             stream_prune_rule_applied: Cell::new(0),
             values_narrowed: Cell::new(false),
+            filters_below_group_topn: Cell::new(false),
             preferred_mv_distribution: RefCell::new(None),
 
             last_plan_node_id: Cell::new(RESERVED_ID_NUM.into()),
@@ -158,6 +163,7 @@ impl OptimizerContext {
             stream_prune_baseline: Cell::new(false),
             stream_prune_rule_applied: Cell::new(0),
             values_narrowed: Cell::new(false),
+            filters_below_group_topn: Cell::new(false),
             preferred_mv_distribution: RefCell::new(None),
 
             last_plan_node_id: Cell::new(0),
@@ -248,6 +254,15 @@ impl OptimizerContext {
 
     pub fn values_narrowed(&self) -> bool {
         self.values_narrowed.get()
+    }
+
+    /// See `filters_below_group_topn`.
+    pub fn set_filters_below_group_topn(&self, enabled: bool) {
+        self.filters_below_group_topn.set(enabled);
+    }
+
+    pub fn filters_below_group_topn(&self) -> bool {
+        self.filters_below_group_topn.get()
     }
 
     /// A new context for the same statement, that plans the job again without the plan

@@ -291,6 +291,16 @@ impl PredicatePushdown for LogicalTopN {
         predicate: Condition,
         ctx: &mut PredicatePushdownContext,
     ) -> PlanRef {
+        // `batch_push_filters_below_group_topn`, `streaming_push_filters_below_group_topn`: the
+        // conjuncts that read only group columns keep or remove whole groups.
+        if self.ctx().filters_below_group_topn() {
+            let (kept, pushed) = crate::optimizer::rule::split_group_key_conjuncts(
+                predicate,
+                self.group_key(),
+                self.schema(),
+            );
+            return gen_filter_and_pushdown(self, kept, pushed, ctx);
+        }
         // filter can not transpose topN
         gen_filter_and_pushdown(self, predicate, Condition::true_cond(), ctx)
     }

@@ -72,6 +72,8 @@ silbatch batch/simplify_in_lists_and_coalesce 45
 silstream streaming/simplify_in_lists_and_coalesce 45
 simplifyexists batch/simplify_exists_subquery 60
 simplifyexistsstream streaming/simplify_exists_subquery 60
+tfbatch batch/topn_followups 75
+tfstream streaming/topn_followups 60
 transitive streaming/transitive_predicates 60
 union streaming/factor_union_join 60
 unionscans streaming/merge_union_scans 60
