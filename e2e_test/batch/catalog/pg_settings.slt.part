@@ -47,6 +47,7 @@ user batch_merge_repeated_lookups
 user batch_merge_set_operation_filters
 user batch_merge_union_scans
 user batch_narrow_value_aggregates
+user batch_narrow_values_through_filters
 user batch_null_safe_eq_to_eq
 user batch_or_join_to_union
 user batch_over_window_to_topn
@@ -56,11 +57,13 @@ user batch_partial_agg_into_union
 user batch_prune_null_union_branches
 user batch_push_agg_below_join
 user batch_push_down_limit
+user batch_push_filters_below_group_topn
 user batch_push_join_below_group_ops
 user batch_reduce_group_keys
 user batch_reduce_keys_after_conversions
 user batch_reduce_outer_joins
 user batch_rewrite_lag_duplicates
+user batch_semi_join_below_group_ops
 user batch_semi_join_ordering
 user batch_set_operation_to_count
 user batch_share_identical_subplans
@@ -140,6 +143,7 @@ user streaming_merge_set_operation_filters
 user streaming_merge_stacked_aggregations
 user streaming_merge_union_scans
 user streaming_narrow_value_aggregates
+user streaming_narrow_values_through_filters
 user streaming_null_safe_eq_to_eq
 user streaming_or_join_to_union
 user streaming_over_window_cache_policy
@@ -156,6 +160,7 @@ user streaming_project_expr_inflight_request_concurrency
 user streaming_prune_empty_relation
 user streaming_prune_null_union_branches
 user streaming_push_agg_below_join
+user streaming_push_filters_below_group_topn
 user streaming_reduce_group_keys
 user streaming_reduce_outer_joins
 user streaming_separate_consecutive_join
