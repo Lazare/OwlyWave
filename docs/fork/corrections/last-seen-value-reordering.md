@@ -71,6 +71,58 @@ the order of changes" on branch `proto/plan-reduction-setopfilters-flake`.
   the control view never did.
 - Unit test `test_last_seen_value_out_of_order` in `src/expr/impl/src/aggregate/first_last_value.rs`.
 
+## When `base` is set, and a second fix
+
+`base` is not reset at every barrier. The hash aggregation keeps the `AggregateState` of a group
+in memory across barriers (`flush_data` moves the dirty groups back to the LRU cache), so the net
+counts keep accumulating from whatever `base` the state started with. `base` is set when a group
+is created (`NULL`, no rows), decoded from the intermediate state table after a cache miss (the
+value written by the last flush of the group), or reset when the row count of the group is zero
+at a flush (`AggGroup::get_outputs`). This is correct as long as `base` is the value of the group
+at a moment where the input was consistent (any earlier barrier, or an empty group): at the next
+barrier every row holds the current value `v`, so the net count of `v` is positive or `v` is
+`base`, and no other value has a positive net count. Checkpoint and non-checkpoint barriers are
+handled the same way, and no reset at barriers is needed.
+
+The exception was a flush in the middle of an epoch: a hash aggregation flushes its dirty groups
+when they exceed `hash_agg_max_dirty_groups_heap_size` (64 MiB) in one epoch, and puts them back
+into the LRU cache, from which the memory manager may evict them before the barrier. The
+intermediate state is the value alone (the encoding must stay that of the value), so a group
+evicted then is read back with the result of an inconsistent moment as its `base` and without
+the net counts received since. Reproduced by the differential job `lastseen-evict` (the
+reordering test on a node that flushes after every chunk and evicts every cache entry,
+`.github/proto-node-configs/agg-mid-epoch-eviction.toml`): with the first fix only, the view
+differed from the batch query after 24 of the 50 steps (12432 differing rows; GitHub run
+46199043743, branch `proto/plan-reduction-lastseen-selbar`).
+
+Fix: a hash aggregation that has an `internal_last_seen_value` call keeps its dirty groups until
+the barrier (`max_dirty_groups_heap_size = usize::MAX` in `HashAggExecutor::new`). Cost: the
+dirty groups of such an aggregation are no longer bounded within an epoch (the behavior before the
+upstream threshold existed); they are bounded by the number of groups changed in one epoch.
+Commit "fix(stream): keep the dirty groups of internal_last_seen_value until the barrier" on
+branch `proto/plan-reduction-lastseen-evictfix`: `lastseen-evict` passes (GitHub run
+46199093580).
+
+## Selective barriers
+
+The argument needs the input to be consistent at every barrier the aggregation receives. Selective
+barriers (`[meta.developer] enable_selective_barrier`) keep that property: a fragment that does
+not receive barrier `t` receives no data in the epoch that `t` closes (the gates of DML, `Now`
+and shared CDC sources hold data until a barrier releases them, and the next barrier is delivered
+to every descendant of the released fragments, `SelectiveBarrierState::plan`); a merge forwards a
+barrier without waiting only for an upstream fragment that does not receive it
+(`DispatchBarrierBuffer::front_barrier_with_sleeping_upstream`), and such an upstream sends
+nothing before its next barrier; woken and sleeping sets are whole fragments, so all actors of an
+upstream fragment are aligned together. What the aggregation has received at its barrier `t` is
+therefore what it would have received with full barriers. A sleeping aggregation receives no data,
+so missing barriers changes nothing in its state. Checked by
+`e2e_test/streaming/last_seen_value_selective.slt` (tables updated separately and together,
+without FLUSH, each step compared with the batch query of the same snapshot) on nodes with
+selective barriers on, checkpoint frequency 1 and 12 (jobs `lastseen-selbar`,
+`lastseen-selbar-cf12`, GitHub runs 46199043743 and 46199093580, with and without the second
+fix): no difference, with sleeping fragments at 360 of 383 and 1486 of 1582 barriers (run
+46199043743).
+
 ## Upstream status
 
 Not checked against upstream `main` (the fork's copy of upstream, 2026-11-19, has the same
