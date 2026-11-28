@@ -574,6 +574,7 @@ macro_rules! for_all_rules {
             , { InListCoalesceSimplifyRule }
             , { ConstantKeyJoinRule }
             , { JoinBelowGroupOpRule }
+            , { NarrowValueFilterRule }
         }
     };
 }
