@@ -3378,7 +3378,8 @@ simple: left for later.
   join, a deduplication, a window, a fallible cast; kept: the whole value read above, a fallible
   function in the filter, a top-n ordered by the value, a value not from an aggregate),
   `batch_broadcast_cross_join.yaml` (provably small sides: `VALUES`, an aggregation without group
-  key, a limit, a constant key, a right join; the former cases without statistics are now kept);
+  key, a limit, a constant key; a right join turned into a left join kept; the former cases
+  without statistics are now kept);
   differential tests `e2e_test/batch/topn_followups` (27 queries without the variables and in five
   modes, after inserts, updates, deletes and emptied tables), `e2e_test/streaming/topn_followups`
   (15 queries materialized with and without the variables, compared with each other and with the

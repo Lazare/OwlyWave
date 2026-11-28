@@ -256,7 +256,7 @@ fn copy_semi_left(join: &LogicalJoin) -> Option<PlanRef> {
             right,
             JoinType::Inner,
             join.on().clone(),
-            join.output_indices().to_vec(),
+            join.output_indices().clone(),
         )
         .into(),
     )

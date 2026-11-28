@@ -57,7 +57,7 @@
   expected_outputs:
   - optimized_logical_plan_for_batch
   - batch_plan
-- name: a right join on true with an aggregation without group key on the left
+- name: kept - a right join turned into a left join copies no side
   before: [setup]
   sql: |
     select m.mx, t.id from (select max(rate) as mx from c) m right join t on t.v > m.mx;

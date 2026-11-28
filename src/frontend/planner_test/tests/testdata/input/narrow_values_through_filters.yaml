@@ -75,7 +75,7 @@
   expected_outputs:
   - batch_plan
   - stream_plan
-- name: a filter above a window
+- name: kept - a window turned into an aggregation and a join
   before: [tables, setup]
   sql: |
     select k, s from (select k, doc, sum(ts) over (partition by k) as s from vab) t
@@ -99,14 +99,14 @@
   expected_outputs:
   - batch_plan
   - stream_plan
-- name: kept - the filter reads the value through a function that may fail
+- name: a function that may fail stays in the filter, the part below it moves
   before: [tables, setup]
   sql: |
     select k, ts from vu where jsonb_array_length(doc->'l') > 1;
   expected_outputs:
   - batch_plan
   - stream_plan
-- name: kept - the top-n is ordered by a field of the value
+- name: a top-n ordered by a field of the value, both fields narrowed
   before: [tables, setup]
   sql: |
     select k from (select distinct on (k) k, doc from vab order by k, doc->>'o') s where doc->>'c' = 'x';
