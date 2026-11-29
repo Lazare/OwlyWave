@@ -2,10 +2,10 @@
 # join on the group columns of a top-n per group, a deduplication, a window or an aggregation whose
 # other side is not unique on the compared columns stays where it is, and a semi join with the other
 # side on the same equalities goes below the operator (through filters, projections and the branches
-# of a `UNION ALL`, into the operators below on the same columns). The planner tests have no table
-# statistics: the rule decides without estimates (the other side is cheap, see `is_cheap`, and the
-# copy compares all the group columns). The other side must be deterministic on the compared
-# columns: it is evaluated twice.
+# of a `UNION ALL`, into the operators below on the same columns). Without `table_row_counts`
+# (test only) there are no statistics: the rule decides without estimates (the other side is
+# cheap, see `is_cheap`, and the copy compares all the group columns). The other side must be
+# deterministic on the compared columns: it is evaluated twice.
 - id: tables
   sql: |
     create table ea (id int primary key, k int, ts bigint, doc jsonb, g int);
@@ -25,6 +25,10 @@
     create view vn as select distinct on (k) k, ts, doc from en order by k, ts desc;
     create view sel as select att.rid, att.id, tk.sid from att join tk on att.tid = tk.tid
       where tk.kind in ('a', 'b');
+    create view selr as select att.rid, att.id, tk.sid from att join tk on att.tid = tk.tid
+      where att.rid < 1000;
+    create view vmix as select distinct on (k) * from
+      (select * from va union all select k, doc, ts from eb) s order by k, ts desc;
     create table ec (id int primary key, k int, ts bigint, doc jsonb, g int);
     create view vc as select k, last_value(doc order by ts) as doc, max(ts) as ts from ec group by k;
     create view vu3 as select distinct on (k) * from
@@ -49,14 +53,14 @@
 - name: off by default
   before: [tables]
   sql: |
-    select sel.sid, vu.ts, vu.doc->'a'->>'b' as b from vu join sel on vu.k = sel.id;
+    select selr.sid, vu.ts, vu.doc->'a'->>'b' as b from vu join selr on vu.k = selr.id;
   expected_outputs:
   - batch_plan
 - name: off by default - the join rule alone leaves a join with a side that is not unique
   before: [tables]
   sql: |
     set batch_push_join_below_group_ops = true;
-    select sel.sid, vu.ts, vu.doc->'a'->>'b' as b from vu join sel on vu.k = sel.id;
+    select selr.sid, vu.ts, vu.doc->'a'->>'b' as b from vu join selr on vu.k = selr.id;
   expected_outputs:
   - batch_plan
 
@@ -64,14 +68,14 @@
 - name: top-n per group over a union of aggregations, joined with a join that is not unique on the key
   before: [tables, setup]
   sql: |
-    select sel.sid, sel.rid, vu.ts, vu.doc->'a'->>'b' as b from vu join sel on vu.k = sel.id;
+    select selr.sid, selr.rid, vu.ts, vu.doc->'a'->>'b' as b from vu join selr on vu.k = selr.id;
   expected_outputs:
   - optimized_logical_plan_for_batch
   - batch_plan
 - name: top-n per group on the right side of the join
   before: [tables, setup]
   sql: |
-    select sel.rid, vt.ts from sel join vt on sel.id = vt.k;
+    select selr.rid, vt.ts from selr join vt on selr.id = vt.k;
   expected_outputs:
   - batch_plan
 - name: aggregation joined with a filtered table that is not unique on the key
@@ -83,7 +87,7 @@
 - name: deduplication
   before: [tables, setup]
   sql: |
-    select vd.k, sel.rid from vd join sel on vd.k = sel.id;
+    select vd.k, selr.rid from vd join selr on vd.k = selr.id;
   expected_outputs:
   - batch_plan
 - name: window partitioned by the key
@@ -115,7 +119,7 @@
 - name: with the join rule too, a side that is not unique gets the copy
   before: [tables, setup_both]
   sql: |
-    select sel.sid, vu.ts from vu join sel on vu.k = sel.id;
+    select selr.sid, vu.ts from vu join selr on vu.k = selr.id;
   expected_outputs:
   - batch_plan
 
@@ -125,10 +129,63 @@
     select l.k, l.v from latest l join (select u from t where kind = 'x') s on l.k = s.u;
   expected_outputs:
   - batch_plan
-- name: a top-n over a union of three aggregations - one copy on the union instead of one per branch
+- name: a top-n over a union of three aggregations - every branch reaches an aggregation, one identical copy below each
   before: [tables, setup]
   sql: |
-    select sel.sid, vu3.ts from vu3 join sel on vu3.k = sel.id;
+    select selr.sid, vu3.ts from vu3 join selr on vu3.k = selr.id;
+  expected_outputs:
+  - batch_plan
+- name: the same with batch_share_identical_subplans
+  before: [tables, setup]
+  sql: |
+    set batch_share_identical_subplans = true;
+    select selr.sid, vu3.ts from vu3 join selr on vu3.k = selr.id;
+  expected_outputs:
+  - batch_plan
+- name: a top-n over a union where one branch only reaches an aggregation - one copy on the union
+  before: [tables, setup]
+  sql: |
+    select selr.sid, vmix.ts from vmix join selr on vmix.k = selr.id;
+  expected_outputs:
+  - batch_plan
+- name: with estimates - a selective side unique on the key gets the copy
+  before: [tables, setup]
+  sql: |
+    select d.w, vt.ts from vt join d on vt.k = d.u where d.state = 'open';
+  table_row_counts:
+    ea: 1000000
+    d: 10000
+  expected_outputs:
+  - batch_plan
+- name: with estimates - the same side with NOT IN of three values keeps most rows, no copy
+  before: [tables, setup]
+  sql: |
+    select d.w, vt.ts from vt join d on vt.k = d.u where d.state not in ('a', 'b', 'c');
+  table_row_counts:
+    ea: 1000000
+    d: 10000
+  expected_outputs:
+  - batch_plan
+- name: with estimates - a side of two tables read in full is cheaper than what the copy removes
+  before: [tables, setup]
+  sql: |
+    select s.u, vt.ts from vt join (select d.u from d join tk on d.w = tk.tid where tk.kind = 'a') s
+      on vt.k = s.u;
+  table_row_counts:
+    ea: 4000000
+    d: 500000
+    tk: 100
+  expected_outputs:
+  - batch_plan
+- name: with estimates - no copy when the side reads more rows (all of both tables) than the copy removes
+  before: [tables, setup]
+  sql: |
+    select s.u, vt.ts from vt join (select d.u from d join tk on d.w = tk.tid where tk.kind = 'a') s
+      on vt.k = s.u;
+  table_row_counts:
+    ea: 400000
+    d: 500000
+    tk: 100
   expected_outputs:
   - batch_plan
 
@@ -158,6 +215,12 @@
     select att.rid, vu.ts from vu join att on vu.k = att.id where att.id is not null;
   expected_outputs:
   - batch_plan
+- name: kept - a restricted dimension joined to an unrestricted table on a column that is not its key (no estimates)
+  before: [tables, setup]
+  sql: |
+    select sel.sid, vu.ts from vu join sel on vu.k = sel.id;
+  expected_outputs:
+  - batch_plan
 - name: kept - the other side scans three tables (no estimates)
   before: [tables, setup]
   sql: |
@@ -180,13 +243,13 @@
 - name: kept - left join
   before: [tables, setup]
   sql: |
-    select sel.rid, vu.ts from sel left join vu on vu.k = sel.id;
+    select selr.rid, vu.ts from selr left join vu on vu.k = selr.id;
   expected_outputs:
   - batch_plan
 - name: kept - the join compares a column that is not a group column
   before: [tables, setup]
   sql: |
-    select vu.k, sel.rid from vu join sel on vu.ts = sel.id;
+    select vu.k, selr.rid from vu join selr on vu.ts = selr.id;
   expected_outputs:
   - batch_plan
 - name: kept - a group key whose equal values may differ (numeric)

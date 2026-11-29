@@ -74,7 +74,7 @@ use risingwave_pb::plan_common::JoinType;
 use super::join_commute_rule::swap_join_sides;
 use super::prelude::{PlanRef, *};
 use super::unique_key_simplify_rule::unique_keys_of;
-use crate::expr::{Expr, ExprImpl};
+use crate::expr::{Expr, ExprImpl, ExprType};
 use crate::optimizer::cardinality_learning::{
     CARDINALITY_LEARNING_STORE, LearnInfo, LearnedRatio, LearningStore, PLAN_CHANGE_FACTOR,
     RatioKind, edge_key_of, learned_ratio, logical_relation,
@@ -472,12 +472,30 @@ impl Estimate {
 
 /// The fraction of the rows that a conjunct of a filter keeps. Shared with the cardinality
 /// feedback of batch queries (`optimizer::cardinality_feedback`).
+///
+/// A negation keeps the rows that its operand drops: `NOT p` keeps `1 - selectivity(p)` (so
+/// `x NOT IN (...)` keeps `1 - selectivity(x IN (...))`), and `x <> c` keeps
+/// `1 - selectivity(x = c)`. Treating them as selective as any other filter made a filter that
+/// keeps most rows look selective.
 pub(crate) fn conjunct_selectivity(expr: &ExprImpl) -> f64 {
     if expr.as_eq_const().is_some() {
-        EQ_CONST_SELECTIVITY
-    } else {
-        FILTER_SELECTIVITY
+        return EQ_CONST_SELECTIVITY;
     }
+    if let Some(call) = expr.as_function_call() {
+        match (call.func_type(), call.inputs()) {
+            (ExprType::Not, [operand]) => {
+                return (1.0 - conjunct_selectivity(operand)).clamp(0.0, 1.0);
+            }
+            (ExprType::NotEqual, [a, b])
+                if (a.as_input_ref().is_some() && b.is_const())
+                    || (b.as_input_ref().is_some() && a.is_const()) =>
+            {
+                return 1.0 - EQ_CONST_SELECTIVITY;
+            }
+            _ => {}
+        }
+    }
+    FILTER_SELECTIVITY
 }
 
 /// The selectivity of the equalities between two inputs, each given as (whether the equalities
@@ -509,6 +527,41 @@ struct Estimator<'a> {
 }
 
 impl Estimator<'_> {
+    /// See [`estimated_read_rows`].
+    fn read_rows(&self, plan: &PlanRef) -> Option<f64> {
+        if let Some(join) = plan.as_logical_join() {
+            let (left_columns, right_columns) = equi_join_columns(join);
+            let (left, right) = (join.left(), join.right());
+            let by_key = |side: &PlanRef, columns: &BTreeSet<usize>, other: &PlanRef| {
+                matches!(
+                    join.join_type(),
+                    JoinType::Inner
+                        | JoinType::LeftSemi
+                        | JoinType::RightSemi
+                        | JoinType::LeftAnti
+                        | JoinType::RightAnti
+                ) && is_read_by_key(side, columns)
+                    && self.input_estimate(other).is_some()
+            };
+            let left_read = if by_key(&left, &left_columns, &right) {
+                self.input_estimate(&right)?.rows
+            } else {
+                self.read_rows(&left)?
+            };
+            let right_read = if by_key(&right, &right_columns, &left) {
+                self.input_estimate(&left)?.rows
+            } else {
+                self.read_rows(&right)?
+            };
+            return Some(left_read + right_read);
+        }
+        let inputs = plan.inputs();
+        if inputs.is_empty() {
+            return self.input_estimate(plan).map(|estimate| estimate.read);
+        }
+        inputs.iter().map(|input| self.read_rows(input)).sum()
+    }
+
     /// The ratio learned for the relation `plan`, if used and known.
     fn learned(&self, kind: RatioKind, plan: &PlanRef) -> Option<LearnedRatio> {
         learned_ratio(self.learned?, kind, plan)
@@ -1695,13 +1748,65 @@ pub(crate) fn estimated_rows(plan: &PlanRef) -> Option<f64> {
     })
 }
 
-/// The rows read to produce `plan` (the rows of the tables it scans, before their filters, when it
-/// does not read them by key), or `None` without estimates (`batch_semi_join_below_group_ops`: the
-/// cost of evaluating a relation once more).
+/// The rows read to compute `plan` once, or `None` without estimates
+/// (`batch_semi_join_below_group_ops`: the cost of evaluating a relation once more). Every table is
+/// counted as scanned in full (before its filters), on both sides of every join, except a side of
+/// an inner or semi join that may be read by key from the other side (see [`is_read_by_key`]),
+/// counted as one row per row of the other side.
 pub(crate) fn estimated_read_rows(plan: &PlanRef) -> Option<f64> {
-    with_estimator(&plan.ctx(), |estimator| {
-        estimator.input_estimate(plan).map(|estimate| estimate.read)
-    })
+    with_estimator(&plan.ctx(), |estimator| estimator.read_rows(plan))
+}
+
+/// Whether the side `side` of a join, compared with `=` on its columns `columns`, may be read by
+/// key from the other side (a lookup join): a table, through projections and filters, whose
+/// lookup key (the prefix of its primary key that its distribution needs) is among those columns,
+/// with `batch_enable_lookup_join`. A join on other columns reads the whole table.
+pub(crate) fn is_read_by_key(side: &PlanRef, columns: &BTreeSet<usize>) -> bool {
+    if !side.ctx().session_ctx().config().batch_enable_lookup_join() {
+        return false;
+    }
+    let mut node = side.clone();
+    let mut columns = columns.clone();
+    loop {
+        if let Some(project) = node.as_logical_project() {
+            let Some(mapped) = columns
+                .iter()
+                .map(|&c| project.exprs()[c].as_input_ref().map(|i| i.index()))
+                .collect::<Option<BTreeSet<usize>>>()
+            else {
+                return false;
+            };
+            columns = mapped;
+            node = project.input();
+        } else if let Some(filter) = node.as_logical_filter() {
+            node = filter.input();
+        } else {
+            break;
+        }
+    }
+    node.as_logical_scan()
+        .and_then(scan_lookup_columns)
+        .is_some_and(|key| !key.is_empty() && key.is_subset(&columns))
+}
+
+/// The columns of each side of `join` that its equalities between the two sides compare.
+pub(crate) fn equi_join_columns(join: &LogicalJoin) -> (BTreeSet<usize>, BTreeSet<usize>) {
+    let left_len = join.left().schema().len();
+    let mut left = BTreeSet::new();
+    let mut right = BTreeSet::new();
+    for expr in &join.on().conjunctions {
+        if let Some((a, b)) = expr.as_eq_cond() {
+            let (a, b) = (a.index(), b.index());
+            if a < left_len && b >= left_len {
+                left.insert(a);
+                right.insert(b - left_len);
+            } else if b < left_len && a >= left_len {
+                left.insert(b);
+                right.insert(a - left_len);
+            }
+        }
+    }
+    (left, right)
 }
 
 /// The rows of the table that `scan` reads, by the statistics, or `None` without statistics

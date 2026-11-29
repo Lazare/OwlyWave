@@ -117,11 +117,17 @@
 //! [`SELECTIVE_JOIN_RATIO`] of the input of the operator, and the rows that `T` reads are at most
 //! the rows that the copy removes (`input - joined`). Without estimates, `T` must be cheap by its
 //! shape ([`is_cheap`]): at most two scans, no aggregation, top-n, window or union (so no copy
-//! inside it), each scan restricted itself or reached by an equi-join from a restricted one.
-//! One copy per join and `T`: when the descent would put a copy on several branches of a
-//! `UNION ALL`, one semi join goes on the union instead (right below the operator above it); a
-//! copy already made (found by the tables that its `T` scans, which survive the column pruning
-//! and the predicate pushdown) is not made again.
+//! inside it), each scan restricted itself or read by key from a restricted one (a lookup join;
+//! a join on a column that is not the key of an unrestricted table reads all of it). The rows
+//! that `T` reads ([`estimated_read_rows`]) count every table in full on both sides of its joins,
+//! but a side read by key.
+//! Through a `UNION ALL`: when every branch reaches a per-group operator, one copy below each of
+//! them (identical copies, the same `T` on the same columns, which
+//! `batch_share_identical_subplans` may compute once when they are in the same stage); when only
+//! some branches do, one semi join on the union instead, right below the operator above it. The
+//! copies made are not pushed further by the join rule in the same stage, and a copy already made
+//! (found by the tables that its `T` scans, which survive the column pruning and the predicate
+//! pushdown) is not made again.
 
 use std::cell::RefCell;
 use std::collections::{BTreeSet, HashSet};
@@ -133,7 +139,9 @@ use risingwave_expr::aggregate::{AggType, PbAggKind};
 use risingwave_expr::window_function::{FrameBounds, WindowFuncKind};
 use risingwave_pb::plan_common::JoinType;
 
-use super::cost_based_join_ordering_rule::{estimated_read_rows, estimated_rows};
+use super::cost_based_join_ordering_rule::{
+    equi_join_columns, estimated_read_rows, estimated_rows, is_read_by_key,
+};
 use super::never_true_predicate_rule::is_simple_type;
 use super::prelude::{PlanRef, *};
 use super::unique_key_simplify_rule::{is_unique_on_compared_columns, unique_keys_of};
@@ -507,23 +515,19 @@ impl Push {
                 return None;
             }
             if self.copy {
-                // A copy is only a reduction: a branch where it does not go below a per-group
-                // operator is left as it is (the groups that it keeps and the join above drops
-                // change nothing). One copy at most: when several branches would take one, the
-                // semi join goes on the union instead (the caller puts it there).
+                // Every branch reaches a per-group operator: one copy below each of them, which
+                // reduces the operators of every branch (a top-n over a union of aggregations on
+                // the key: the aggregations). The copies are identical (the same `T` compared on
+                // the same columns), so that `batch_share_identical_subplans` may compute `T`
+                // once for those in the same stage. Otherwise (some branches only), one semi join
+                // on the union, right below the operator above it (the caller puts it there):
+                // one evaluation of `T` that reduces every branch for that operator.
                 let inputs = union.inputs();
-                let mut sunk: Vec<(usize, PlanRef)> = inputs
+                let sunk = inputs
                     .iter()
-                    .enumerate()
-                    .filter_map(|(i, branch)| self.sink(branch, on).map(|s| (i, s)))
-                    .collect();
-                if sunk.len() != 1 {
-                    return None;
-                }
-                let (index, sunk) = sunk.pop().unwrap();
-                let mut branches = inputs.to_vec();
-                branches[index] = sunk;
-                return Some(LogicalUnion::create(true, branches));
+                    .map(|branch| self.sink(branch, on))
+                    .collect::<Option<Vec<_>>>()?;
+                return Some(LogicalUnion::create(true, sunk));
             }
             // The join is put on every branch: each one evaluates the right side.
             if !self.right_stable {
@@ -730,7 +734,7 @@ fn reads_whole_table(plan: &PlanRef) -> bool {
 const CHEAP_SCANS: usize = 2;
 
 /// The shape of a relation, for [`is_cheap`]: the number of tables it scans, and whether its rows
-/// are restricted (every scan restricted itself or reached by an equi-join from a restricted one).
+/// are restricted (every scan restricted itself or read by key from a restricted one).
 struct Shape {
     scans: usize,
     restricted: bool,
@@ -739,8 +743,9 @@ struct Shape {
 /// Without estimates: whether evaluating `plan` once more is cheap by its shape. At most
 /// [`CHEAP_SCANS`] scans, through projections, filters and inner or semi joins only (no
 /// aggregation, top-n, deduplication, window, union, and so no semi join copy made by this rule,
-/// which goes below one of them), and every scan restricted itself (see [`restricts`]) or reached
-/// by an equi-join from a restricted relation.
+/// which goes below one of them), and every scan restricted itself (see [`restricts`]) or read by
+/// key from a restricted relation (see [`is_read_by_key`]): a restricted dimension joined to an
+/// unrestricted table on a column that is not its key reads the whole table.
 fn is_cheap(plan: &PlanRef) -> bool {
     fn shape(plan: &PlanRef) -> Option<Shape> {
         if let Some(scan) = plan.as_logical_scan() {
@@ -772,14 +777,15 @@ fn is_cheap(plan: &PlanRef) -> bool {
         }
         let left = shape(&join.left())?;
         let right = shape(&join.right())?;
-        let left_len = join.left().schema().len();
-        let equi = join.on().conjunctions.iter().any(|expr| {
-            expr.as_eq_cond()
-                .is_some_and(|(a, b)| (a.index() < left_len) != (b.index() < left_len))
-        });
-        // Both sides restricted, or one side reached from the other, restricted, by an equi-join.
+        let (left_columns, right_columns) = equi_join_columns(join);
+        // Both sides restricted, or the side that is not read by key from the restricted one
+        // (a lookup join): a join on other columns of an unrestricted side scans all of it. A
+        // lookup join reads its right side by key; an inner join may be swapped.
         let restricted = (left.restricted && right.restricted)
-            || (equi && (left.restricted || right.restricted));
+            || (left.restricted && is_read_by_key(&join.right(), &right_columns))
+            || (join.join_type() != JoinType::LeftSemi
+                && right.restricted
+                && is_read_by_key(&join.left(), &left_columns));
         restricted.then_some(Shape {
             scans: left.scans + right.scans,
             restricted,

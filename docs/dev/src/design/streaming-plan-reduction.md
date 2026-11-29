@@ -3326,16 +3326,30 @@ Guards (branch `proto/plan-reduction-tf-guards`):
   `is_restricted` ignores `IS NOT NULL` conjuncts (for GO too). Without estimates, `T` must be
   cheap by its shape (`is_cheap`): at most two scans, through projections, filters and inner or
   semi joins only (no aggregation, top-n, deduplication, window, union, hence no copy inside it),
-  each scan restricted itself or reached by an equi-join from a restricted relation. With
-  estimates, on top of the 25 % ratio, the rows that `T` reads (`Estimate::read`) must not exceed
-  the rows that the copy removes from the input of the operator (`input - joined`; one copy).
-- *One copy per join and `T`.* The union descent put an unshared copy on every branch, and the
-  copies multiplied. A copy is only a reduction, so a branch where it does not reach a per-group
-  operator is now left as it is; when several branches would take one, a single semi join goes on
-  the union, right below the operator. The copies that the rule made are not pushed further by GO
-  in the same stage, and a copy already present is found by the tables that its `T` scans (a
-  fingerprint that survives the column pruning and the predicate pushdown), not by plan
-  equality.
+  each scan restricted itself or read by key from a restricted relation (`is_read_by_key`: a
+  table, through projections and filters, whose lookup key is among the compared columns, with
+  lookup joins enabled). A restricted dimension joined to an unrestricted table on a column that
+  is not its key reads the whole table: not cheap. With estimates, on top of the 25 % ratio, the
+  rows that `T` reads (`estimated_read_rows`: every table in full on both sides of each join, but
+  a side read by key, counted as one row per row of the other side; `Estimate::read` of a join
+  only counted its output) must not exceed the rows that the copy removes from the input of the
+  operator (`input - joined`, for each copy).
+- *Selectivity of negations (estimator of the cost-based rules, `conjunct_selectivity`).* `NOT p`
+  keeps `1 - selectivity(p)`, so `x NOT IN (...)` keeps `1 - selectivity(x IN (...))` (0.75) and
+  `x <> c` keeps `1 - selectivity(x = c)` (0.9), instead of the 0.25 of any other filter, which
+  made a filter that keeps most rows look selective. Shared by the join ordering, the semi join
+  placement, the cardinality feedback and this rule.
+- *Copies through a union.* When every branch of a `UNION ALL` reaches a per-group operator (a
+  top-n over a union of aggregations on the key), one copy goes below each of them: that is where
+  the gain is (the aggregations of every branch). The copies are identical (the same `T` compared
+  on the same columns), so `batch_share_identical_subplans` can compute `T` once for the copies of
+  one stage; the copies of different branches usually sit below different exchanges, hence in
+  different stages, and are then computed once each (see the planner case with the spool). When
+  only some branches reach an operator, a single semi join goes on the union, right below the
+  operator above it (one evaluation of `T`, which reduces every branch for that operator). The
+  copies that the rule made are not pushed further by GO in the same stage, and a copy already
+  present is found by the tables that its `T` scans (a fingerprint that survives the column
+  pruning and the predicate pushdown), not by plan equality.
 
 **TF2. Filters on group columns below a top-n per group or a deduplication
 (`batch_push_filters_below_group_topn`, `streaming_push_filters_below_group_topn`).** Upstream,
@@ -3418,11 +3432,15 @@ simple: left for later.
 - Tests: planner tests `batch_semi_join_below_group_ops.yaml` (a top-n over a union of aggregations
   joined with a join not unique on the key, the operator on the right side, an aggregation, a
   deduplication, a window, an equality on a non-group column, a non-equi condition, two group
-  columns, with GO on, a cheap restricted `T`, one copy on a union of three aggregations; kept: a
-  unique side with GO on, `T` not restricted without estimates, left join, a non-group column,
+  columns, with GO on, a cheap restricted `T`, one copy below each aggregation of a union of three
+  (with and without the spool), one copy on a union where one branch only reaches an aggregation,
+  with estimates a selective `T` and a `T` of two tables cheaper than what the copy removes; kept:
+  a unique side with GO on, `T` not restricted without estimates, left join, a non-group column,
   `numeric` key, part of the group key, a `LIMIT` without order in `T`, an unordered `DISTINCT ON`
   read through a non-key column, `random()` in `T`, a whole table restricted by `IS NOT NULL`
-  only, a `T` of three scans), `push_filters_below_group_topn.yaml`
+  only, a `T` of three scans, a restricted dimension joined to an unrestricted table on a non-key
+  column, with estimates a `NOT IN` of three values and a `T` reading more rows than the copy
+  removes), `push_filters_below_group_topn.yaml`
   (batch and streaming: a `LIKE` on the key into the scan, a top-n over a union of aggregations,
   mixed conjuncts, `IS NULL`, `row_number()` per partition, two group columns, a deduplication, a
   filter put on the key by a join, `row_number()` with an offset and a cast of the key (pushed by
