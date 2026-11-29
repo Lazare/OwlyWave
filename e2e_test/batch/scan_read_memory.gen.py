@@ -17,7 +17,7 @@ T = 'srm_t'
 REPEAT = 90  # 32 hexadecimal digits x 90 = 2880 bytes of padding per row
 
 VARIANTS = [
-    ('defaults', []),
+    ('all off', []),
     ('one vnode iterator at a time', [('batch_scan_max_open_vnode_iterators', '1')]),
     ('eight vnode iterators at a time', [('batch_scan_max_open_vnode_iterators', '8')]),
     ('a prefetch budget of 1 MB per scan', [('batch_scan_prefetch_budget_mb', '1')]),
@@ -32,6 +32,7 @@ VARIANTS = [
         ('batch_scan_release_prefetch_after_ms', '1'),
     ]),
 ]
+# Every variable off (the defaults before `batch_scan_prefetch_within_query_limit` became true).
 DEFAULTS = [
     ('batch_scan_max_open_vnode_iterators', '0'),
     ('batch_scan_prefetch_budget_mb', '0'),
@@ -93,8 +94,8 @@ def emit_variants(out, rows):
             for var, value in settings:
                 out.append(f"statement ok\nSET {var} = {value};\n")
             emit_queries(out, rows)
-    for var, value in DEFAULTS:
-        out.append(f"statement ok\nSET {var} = {value};\n")
+    for var, _ in DEFAULTS:
+        out.append(f"statement ok\nSET {var} TO DEFAULT;\n")
     out.append("statement ok\nSET QUERY_MODE TO auto;\n")
 
 
@@ -109,7 +110,7 @@ def main(path):
         "query TTTT\nSELECT current_setting('batch_scan_max_open_vnode_iterators'), "
         "current_setting('batch_scan_prefetch_budget_mb'), "
         "current_setting('batch_scan_prefetch_within_query_limit'), "
-        "current_setting('batch_scan_release_prefetch_after_ms');\n----\n0 0 false 0\n",
+        "current_setting('batch_scan_release_prefetch_after_ms');\n----\n0 0 true 0\n",
         f"statement ok\nCREATE TABLE {T} (id INT PRIMARY KEY, v JSONB);\n",
         f"statement ok\nINSERT INTO {T} SELECT i, jsonb_build_object('id', i, 'pad', "
         f"repeat(md5(i::text), {REPEAT})) FROM generate_series(1, {N}) i;\n",

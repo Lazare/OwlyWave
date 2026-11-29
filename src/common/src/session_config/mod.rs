@@ -542,8 +542,8 @@ pub struct SessionConfig {
 
     /// In a batch query, the storage iterators of a table scan stop prefetching and read one
     /// block at a time while the memory of the query, or the batch memory of the node, is over its
-    /// limit. Defaults to false.
-    #[parameter(default = false, flags = "SESSION_INIT")]
+    /// limit. Defaults to true.
+    #[parameter(default = true, flags = "SESSION_INIT")]
     batch_scan_prefetch_within_query_limit: bool,
 
     /// In a batch query, once the consumers of a task have not read its output for this many
