@@ -8,10 +8,10 @@
 # (uploaded with the logs of the job) and to the summary of the job. It never fails on the numbers.
 set -euo pipefail
 
-# The debug build of the job backfills about 60 rows of 1.3 KB per second through four joins:
-# 200k rows took an hour per view. The state is linear in the rows, so the sizes are scaled down.
-N=${STATE_BENCH_ROWS:-20000}
-NF=${STATE_BENCH_FOLD_ROWS:-20000}
+# The debug build of the job is slow (200k wide rows took an hour per view through four joins);
+# the state is linear in the rows, so the sizes are scaled down.
+N=${STATE_BENCH_ROWS:-100000}
+NF=${STATE_BENCH_FOLD_ROWS:-50000}
 OUT_DIR=${RUNNER_TEMP:-/tmp}/e2e
 mkdir -p "$OUT_DIR"
 OUT=$OUT_DIR/state_bench.txt
@@ -33,7 +33,7 @@ sql "create table sb_a (aid int primary key, rid int, x varchar)"
 sql "create table sb_b (bid int primary key, rid int, y varchar)"
 sql "create table sb_c (cid int primary key, rid int, z int)"
 sql "create table sb_d (did int primary key, rid int, w int)"
-step=10000
+step=25000
 for ((lo = 1; lo <= N; lo += step)); do
   hi=$((lo + step - 1)); [ $hi -gt $N ] && hi=$N
   sql "insert into sb_r select i, md5(i::varchar), md5((i + 1)::varchar), md5((i + 2)::varchar),
@@ -83,10 +83,11 @@ mv() { # $1: name, $2: settings, $3: query
   local took=$(( $(date +%s) - start ))
   sql "flush"
   # The statistics follow the committed versions: wait until they stop changing.
-  local q="select count(it.id), coalesce(sum(s.total_key_size + s.total_value_size), 0),
-      (select coalesce(sum(t.total_key_size + t.total_value_size), 0) from rw_table_stats t where t.id = m.id)
-    from rw_materialized_views m left join rw_internal_tables it on it.job_id = m.id
-    left join rw_table_stats s on s.id = it.id where m.name = '$1' group by m.id"
+  local q="select i.n, i.bytes, coalesce(t.total_key_size + t.total_value_size, 0)
+    from (select m.id, count(it.id) as n, coalesce(sum(s.total_key_size + s.total_value_size), 0) as bytes
+          from rw_materialized_views m left join rw_internal_tables it on it.job_id = m.id
+          left join rw_table_stats s on s.id = it.id where m.name = '$1' group by m.id) i
+    left join rw_table_stats t on t.id = i.id"
   local prev=x cur
   for _ in $(seq 1 12); do
     sleep 5
