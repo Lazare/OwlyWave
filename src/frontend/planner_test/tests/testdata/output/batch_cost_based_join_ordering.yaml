@@ -377,7 +377,7 @@
     d2: 1000
     f: 1000000
     g: 100000
-- name: an input without estimate (table function) keeps the heuristic order
+- name: a set-returning function in FROM is estimated (its input times a fixed fan-out), the joins are ordered by cost
   before:
   - tables
   sql: |
@@ -385,18 +385,16 @@
     select * from d1 join f on f.d1_id = d1.id join generate_series(1, 5) s(n) on s.n = f.v join d2 on f.d2_id = d2.id;
   batch_plan: |-
     BatchExchange { order: [], dist: Single }
-    └─BatchLookupJoin { type: Inner, predicate: f.d2_id = d2.id, output: all, lookup table: d2 }
-      └─BatchExchange { order: [], dist: UpstreamHashShard(f.d2_id) }
-        └─BatchHashJoin { type: Inner, predicate: f.v = GenerateSeries(1:Int32, 5:Int32), output: [d1.id, d1.a, d1.k, f.id, f.d1_id, f.d2_id, f.d3_id, f.v, f.w, GenerateSeries(1:Int32, 5:Int32)] }
-          ├─BatchExchange { order: [], dist: HashShard(f.v) }
-          │ └─BatchHashJoin { type: Inner, predicate: d1.id = f.d1_id, output: all }
-          │   ├─BatchExchange { order: [], dist: HashShard(d1.id) }
-          │   │ └─BatchScan { table: d1, columns: [d1.id, d1.a, d1.k], distribution: UpstreamHashShard(d1.id) }
-          │   └─BatchExchange { order: [], dist: HashShard(f.d1_id) }
-          │     └─BatchScan { table: f, columns: [f.id, f.d1_id, f.d2_id, f.d3_id, f.v, f.w], distribution: UpstreamHashShard(f.id) }
-          └─BatchExchange { order: [], dist: HashShard(GenerateSeries(1:Int32, 5:Int32)) }
-            └─BatchProjectSet { select_list: [GenerateSeries(1:Int32, 5:Int32)] }
-              └─BatchValues { rows: [[]] }
+    └─BatchHashJoin { type: Inner, predicate: f.v = GenerateSeries(1:Int32, 5:Int32), output: [d1.id, d1.a, d1.k, f.id, f.d1_id, f.d2_id, f.d3_id, f.v, f.w, GenerateSeries(1:Int32, 5:Int32), d2.id, d2.b, d2.k] }
+      ├─BatchExchange { order: [], dist: HashShard(f.v) }
+      │ └─BatchLookupJoin { type: Inner, predicate: f.d1_id = d1.id, output: all, lookup table: d1 }
+      │   └─BatchExchange { order: [], dist: UpstreamHashShard(f.d1_id) }
+      │     └─BatchLookupJoin { type: Inner, predicate: f.d2_id = d2.id, output: all, lookup table: d2 }
+      │       └─BatchExchange { order: [], dist: UpstreamHashShard(f.d2_id) }
+      │         └─BatchScan { table: f, columns: [f.id, f.d1_id, f.d2_id, f.d3_id, f.v, f.w], distribution: UpstreamHashShard(f.id) }
+      └─BatchExchange { order: [], dist: HashShard(GenerateSeries(1:Int32, 5:Int32)) }
+        └─BatchProjectSet { select_list: [GenerateSeries(1:Int32, 5:Int32)] }
+          └─BatchValues { rows: [[]] }
   table_row_counts:
     d1: 100
     d2: 1000

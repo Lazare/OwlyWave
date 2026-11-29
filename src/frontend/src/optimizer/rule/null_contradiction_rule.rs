@@ -349,8 +349,8 @@ fn is_strict(func_type: ExprType) -> bool {
 }
 
 /// Whether `expr` is never `NULL`, and never fails (in a streaming job a failure is `NULL`): a
-/// column that `non_null` says is never `NULL` (declared `NOT NULL`, a key, or filtered so), a
-/// non-`NULL` constant, and:
+/// column that `non_null` says is never `NULL` (declared `NOT NULL`, or filtered so; a key column
+/// may hold `NULL`), a non-`NULL` constant, and:
 ///
 /// - `COALESCE`, `GREATEST`, `LEAST` with one such argument (they skip the `NULL` arguments, as in
 ///   PostgreSQL; a failing argument is skipped too in streaming, and fails the query in batch);

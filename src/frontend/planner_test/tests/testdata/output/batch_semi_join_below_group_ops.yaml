@@ -22,6 +22,10 @@
       where att.rid < 1000;
     create view vmix as select distinct on (k) * from
       (select * from va union all select k, doc, ts from eb) s order by k, ts desc;
+    create view vplain as select distinct on (k) * from
+      (select k, ts from ea union all select k, ts from eb) s order by k, ts desc;
+    create view vps as select distinct on (k) k, ts from
+      (select k, ts, jsonb_array_elements(doc) as el from ea) s order by k, ts desc;
     create table ec (id int primary key, k int, ts bigint, doc jsonb, g int);
     create view vc as select k, last_value(doc order by ts) as doc, max(ts) as ts from ec group by k;
     create view vu3 as select distinct on (k) * from
@@ -466,7 +470,7 @@
           │                 └─BatchScan { table: att, columns: [att.id, att.tid], scan_ranges: [att.rid < Int32(1000)], distribution: SomeShard }
           └─BatchExchange { order: [], dist: HashShard(att.id) }
             └─BatchScan { table: att, columns: [att.id, att.tid], scan_ranges: [att.rid < Int32(1000)], distribution: SomeShard }
-- name: a top-n over a union where one branch only reaches an aggregation - one copy on the union
+- name: a top-n over a union where one branch only reaches an aggregation - a copy below that aggregation only
   before:
   - tables
   - setup
@@ -478,13 +482,38 @@
       └─BatchExchange { order: [], dist: UpstreamHashShard(att.tid) }
         └─BatchHashJoin { type: Inner, predicate: ea.k = att.id, output: [max(ea.ts), att.tid] }
           ├─BatchGroupTopN { order: [ea.k ASC, max(ea.ts) DESC], limit: 1, offset: 0, group_key: [ea.k] }
+          │ └─BatchExchange { order: [], dist: HashShard(ea.k) }
+          │   └─BatchUnion { all: true }
+          │     ├─BatchExchange { order: [], dist: Single }
+          │     │ └─BatchHashAgg { group_key: [ea.k], aggs: [max(ea.ts)] }
+          │     │   └─BatchHashJoin { type: LeftSemi, predicate: ea.k = att.id, output: all }
+          │     │     ├─BatchExchange { order: [], dist: HashShard(ea.k) }
+          │     │     │ └─BatchScan { table: ea, columns: [ea.k, ea.ts], distribution: SomeShard }
+          │     │     └─BatchExchange { order: [], dist: HashShard(att.id) }
+          │     │       └─BatchLookupJoin { type: Inner, predicate: att.tid = tk.tid, output: [att.id], lookup table: tk }
+          │     │         └─BatchExchange { order: [], dist: UpstreamHashShard(att.tid) }
+          │     │           └─BatchScan { table: att, columns: [att.id, att.tid], scan_ranges: [att.rid < Int32(1000)], distribution: SomeShard }
+          │     └─BatchExchange { order: [], dist: Single }
+          │       └─BatchScan { table: eb, columns: [eb.k, eb.ts], distribution: SomeShard }
+          └─BatchExchange { order: [], dist: HashShard(att.id) }
+            └─BatchScan { table: att, columns: [att.id, att.tid], scan_ranges: [att.rid < Int32(1000)], distribution: SomeShard }
+- name: a top-n over a union where no branch reaches a per-group operator - one copy on the union
+  before:
+  - tables
+  - setup
+  sql: |
+    select selr.sid, vplain.ts from vplain join selr on vplain.k = selr.id;
+  batch_plan: |-
+    BatchExchange { order: [], dist: Single }
+    └─BatchLookupJoin { type: Inner, predicate: att.tid = tk.tid, output: [tk.sid, ea.ts], lookup table: tk }
+      └─BatchExchange { order: [], dist: UpstreamHashShard(att.tid) }
+        └─BatchHashJoin { type: Inner, predicate: ea.k = att.id, output: [ea.ts, att.tid] }
+          ├─BatchGroupTopN { order: [ea.k ASC, ea.ts DESC], limit: 1, offset: 0, group_key: [ea.k] }
           │ └─BatchHashJoin { type: LeftSemi, predicate: ea.k = att.id, output: all }
           │   ├─BatchExchange { order: [], dist: HashShard(ea.k) }
           │   │ └─BatchUnion { all: true }
           │   │   ├─BatchExchange { order: [], dist: Single }
-          │   │   │ └─BatchHashAgg { group_key: [ea.k], aggs: [max(ea.ts)] }
-          │   │   │   └─BatchExchange { order: [], dist: HashShard(ea.k) }
-          │   │   │     └─BatchScan { table: ea, columns: [ea.k, ea.ts], distribution: SomeShard }
+          │   │   │ └─BatchScan { table: ea, columns: [ea.k, ea.ts], distribution: SomeShard }
           │   │   └─BatchExchange { order: [], dist: Single }
           │   │     └─BatchScan { table: eb, columns: [eb.k, eb.ts], distribution: SomeShard }
           │   └─BatchExchange { order: [], dist: HashShard(att.id) }
@@ -493,6 +522,67 @@
           │         └─BatchScan { table: att, columns: [att.id, att.tid], scan_ranges: [att.rid < Int32(1000)], distribution: SomeShard }
           └─BatchExchange { order: [], dist: HashShard(att.id) }
             └─BatchScan { table: att, columns: [att.id, att.tid], scan_ranges: [att.rid < Int32(1000)], distribution: SomeShard }
+- name: without estimates of the join, statistics of the other side only - a side that reads few rows gets the copy
+  before:
+  - tables
+  - setup
+  sql: |
+    select selr.sid, vt.ts from vt join selr on vt.k = selr.id;
+  batch_plan: |-
+    BatchExchange { order: [], dist: Single }
+    └─BatchLookupJoin { type: Inner, predicate: att.tid = tk.tid, output: [tk.sid, ea.ts], lookup table: tk }
+      └─BatchExchange { order: [], dist: UpstreamHashShard(att.tid) }
+        └─BatchHashJoin { type: Inner, predicate: ea.k = att.id, output: [ea.ts, att.tid] }
+          ├─BatchGroupTopN { order: [ea.k ASC, ea.ts DESC], limit: 1, offset: 0, group_key: [ea.k] }
+          │ └─BatchHashJoin { type: LeftSemi, predicate: ea.k = att.id, output: all }
+          │   ├─BatchExchange { order: [], dist: HashShard(ea.k) }
+          │   │ └─BatchScan { table: ea, columns: [ea.k, ea.ts], distribution: SomeShard }
+          │   └─BatchExchange { order: [], dist: HashShard(att.id) }
+          │     └─BatchLookupJoin { type: Inner, predicate: att.tid = tk.tid, output: [att.id], lookup table: tk }
+          │       └─BatchExchange { order: [], dist: UpstreamHashShard(att.tid) }
+          │         └─BatchScan { table: att, columns: [att.id, att.tid], scan_ranges: [att.rid < Int32(1000)], distribution: SomeShard }
+          └─BatchExchange { order: [], dist: HashShard(att.id) }
+            └─BatchScan { table: att, columns: [att.id, att.tid], scan_ranges: [att.rid < Int32(1000)], distribution: SomeShard }
+  table_row_counts:
+    att: 5000
+    tk: 100
+- name: without estimates of the join, statistics of the other side only - no copy when it reads many rows
+  before:
+  - tables
+  - setup
+  sql: |
+    select selr.sid, vt.ts from vt join selr on vt.k = selr.id;
+  batch_plan: |-
+    BatchExchange { order: [], dist: Single }
+    └─BatchLookupJoin { type: Inner, predicate: att.tid = tk.tid, output: [tk.sid, ea.ts], lookup table: tk }
+      └─BatchExchange { order: [], dist: UpstreamHashShard(att.tid) }
+        └─BatchHashJoin { type: Inner, predicate: ea.k = att.id, output: [ea.ts, att.tid] }
+          ├─BatchGroupTopN { order: [ea.k ASC, ea.ts DESC], limit: 1, offset: 0, group_key: [ea.k] }
+          │ └─BatchExchange { order: [], dist: HashShard(ea.k) }
+          │   └─BatchScan { table: ea, columns: [ea.k, ea.ts], distribution: SomeShard }
+          └─BatchExchange { order: [], dist: HashShard(att.id) }
+            └─BatchScan { table: att, columns: [att.id, att.tid], scan_ranges: [att.rid < Int32(1000)], distribution: SomeShard }
+  table_row_counts:
+    att: 100000
+    tk: 100
+- name: with estimates through a set-returning function - a side that keeps most rows, no copy
+  before:
+  - tables
+  - setup
+  sql: |
+    select d.w, vps.ts from vps join d on vps.k = d.u where d.state <> 'x';
+  batch_plan: |-
+    BatchExchange { order: [], dist: Single }
+    └─BatchLookupJoin { type: Inner, predicate: ea.k = d.u AND (d.state <> 'x':Varchar), output: [d.w, ea.ts], lookup table: d }
+      └─BatchExchange { order: [], dist: UpstreamHashShard(ea.k) }
+        └─BatchGroupTopN { order: [ea.k ASC, ea.ts DESC], limit: 1, offset: 0, group_key: [ea.k] }
+          └─BatchExchange { order: [], dist: HashShard(ea.k) }
+            └─BatchProject { exprs: [ea.k, ea.ts] }
+              └─BatchProjectSet { select_list: [$0, $1, JsonbArrayElements($2)] }
+                └─BatchScan { table: ea, columns: [ea.k, ea.ts, ea.doc], distribution: SomeShard }
+  table_row_counts:
+    d: 3000000
+    ea: 1000000
 - name: with estimates - a selective side unique on the key gets the copy
   before:
   - tables

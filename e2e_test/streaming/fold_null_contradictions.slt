@@ -47,7 +47,7 @@ statement ok
 create materialized view sfnc_never_null_greatest_off as select id from sfnc_t where greatest(c, 1) is null;
 
 statement ok
-create materialized view sfnc_never_null_key_off as select x from sfnc_s where lower(id) is null;
+create materialized view sfnc_kept_null_key_function_off as select x from sfnc_s where lower(id) is null;
 
 statement ok
 create materialized view sfnc_coalesce_regexp_off as select id from sfnc_t where coalesce(a, b) is null and coalesce(a, b) ~ '^[a-z]+$';
@@ -122,7 +122,7 @@ statement ok
 create materialized view sfnc_never_null_greatest_on as select id from sfnc_t where greatest(c, 1) is null;
 
 statement ok
-create materialized view sfnc_never_null_key_on as select x from sfnc_s where lower(id) is null;
+create materialized view sfnc_kept_null_key_function_on as select x from sfnc_s where lower(id) is null;
 
 statement ok
 create materialized view sfnc_coalesce_regexp_on as select id from sfnc_t where coalesce(a, b) is null and coalesce(a, b) ~ '^[a-z]+$';
@@ -252,17 +252,17 @@ select
 
 query III
 select
-  (select count(*) from (select x, count(*) as sfnc_rows from sfnc_never_null_key_on group by x except select x, count(*) as sfnc_rows from sfnc_never_null_key_off group by x) x),
-  (select count(*) from (select x, count(*) as sfnc_rows from sfnc_never_null_key_off group by x except select x, count(*) as sfnc_rows from sfnc_never_null_key_on group by x) y),
-  (select count(*) from sfnc_never_null_key_on) - (select count(*) from sfnc_never_null_key_off);
+  (select count(*) from (select x, count(*) as sfnc_rows from sfnc_kept_null_key_function_on group by x except select x, count(*) as sfnc_rows from sfnc_kept_null_key_function_off group by x) x),
+  (select count(*) from (select x, count(*) as sfnc_rows from sfnc_kept_null_key_function_off group by x except select x, count(*) as sfnc_rows from sfnc_kept_null_key_function_on group by x) y),
+  (select count(*) from sfnc_kept_null_key_function_on) - (select count(*) from sfnc_kept_null_key_function_off);
 ----
 0 0 0
 
 query III
 select
-  (select count(*) from (select x, count(*) as sfnc_rows from sfnc_never_null_key_on group by x except select x, count(*) as sfnc_rows from (select x from sfnc_s where lower(id) is null) q group by x) x),
-  (select count(*) from (select x, count(*) as sfnc_rows from (select x from sfnc_s where lower(id) is null) q group by x except select x, count(*) as sfnc_rows from sfnc_never_null_key_on group by x) y),
-  (select count(*) from sfnc_never_null_key_on) - (select count(*) from (select x from sfnc_s where lower(id) is null) q);
+  (select count(*) from (select x, count(*) as sfnc_rows from sfnc_kept_null_key_function_on group by x except select x, count(*) as sfnc_rows from (select x from sfnc_s where lower(id) is null) q group by x) x),
+  (select count(*) from (select x, count(*) as sfnc_rows from (select x from sfnc_s where lower(id) is null) q group by x except select x, count(*) as sfnc_rows from sfnc_kept_null_key_function_on group by x) y),
+  (select count(*) from sfnc_kept_null_key_function_on) - (select count(*) from (select x from sfnc_s where lower(id) is null) q);
 ----
 0 0 0
 
@@ -671,17 +671,17 @@ select
 
 query III
 select
-  (select count(*) from (select x, count(*) as sfnc_rows from sfnc_never_null_key_on group by x except select x, count(*) as sfnc_rows from sfnc_never_null_key_off group by x) x),
-  (select count(*) from (select x, count(*) as sfnc_rows from sfnc_never_null_key_off group by x except select x, count(*) as sfnc_rows from sfnc_never_null_key_on group by x) y),
-  (select count(*) from sfnc_never_null_key_on) - (select count(*) from sfnc_never_null_key_off);
+  (select count(*) from (select x, count(*) as sfnc_rows from sfnc_kept_null_key_function_on group by x except select x, count(*) as sfnc_rows from sfnc_kept_null_key_function_off group by x) x),
+  (select count(*) from (select x, count(*) as sfnc_rows from sfnc_kept_null_key_function_off group by x except select x, count(*) as sfnc_rows from sfnc_kept_null_key_function_on group by x) y),
+  (select count(*) from sfnc_kept_null_key_function_on) - (select count(*) from sfnc_kept_null_key_function_off);
 ----
 0 0 0
 
 query III
 select
-  (select count(*) from (select x, count(*) as sfnc_rows from sfnc_never_null_key_on group by x except select x, count(*) as sfnc_rows from (select x from sfnc_s where lower(id) is null) q group by x) x),
-  (select count(*) from (select x, count(*) as sfnc_rows from (select x from sfnc_s where lower(id) is null) q group by x except select x, count(*) as sfnc_rows from sfnc_never_null_key_on group by x) y),
-  (select count(*) from sfnc_never_null_key_on) - (select count(*) from (select x from sfnc_s where lower(id) is null) q);
+  (select count(*) from (select x, count(*) as sfnc_rows from sfnc_kept_null_key_function_on group by x except select x, count(*) as sfnc_rows from (select x from sfnc_s where lower(id) is null) q group by x) x),
+  (select count(*) from (select x, count(*) as sfnc_rows from (select x from sfnc_s where lower(id) is null) q group by x except select x, count(*) as sfnc_rows from sfnc_kept_null_key_function_on group by x) y),
+  (select count(*) from sfnc_kept_null_key_function_on) - (select count(*) from (select x from sfnc_s where lower(id) is null) q);
 ----
 0 0 0
 
@@ -1074,17 +1074,17 @@ select
 
 query III
 select
-  (select count(*) from (select x, count(*) as sfnc_rows from sfnc_never_null_key_on group by x except select x, count(*) as sfnc_rows from sfnc_never_null_key_off group by x) x),
-  (select count(*) from (select x, count(*) as sfnc_rows from sfnc_never_null_key_off group by x except select x, count(*) as sfnc_rows from sfnc_never_null_key_on group by x) y),
-  (select count(*) from sfnc_never_null_key_on) - (select count(*) from sfnc_never_null_key_off);
+  (select count(*) from (select x, count(*) as sfnc_rows from sfnc_kept_null_key_function_on group by x except select x, count(*) as sfnc_rows from sfnc_kept_null_key_function_off group by x) x),
+  (select count(*) from (select x, count(*) as sfnc_rows from sfnc_kept_null_key_function_off group by x except select x, count(*) as sfnc_rows from sfnc_kept_null_key_function_on group by x) y),
+  (select count(*) from sfnc_kept_null_key_function_on) - (select count(*) from sfnc_kept_null_key_function_off);
 ----
 0 0 0
 
 query III
 select
-  (select count(*) from (select x, count(*) as sfnc_rows from sfnc_never_null_key_on group by x except select x, count(*) as sfnc_rows from (select x from sfnc_s where lower(id) is null) q group by x) x),
-  (select count(*) from (select x, count(*) as sfnc_rows from (select x from sfnc_s where lower(id) is null) q group by x except select x, count(*) as sfnc_rows from sfnc_never_null_key_on group by x) y),
-  (select count(*) from sfnc_never_null_key_on) - (select count(*) from (select x from sfnc_s where lower(id) is null) q);
+  (select count(*) from (select x, count(*) as sfnc_rows from sfnc_kept_null_key_function_on group by x except select x, count(*) as sfnc_rows from (select x from sfnc_s where lower(id) is null) q group by x) x),
+  (select count(*) from (select x, count(*) as sfnc_rows from (select x from sfnc_s where lower(id) is null) q group by x except select x, count(*) as sfnc_rows from sfnc_kept_null_key_function_on group by x) y),
+  (select count(*) from sfnc_kept_null_key_function_on) - (select count(*) from (select x from sfnc_s where lower(id) is null) q);
 ----
 0 0 0
 
@@ -1465,17 +1465,17 @@ select
 
 query III
 select
-  (select count(*) from (select x, count(*) as sfnc_rows from sfnc_never_null_key_on group by x except select x, count(*) as sfnc_rows from sfnc_never_null_key_off group by x) x),
-  (select count(*) from (select x, count(*) as sfnc_rows from sfnc_never_null_key_off group by x except select x, count(*) as sfnc_rows from sfnc_never_null_key_on group by x) y),
-  (select count(*) from sfnc_never_null_key_on) - (select count(*) from sfnc_never_null_key_off);
+  (select count(*) from (select x, count(*) as sfnc_rows from sfnc_kept_null_key_function_on group by x except select x, count(*) as sfnc_rows from sfnc_kept_null_key_function_off group by x) x),
+  (select count(*) from (select x, count(*) as sfnc_rows from sfnc_kept_null_key_function_off group by x except select x, count(*) as sfnc_rows from sfnc_kept_null_key_function_on group by x) y),
+  (select count(*) from sfnc_kept_null_key_function_on) - (select count(*) from sfnc_kept_null_key_function_off);
 ----
 0 0 0
 
 query III
 select
-  (select count(*) from (select x, count(*) as sfnc_rows from sfnc_never_null_key_on group by x except select x, count(*) as sfnc_rows from (select x from sfnc_s where lower(id) is null) q group by x) x),
-  (select count(*) from (select x, count(*) as sfnc_rows from (select x from sfnc_s where lower(id) is null) q group by x except select x, count(*) as sfnc_rows from sfnc_never_null_key_on group by x) y),
-  (select count(*) from sfnc_never_null_key_on) - (select count(*) from (select x from sfnc_s where lower(id) is null) q);
+  (select count(*) from (select x, count(*) as sfnc_rows from sfnc_kept_null_key_function_on group by x except select x, count(*) as sfnc_rows from (select x from sfnc_s where lower(id) is null) q group by x) x),
+  (select count(*) from (select x, count(*) as sfnc_rows from (select x from sfnc_s where lower(id) is null) q group by x except select x, count(*) as sfnc_rows from sfnc_kept_null_key_function_on group by x) y),
+  (select count(*) from sfnc_kept_null_key_function_on) - (select count(*) from (select x from sfnc_s where lower(id) is null) q);
 ----
 0 0 0
 
@@ -1857,17 +1857,17 @@ select
 
 query III
 select
-  (select count(*) from (select x, count(*) as sfnc_rows from sfnc_never_null_key_on group by x except select x, count(*) as sfnc_rows from sfnc_never_null_key_off group by x) x),
-  (select count(*) from (select x, count(*) as sfnc_rows from sfnc_never_null_key_off group by x except select x, count(*) as sfnc_rows from sfnc_never_null_key_on group by x) y),
-  (select count(*) from sfnc_never_null_key_on) - (select count(*) from sfnc_never_null_key_off);
+  (select count(*) from (select x, count(*) as sfnc_rows from sfnc_kept_null_key_function_on group by x except select x, count(*) as sfnc_rows from sfnc_kept_null_key_function_off group by x) x),
+  (select count(*) from (select x, count(*) as sfnc_rows from sfnc_kept_null_key_function_off group by x except select x, count(*) as sfnc_rows from sfnc_kept_null_key_function_on group by x) y),
+  (select count(*) from sfnc_kept_null_key_function_on) - (select count(*) from sfnc_kept_null_key_function_off);
 ----
 0 0 0
 
 query III
 select
-  (select count(*) from (select x, count(*) as sfnc_rows from sfnc_never_null_key_on group by x except select x, count(*) as sfnc_rows from (select x from sfnc_s where lower(id) is null) q group by x) x),
-  (select count(*) from (select x, count(*) as sfnc_rows from (select x from sfnc_s where lower(id) is null) q group by x except select x, count(*) as sfnc_rows from sfnc_never_null_key_on group by x) y),
-  (select count(*) from sfnc_never_null_key_on) - (select count(*) from (select x from sfnc_s where lower(id) is null) q);
+  (select count(*) from (select x, count(*) as sfnc_rows from sfnc_kept_null_key_function_on group by x except select x, count(*) as sfnc_rows from (select x from sfnc_s where lower(id) is null) q group by x) x),
+  (select count(*) from (select x, count(*) as sfnc_rows from (select x from sfnc_s where lower(id) is null) q group by x except select x, count(*) as sfnc_rows from sfnc_kept_null_key_function_on group by x) y),
+  (select count(*) from sfnc_kept_null_key_function_on) - (select count(*) from (select x from sfnc_s where lower(id) is null) q);
 ----
 0 0 0
 
@@ -2267,7 +2267,7 @@ statement ok
 drop materialized view sfnc_coalesce_regexp_on;
 
 statement ok
-drop materialized view sfnc_never_null_key_on;
+drop materialized view sfnc_kept_null_key_function_on;
 
 statement ok
 drop materialized view sfnc_never_null_greatest_on;
@@ -2339,7 +2339,7 @@ statement ok
 drop materialized view sfnc_coalesce_regexp_off;
 
 statement ok
-drop materialized view sfnc_never_null_key_off;
+drop materialized view sfnc_kept_null_key_function_off;
 
 statement ok
 drop materialized view sfnc_never_null_greatest_off;

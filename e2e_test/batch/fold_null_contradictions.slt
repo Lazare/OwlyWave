@@ -45,10 +45,10 @@ statement ok
 create table fnc_never_null_greatest_on (id int);
 
 statement ok
-create table fnc_never_null_key_off (x int);
+create table fnc_kept_null_key_function_off (x int);
 
 statement ok
-create table fnc_never_null_key_on (x int);
+create table fnc_kept_null_key_function_on (x int);
 
 statement ok
 create table fnc_coalesce_regexp_off (id int);
@@ -281,19 +281,19 @@ statement ok
 set batch_fold_null_contradictions = false;
 
 statement ok
-delete from fnc_never_null_key_off;
+delete from fnc_kept_null_key_function_off;
 
 statement ok
-delete from fnc_never_null_key_on;
+delete from fnc_kept_null_key_function_on;
 
 statement ok
-insert into fnc_never_null_key_off select x from fnc_s where lower(id) is null;
+insert into fnc_kept_null_key_function_off select x from fnc_s where lower(id) is null;
 
 statement ok
 set batch_fold_null_contradictions = true;
 
 statement ok
-insert into fnc_never_null_key_on select x from fnc_s where lower(id) is null;
+insert into fnc_kept_null_key_function_on select x from fnc_s where lower(id) is null;
 
 statement ok
 set batch_fold_null_contradictions = false;
@@ -802,9 +802,9 @@ select
 
 query III
 select
-  (select count(*) from (select x, count(*) as fnc_rows from fnc_never_null_key_on group by x except select x, count(*) as fnc_rows from fnc_never_null_key_off group by x) x),
-  (select count(*) from (select x, count(*) as fnc_rows from fnc_never_null_key_off group by x except select x, count(*) as fnc_rows from fnc_never_null_key_on group by x) y),
-  (select count(*) from fnc_never_null_key_on) - (select count(*) from fnc_never_null_key_off);
+  (select count(*) from (select x, count(*) as fnc_rows from fnc_kept_null_key_function_on group by x except select x, count(*) as fnc_rows from fnc_kept_null_key_function_off group by x) x),
+  (select count(*) from (select x, count(*) as fnc_rows from fnc_kept_null_key_function_off group by x except select x, count(*) as fnc_rows from fnc_kept_null_key_function_on group by x) y),
+  (select count(*) from fnc_kept_null_key_function_on) - (select count(*) from fnc_kept_null_key_function_off);
 ----
 0 0 0
 
@@ -1102,19 +1102,19 @@ statement ok
 set batch_fold_null_contradictions = false;
 
 statement ok
-delete from fnc_never_null_key_off;
+delete from fnc_kept_null_key_function_off;
 
 statement ok
-delete from fnc_never_null_key_on;
+delete from fnc_kept_null_key_function_on;
 
 statement ok
-insert into fnc_never_null_key_off select x from fnc_s where lower(id) is null;
+insert into fnc_kept_null_key_function_off select x from fnc_s where lower(id) is null;
 
 statement ok
 set batch_fold_null_contradictions = true;
 
 statement ok
-insert into fnc_never_null_key_on select x from fnc_s where lower(id) is null;
+insert into fnc_kept_null_key_function_on select x from fnc_s where lower(id) is null;
 
 statement ok
 set batch_fold_null_contradictions = false;
@@ -1623,9 +1623,9 @@ select
 
 query III
 select
-  (select count(*) from (select x, count(*) as fnc_rows from fnc_never_null_key_on group by x except select x, count(*) as fnc_rows from fnc_never_null_key_off group by x) x),
-  (select count(*) from (select x, count(*) as fnc_rows from fnc_never_null_key_off group by x except select x, count(*) as fnc_rows from fnc_never_null_key_on group by x) y),
-  (select count(*) from fnc_never_null_key_on) - (select count(*) from fnc_never_null_key_off);
+  (select count(*) from (select x, count(*) as fnc_rows from fnc_kept_null_key_function_on group by x except select x, count(*) as fnc_rows from fnc_kept_null_key_function_off group by x) x),
+  (select count(*) from (select x, count(*) as fnc_rows from fnc_kept_null_key_function_off group by x except select x, count(*) as fnc_rows from fnc_kept_null_key_function_on group by x) y),
+  (select count(*) from fnc_kept_null_key_function_on) - (select count(*) from fnc_kept_null_key_function_off);
 ----
 0 0 0
 
@@ -1938,19 +1938,19 @@ statement ok
 set batch_fold_null_contradictions = false;
 
 statement ok
-delete from fnc_never_null_key_off;
+delete from fnc_kept_null_key_function_off;
 
 statement ok
-delete from fnc_never_null_key_on;
+delete from fnc_kept_null_key_function_on;
 
 statement ok
-insert into fnc_never_null_key_off select x from fnc_s where lower(id) is null;
+insert into fnc_kept_null_key_function_off select x from fnc_s where lower(id) is null;
 
 statement ok
 set batch_fold_null_contradictions = true;
 
 statement ok
-insert into fnc_never_null_key_on select x from fnc_s where lower(id) is null;
+insert into fnc_kept_null_key_function_on select x from fnc_s where lower(id) is null;
 
 statement ok
 set batch_fold_null_contradictions = false;
@@ -2459,9 +2459,9 @@ select
 
 query III
 select
-  (select count(*) from (select x, count(*) as fnc_rows from fnc_never_null_key_on group by x except select x, count(*) as fnc_rows from fnc_never_null_key_off group by x) x),
-  (select count(*) from (select x, count(*) as fnc_rows from fnc_never_null_key_off group by x except select x, count(*) as fnc_rows from fnc_never_null_key_on group by x) y),
-  (select count(*) from fnc_never_null_key_on) - (select count(*) from fnc_never_null_key_off);
+  (select count(*) from (select x, count(*) as fnc_rows from fnc_kept_null_key_function_on group by x except select x, count(*) as fnc_rows from fnc_kept_null_key_function_off group by x) x),
+  (select count(*) from (select x, count(*) as fnc_rows from fnc_kept_null_key_function_off group by x except select x, count(*) as fnc_rows from fnc_kept_null_key_function_on group by x) y),
+  (select count(*) from fnc_kept_null_key_function_on) - (select count(*) from fnc_kept_null_key_function_off);
 ----
 0 0 0
 
@@ -2762,19 +2762,19 @@ statement ok
 set batch_fold_null_contradictions = false;
 
 statement ok
-delete from fnc_never_null_key_off;
+delete from fnc_kept_null_key_function_off;
 
 statement ok
-delete from fnc_never_null_key_on;
+delete from fnc_kept_null_key_function_on;
 
 statement ok
-insert into fnc_never_null_key_off select x from fnc_s where lower(id) is null;
+insert into fnc_kept_null_key_function_off select x from fnc_s where lower(id) is null;
 
 statement ok
 set batch_fold_null_contradictions = true;
 
 statement ok
-insert into fnc_never_null_key_on select x from fnc_s where lower(id) is null;
+insert into fnc_kept_null_key_function_on select x from fnc_s where lower(id) is null;
 
 statement ok
 set batch_fold_null_contradictions = false;
@@ -3283,9 +3283,9 @@ select
 
 query III
 select
-  (select count(*) from (select x, count(*) as fnc_rows from fnc_never_null_key_on group by x except select x, count(*) as fnc_rows from fnc_never_null_key_off group by x) x),
-  (select count(*) from (select x, count(*) as fnc_rows from fnc_never_null_key_off group by x except select x, count(*) as fnc_rows from fnc_never_null_key_on group by x) y),
-  (select count(*) from fnc_never_null_key_on) - (select count(*) from fnc_never_null_key_off);
+  (select count(*) from (select x, count(*) as fnc_rows from fnc_kept_null_key_function_on group by x except select x, count(*) as fnc_rows from fnc_kept_null_key_function_off group by x) x),
+  (select count(*) from (select x, count(*) as fnc_rows from fnc_kept_null_key_function_off group by x except select x, count(*) as fnc_rows from fnc_kept_null_key_function_on group by x) y),
+  (select count(*) from fnc_kept_null_key_function_on) - (select count(*) from fnc_kept_null_key_function_off);
 ----
 0 0 0
 
@@ -3577,19 +3577,19 @@ statement ok
 set batch_fold_null_contradictions = false;
 
 statement ok
-delete from fnc_never_null_key_off;
+delete from fnc_kept_null_key_function_off;
 
 statement ok
-delete from fnc_never_null_key_on;
+delete from fnc_kept_null_key_function_on;
 
 statement ok
-insert into fnc_never_null_key_off select x from fnc_s where lower(id) is null;
+insert into fnc_kept_null_key_function_off select x from fnc_s where lower(id) is null;
 
 statement ok
 set batch_fold_null_contradictions = true;
 
 statement ok
-insert into fnc_never_null_key_on select x from fnc_s where lower(id) is null;
+insert into fnc_kept_null_key_function_on select x from fnc_s where lower(id) is null;
 
 statement ok
 set batch_fold_null_contradictions = false;
@@ -4098,9 +4098,9 @@ select
 
 query III
 select
-  (select count(*) from (select x, count(*) as fnc_rows from fnc_never_null_key_on group by x except select x, count(*) as fnc_rows from fnc_never_null_key_off group by x) x),
-  (select count(*) from (select x, count(*) as fnc_rows from fnc_never_null_key_off group by x except select x, count(*) as fnc_rows from fnc_never_null_key_on group by x) y),
-  (select count(*) from fnc_never_null_key_on) - (select count(*) from fnc_never_null_key_off);
+  (select count(*) from (select x, count(*) as fnc_rows from fnc_kept_null_key_function_on group by x except select x, count(*) as fnc_rows from fnc_kept_null_key_function_off group by x) x),
+  (select count(*) from (select x, count(*) as fnc_rows from fnc_kept_null_key_function_off group by x except select x, count(*) as fnc_rows from fnc_kept_null_key_function_on group by x) y),
+  (select count(*) from fnc_kept_null_key_function_on) - (select count(*) from fnc_kept_null_key_function_off);
 ----
 0 0 0
 
@@ -4390,19 +4390,19 @@ statement ok
 set batch_fold_null_contradictions = false;
 
 statement ok
-delete from fnc_never_null_key_off;
+delete from fnc_kept_null_key_function_off;
 
 statement ok
-delete from fnc_never_null_key_on;
+delete from fnc_kept_null_key_function_on;
 
 statement ok
-insert into fnc_never_null_key_off select x from fnc_s where lower(id) is null;
+insert into fnc_kept_null_key_function_off select x from fnc_s where lower(id) is null;
 
 statement ok
 set batch_fold_null_contradictions = true;
 
 statement ok
-insert into fnc_never_null_key_on select x from fnc_s where lower(id) is null;
+insert into fnc_kept_null_key_function_on select x from fnc_s where lower(id) is null;
 
 statement ok
 set batch_fold_null_contradictions = false;
@@ -4911,9 +4911,9 @@ select
 
 query III
 select
-  (select count(*) from (select x, count(*) as fnc_rows from fnc_never_null_key_on group by x except select x, count(*) as fnc_rows from fnc_never_null_key_off group by x) x),
-  (select count(*) from (select x, count(*) as fnc_rows from fnc_never_null_key_off group by x except select x, count(*) as fnc_rows from fnc_never_null_key_on group by x) y),
-  (select count(*) from fnc_never_null_key_on) - (select count(*) from fnc_never_null_key_off);
+  (select count(*) from (select x, count(*) as fnc_rows from fnc_kept_null_key_function_on group by x except select x, count(*) as fnc_rows from fnc_kept_null_key_function_off group by x) x),
+  (select count(*) from (select x, count(*) as fnc_rows from fnc_kept_null_key_function_off group by x except select x, count(*) as fnc_rows from fnc_kept_null_key_function_on group by x) y),
+  (select count(*) from fnc_kept_null_key_function_on) - (select count(*) from fnc_kept_null_key_function_off);
 ----
 0 0 0
 
@@ -5284,10 +5284,10 @@ statement ok
 drop table fnc_coalesce_regexp_off;
 
 statement ok
-drop table fnc_never_null_key_on;
+drop table fnc_kept_null_key_function_on;
 
 statement ok
-drop table fnc_never_null_key_off;
+drop table fnc_kept_null_key_function_off;
 
 statement ok
 drop table fnc_never_null_greatest_on;

@@ -13,6 +13,7 @@
     create table t (id int primary key, a varchar, b varchar, c int, d int, j jsonb);
     create table r (id int primary key, k varchar, v int);
     create table s (id varchar primary key, x int);
+    create table nn (id int primary key, v varchar not null);
     create view w as select coalesce(a, b) as k, c, d from t;
   expected_outputs: []
 
@@ -139,15 +140,21 @@
     select id from t where concat_ws(',', a, b) is null;
   expected_outputs:
   - batch_plan
-- name: is null of a function of a key column
+- name: is null of a function of a column declared not null
   before: [setup]
   sql: |
-    select x from s where lower(id) is null;
+    select id from nn where lower(v) is null;
   expected_outputs:
   - batch_plan
 
 # Kept.
 
+- name: kept - is null of a function of a key column (a key column may hold NULL)
+  before: [setup]
+  sql: |
+    select x from s where lower(id) is null;
+  expected_outputs:
+  - batch_plan
 - name: kept - is null of a coalesce of columns that may all be null
   before: [setup]
   sql: |

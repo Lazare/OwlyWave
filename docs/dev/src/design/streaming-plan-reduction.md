@@ -2952,8 +2952,8 @@ rewrite holds for every content of the inputs, so for every change of a streamin
 
 **Never-`NULL` expressions (optimization, branch `proto/plan-reduction-tf-guards`).** A conjunct
 `e IS NULL` alone is a contradiction when `e` can never be `NULL` (`never_null`): a column that the
-column facts say is never `NULL` (declared `NOT NULL` or a key column of a table, or rejected as
-`NULL` by a filter below), a non-`NULL` constant; `COALESCE`, `GREATEST`, `LEAST` with one such
+column facts say is never `NULL` (declared `NOT NULL`, or rejected as `NULL` by a filter below;
+not a key column, which may hold `NULL`), a non-`NULL` constant; `COALESCE`, `GREATEST`, `LEAST` with one such
 argument (they skip `NULL` arguments: `general_variadic_greatest` takes the maximum of the
 non-`NULL` values, as PostgreSQL); `concat(...)` (skips `NULL` arguments, never `NULL`) and
 `concat_ws(sep, ...)` with such a separator; `upper`, `lower`, `md5`, `length`, `char_length`,
@@ -2995,8 +2995,8 @@ reference.
 - Tests: planner tests `batch_fold_null_contradictions.yaml`, `stream_fold_null_contradictions.yaml`
   (rewritten and kept cases, variable off by default; never-`NULL` expressions: `coalesce` with a
   constant, a composition of `concat`, `greatest`, `substr`, `coalesce`, `upper`, `md5`, `||`,
-  `greatest` with a constant, `concat_ws` with a constant separator, a function of a key column;
-  kept: a `coalesce` of nullable columns, `substr` with a length that may be negative,
+  `greatest` with a constant, `concat_ws` with a constant separator, a function of a column
+  declared `NOT NULL`; kept: a function of a key column, a `coalesce` of nullable columns, `substr` with a length that may be negative,
   arithmetic, `concat_ws` with a separator that may be `NULL`); differential tests
   `e2e_test/batch/fold_null_contradictions` and `e2e_test/streaming/fold_null_contradictions`
   (generators `*.gen.py`; the streaming one also plans and runs an `EMIT ON WINDOW CLOSE` job over a
