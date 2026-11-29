@@ -532,6 +532,32 @@ pub struct SessionConfig {
     #[parameter(default = 0u32, flags = "SESSION_INIT")]
     batch_exchange_buffer_max_mb: u32,
 
+    // Memory of the storage reads of batch scans (`scan_memory.rs`).
+    /// In a batch query, the memory, in MB, of decoded blocks that the storage iterators of one
+    /// table scan may hold before they stop prefetching and read one block at a time. The blocks
+    /// are counted in the memory of the query whether or not they are bounded. 0 for no budget.
+    /// Defaults to 0.
+    #[parameter(default = 0u32, flags = "SESSION_INIT")]
+    batch_scan_prefetch_budget_mb: u32,
+
+    /// In a batch query, the storage iterators of a table scan stop prefetching and read one
+    /// block at a time while the memory of the query, or the batch memory of the node, is over its
+    /// limit. Defaults to false.
+    #[parameter(default = false, flags = "SESSION_INIT")]
+    batch_scan_prefetch_within_query_limit: bool,
+
+    /// In a batch query, once the consumers of a task have not read its output for this many
+    /// milliseconds, the table scans of the task drop the blocks they prefetched and do not
+    /// prefetch until the output moves again. 0 for never. Defaults to 0.
+    #[parameter(default = 0u32, flags = "SESSION_INIT")]
+    batch_scan_release_prefetch_after_ms: u32,
+
+    /// In a batch query, a table scan that does not need the order of the table keeps at most
+    /// this many vnode iterators open at once, opening the next vnode when one is exhausted,
+    /// instead of opening all the vnodes of the scan at once. 0 for all at once. Defaults to 0.
+    #[parameter(default = 0u32, flags = "SESSION_INIT")]
+    batch_scan_max_open_vnode_iterators: u32,
+
     // Batch spool (`share_identical_batch_subplans`).
     /// In a batch query, compute once per task the identical sub-plans of a stage that aggregate
     /// or join, keep their rows in memory (spilled to disk when the memory of the query is
@@ -849,6 +875,61 @@ pub struct SessionConfig {
     /// Defaults to false.
     #[parameter(default = false, flags = "SESSION_INIT")]
     batch_spill_group_topn: bool,
+
+    // Distributed batch scheduler (`QueryRunner`, `phased_stages.rs`).
+    /// In a distributed batch query, start the stages that feed the probe side of a hash join only
+    /// once the stages of its build side have finished (the join has then read its build side),
+    /// instead of starting all the stages at once; and stop the stages whose consumers have all
+    /// finished (a satisfied `LIMIT`, a consumer that stopped reading) instead of waiting for
+    /// them. Lowers the memory that open scans and full exchange buffers hold, at the cost of less
+    /// pipelining. Defaults to false.
+    #[parameter(default = false, flags = "SESSION_INIT")]
+    batch_phased_stages: bool,
+
+    /// In a distributed batch query, reserve at admission, on top of the memory of the spillable
+    /// operators, an estimate of the memory that the exchange buffers and table scans of the query
+    /// hold (from its stages, their parallelism and the widths of their rows), so that queries
+    /// whose estimates do not fit together on a compute node wait for each other instead of
+    /// running together. Small estimates reserve nothing. Defaults to false.
+    #[parameter(default = false, flags = "SESSION_INIT")]
+    batch_admission_by_estimate: bool,
+
+    // Follow-ups of the per-group operators: `JoinBelowGroupOpRule` (semi join copy), the filters
+    // on group columns below a top-n per group, the narrowing through filters.
+    /// In a batch query, an inner join on the group columns of a top-n per group (`DISTINCT ON`),
+    /// a deduplication, a window partitioned by them or an aggregation, whose other side is not
+    /// unique on the compared columns, stays where it is, and a semi join with the other side on
+    /// the same equalities is computed below the operator (through filters, projections and the
+    /// branches of a `UNION ALL`, into the operators below on the same columns): the operator then
+    /// only sees the groups that the join can keep. Under the same conditions of selectivity as
+    /// `batch_push_join_below_group_ops`. Defaults to false.
+    #[parameter(default = false, flags = "SESSION_INIT")]
+    batch_semi_join_below_group_ops: bool,
+
+    /// In a batch query, push the conjuncts of a filter above a top-n per group (`DISTINCT ON`,
+    /// `row_number() <= n` per partition) or a deduplication that read only columns of its group
+    /// key (of types whose equal values are identical, without impure function or `now()`) below
+    /// it: they keep or remove whole groups. Defaults to false.
+    #[parameter(default = false, flags = "SESSION_INIT")]
+    batch_push_filters_below_group_topn: bool,
+
+    /// The same as `batch_push_filters_below_group_topn`, in the plan of a new streaming job: the
+    /// top-n or deduplication keeps the state of the groups that pass the filter only. Defaults to
+    /// false.
+    #[parameter(default = false, flags = "SESSION_INIT")]
+    streaming_push_filters_below_group_topn: bool,
+
+    /// With `batch_narrow_value_aggregates`, also narrow a wide value that a filter right above a
+    /// top-n, a deduplication or a window reads through narrowing functions (`->>`, `->`,
+    /// comparisons...): the functions are computed below the operator, which then carries the
+    /// narrow value when nothing above reads the whole value. Defaults to false.
+    #[parameter(default = false, flags = "SESSION_INIT")]
+    batch_narrow_values_through_filters: bool,
+
+    /// The same as `batch_narrow_values_through_filters`, in the plan of a new streaming job, with
+    /// `streaming_narrow_value_aggregates`. Defaults to false.
+    #[parameter(default = false, flags = "SESSION_INIT")]
+    streaming_narrow_values_through_filters: bool,
 
     /// Separate consecutive `StreamHashJoin` by no-shuffle `StreamExchange`
     #[parameter(default = false)]

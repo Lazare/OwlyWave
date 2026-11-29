@@ -12,15 +12,16 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-use risingwave_common::types::ScalarImpl;
+use risingwave_common::types::{DataType, ScalarImpl};
 
+use super::column_facts_simplify_rule::{column_facts, table_constraint_facts};
 use super::never_true_predicate_rule::{
     fold_join_without_match, has_temporal_lookup, may_carry_watermark,
 };
 use super::prelude::{PlanRef, *};
-use crate::expr::{ExprImpl, ExprType, FunctionCall, is_impure_func_call};
-use crate::optimizer::plan_node::LogicalValues;
+use crate::expr::{Expr, ExprImpl, ExprType, FunctionCall, is_impure_func_call};
 use crate::optimizer::plan_node::generic::GenericPlanRef;
+use crate::optimizer::plan_node::{LogicalValues, PlanTreeNodeBinary, PlanTreeNodeUnary};
 use crate::utils::Condition;
 
 /// Removes the work that depends on a conjunction holding both `E IS NULL` and a conjunct that
@@ -68,7 +69,20 @@ pub struct NullContradictionRule {
 impl Rule<Logical> for NullContradictionRule {
     fn apply(&self, plan: PlanRef) -> Option<PlanRef> {
         if let Some(join) = plan.as_logical_join() {
-            if !has_null_contradiction(join.on()) {
+            if !has_is_null_test(join.on()) {
+                return None;
+            }
+            // The condition reads the rows of both sides before any padding.
+            let left_len = join.left().schema().len();
+            let (left, right) = (column_facts(&join.left()), column_facts(&join.right()));
+            let non_null = |i: usize| {
+                if i < left_len {
+                    left.is_non_null(i)
+                } else {
+                    right.is_non_null(i - left_len)
+                }
+            };
+            if !has_null_contradiction(join.on(), &non_null) {
                 return None;
             }
             return fold_join_without_match(&plan, join, self.for_stream);
@@ -78,7 +92,17 @@ impl Rule<Logical> for NullContradictionRule {
         } else {
             plan.as_logical_scan()?.predicate()
         };
-        if !has_null_contradiction(predicate)
+        if !has_is_null_test(predicate) {
+            return None;
+        }
+        let (predicate, facts) = if let Some(filter) = plan.as_logical_filter() {
+            (filter.predicate(), column_facts(&filter.input()))
+        } else {
+            // The predicate of a scan reads the columns of the table.
+            let scan = plan.as_logical_scan()?;
+            (scan.predicate(), table_constraint_facts(scan))
+        };
+        if !has_null_contradiction(predicate, &|i| facts.is_non_null(i))
             || (self.for_stream && (may_carry_watermark(&plan) || has_temporal_lookup(&plan)))
         {
             return None;
@@ -110,12 +134,21 @@ impl NullContradictionRule {
 /// When `E` is `COALESCE(e1, e2, ...)`, `GREATEST(...)` or `LEAST(...)`, each argument is `NULL`
 /// too when `E` is (these functions are `NULL` only when all their arguments are), recursively: a
 /// conjunct that can not be `TRUE` when one of them is `NULL` contradicts `E IS NULL` as well.
-pub(super) fn has_null_contradiction(predicate: &Condition) -> bool {
+///
+/// A conjunct `E IS NULL` alone is a contradiction when `E` is never `NULL` (see [`never_null`];
+/// `non_null` tells the columns that are never `NULL`).
+pub(super) fn has_null_contradiction(
+    predicate: &Condition,
+    non_null: &dyn Fn(usize) -> bool,
+) -> bool {
     let conjuncts = &predicate.conjunctions;
     conjuncts.iter().enumerate().any(|(i, conjunct)| {
         let Some(tested) = is_null_operand(conjunct) else {
             return false;
         };
+        if never_null(tested, non_null) {
+            return true;
+        }
         if !is_deterministic(tested) {
             return false;
         }
@@ -126,6 +159,15 @@ pub(super) fn has_null_contradiction(predicate: &Condition) -> bool {
             .enumerate()
             .any(|(j, other)| j != i && not_true_when_null(other, &null_exprs))
     })
+}
+
+/// Whether a conjunct of `predicate` is `E IS NULL` or `NOT (E IS NOT NULL)`: the facts of the
+/// columns are only computed then.
+fn has_is_null_test(predicate: &Condition) -> bool {
+    predicate
+        .conjunctions
+        .iter()
+        .any(|conjunct| is_null_operand(conjunct).is_some())
 }
 
 /// Returns `E` iff the expression is `E IS NULL` or `NOT (E IS NOT NULL)`.
@@ -304,4 +346,74 @@ fn is_strict(func_type: ExprType) -> bool {
             | ExprType::JsonbAccess
             | ExprType::JsonbAccessStr
     )
+}
+
+/// Whether `expr` is never `NULL`, and never fails (in a streaming job a failure is `NULL`): a
+/// column that `non_null` says is never `NULL` (declared `NOT NULL`, or filtered so; a key column
+/// may hold `NULL`), a non-`NULL` constant, and:
+///
+/// - `COALESCE`, `GREATEST`, `LEAST` with one such argument (they skip the `NULL` arguments, as in
+///   PostgreSQL; a failing argument is skipped too in streaming, and fails the query in batch);
+/// - `concat(...)` (skips its `NULL` arguments, never `NULL`) and `concat_ws(sep, ...)` with such
+///   a separator;
+/// - `upper`, `lower`, `md5`, `length`, `char_length`, `octet_length`, `trim`, `ltrim`, `rtrim`,
+///   `replace`, `||` on strings, `substr(s, start)` and `substr(s, start, n)` with `n` a constant
+///   that is not negative, comparisons, `NOT`, `AND`, `OR`, `IS [NOT] NULL` and the like, with
+///   such arguments: functions that return a value for any non-`NULL` arguments and cannot fail.
+///
+/// Casts, arithmetic (overflow), JSON access (`->` of a missing key is `NULL`), `NULLIF`, `CASE`
+/// and the other functions are not recognized. `false` means unknown.
+pub(super) fn never_null(expr: &ExprImpl, non_null: &dyn Fn(usize) -> bool) -> bool {
+    let call = match expr {
+        ExprImpl::InputRef(input_ref) => return non_null(input_ref.index()),
+        ExprImpl::Literal(literal) => return literal.get_data().is_some(),
+        ExprImpl::FunctionCall(call) => call,
+        _ => return false,
+    };
+    let inputs = call.inputs();
+    let all = || inputs.iter().all(|e| never_null(e, non_null));
+    match call.func_type() {
+        ExprType::Coalesce | ExprType::Greatest | ExprType::Least => {
+            inputs.iter().any(|e| never_null(e, non_null))
+        }
+        ExprType::Concat => true,
+        ExprType::ConcatWs => inputs.first().is_some_and(|sep| never_null(sep, non_null)),
+        ExprType::IsNull
+        | ExprType::IsNotNull
+        | ExprType::IsTrue
+        | ExprType::IsNotTrue
+        | ExprType::IsFalse
+        | ExprType::IsNotFalse
+        | ExprType::IsDistinctFrom
+        | ExprType::IsNotDistinctFrom => true,
+        ExprType::ConcatOp => call.return_type() == DataType::Varchar && all(),
+        ExprType::Substr => match inputs {
+            [_, _] => all(),
+            [_, _, count] => all()
+                && count.as_literal().is_some_and(
+                    |literal| matches!(literal.get_data(), Some(ScalarImpl::Int32(n)) if *n >= 0),
+                ),
+            _ => false,
+        },
+        ExprType::Upper
+        | ExprType::Lower
+        | ExprType::Md5
+        | ExprType::Length
+        | ExprType::CharLength
+        | ExprType::OctetLength
+        | ExprType::Trim
+        | ExprType::Ltrim
+        | ExprType::Rtrim
+        | ExprType::Replace
+        | ExprType::Equal
+        | ExprType::NotEqual
+        | ExprType::LessThan
+        | ExprType::LessThanOrEqual
+        | ExprType::GreaterThan
+        | ExprType::GreaterThanOrEqual
+        | ExprType::Not
+        | ExprType::And
+        | ExprType::Or => all(),
+        _ => false,
+    }
 }

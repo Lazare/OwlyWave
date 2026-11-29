@@ -21,6 +21,36 @@ statement ok
 create view fnc_w as select coalesce(a, b) as k, c, d from fnc_t;
 
 statement ok
+create table fnc_never_null_coalesce_off (id int);
+
+statement ok
+create table fnc_never_null_coalesce_on (id int);
+
+statement ok
+create table fnc_never_null_composition_off (id int);
+
+statement ok
+create table fnc_never_null_composition_on (id int);
+
+statement ok
+create table fnc_never_null_strict_off (id int);
+
+statement ok
+create table fnc_never_null_strict_on (id int);
+
+statement ok
+create table fnc_never_null_greatest_off (id int);
+
+statement ok
+create table fnc_never_null_greatest_on (id int);
+
+statement ok
+create table fnc_kept_null_key_function_off (x int);
+
+statement ok
+create table fnc_kept_null_key_function_on (x int);
+
+statement ok
 create table fnc_coalesce_regexp_off (id int);
 
 statement ok
@@ -177,6 +207,96 @@ statement ok
 create table fnc_kept_padded_null_on (id int);
 
 # Empty tables: every query runs without, then with the variable.
+
+statement ok
+delete from fnc_never_null_coalesce_off;
+
+statement ok
+delete from fnc_never_null_coalesce_on;
+
+statement ok
+insert into fnc_never_null_coalesce_off select id from fnc_t where coalesce(a, 'c') is null;
+
+statement ok
+set batch_fold_null_contradictions = true;
+
+statement ok
+insert into fnc_never_null_coalesce_on select id from fnc_t where coalesce(a, 'c') is null;
+
+statement ok
+set batch_fold_null_contradictions = false;
+
+statement ok
+delete from fnc_never_null_composition_off;
+
+statement ok
+delete from fnc_never_null_composition_on;
+
+statement ok
+insert into fnc_never_null_composition_off select id from fnc_t where concat(b, greatest(substr(coalesce(a, 'c'), 2, 3), b)) is null;
+
+statement ok
+set batch_fold_null_contradictions = true;
+
+statement ok
+insert into fnc_never_null_composition_on select id from fnc_t where concat(b, greatest(substr(coalesce(a, 'c'), 2, 3), b)) is null;
+
+statement ok
+set batch_fold_null_contradictions = false;
+
+statement ok
+delete from fnc_never_null_strict_off;
+
+statement ok
+delete from fnc_never_null_strict_on;
+
+statement ok
+insert into fnc_never_null_strict_off select id from fnc_t where upper(substr(coalesce(a, 'c'), 2)) || md5(coalesce(b, 'd')) is null;
+
+statement ok
+set batch_fold_null_contradictions = true;
+
+statement ok
+insert into fnc_never_null_strict_on select id from fnc_t where upper(substr(coalesce(a, 'c'), 2)) || md5(coalesce(b, 'd')) is null;
+
+statement ok
+set batch_fold_null_contradictions = false;
+
+statement ok
+delete from fnc_never_null_greatest_off;
+
+statement ok
+delete from fnc_never_null_greatest_on;
+
+statement ok
+insert into fnc_never_null_greatest_off select id from fnc_t where greatest(c, 1) is null;
+
+statement ok
+set batch_fold_null_contradictions = true;
+
+statement ok
+insert into fnc_never_null_greatest_on select id from fnc_t where greatest(c, 1) is null;
+
+statement ok
+set batch_fold_null_contradictions = false;
+
+statement ok
+delete from fnc_kept_null_key_function_off;
+
+statement ok
+delete from fnc_kept_null_key_function_on;
+
+statement ok
+insert into fnc_kept_null_key_function_off select x from fnc_s where lower(id) is null;
+
+statement ok
+set batch_fold_null_contradictions = true;
+
+statement ok
+insert into fnc_kept_null_key_function_on select x from fnc_s where lower(id) is null;
+
+statement ok
+set batch_fold_null_contradictions = false;
 
 statement ok
 delete from fnc_coalesce_regexp_off;
@@ -650,6 +770,46 @@ set batch_fold_null_contradictions = false;
 
 query III
 select
+  (select count(*) from (select id, count(*) as fnc_rows from fnc_never_null_coalesce_on group by id except select id, count(*) as fnc_rows from fnc_never_null_coalesce_off group by id) x),
+  (select count(*) from (select id, count(*) as fnc_rows from fnc_never_null_coalesce_off group by id except select id, count(*) as fnc_rows from fnc_never_null_coalesce_on group by id) y),
+  (select count(*) from fnc_never_null_coalesce_on) - (select count(*) from fnc_never_null_coalesce_off);
+----
+0 0 0
+
+query III
+select
+  (select count(*) from (select id, count(*) as fnc_rows from fnc_never_null_composition_on group by id except select id, count(*) as fnc_rows from fnc_never_null_composition_off group by id) x),
+  (select count(*) from (select id, count(*) as fnc_rows from fnc_never_null_composition_off group by id except select id, count(*) as fnc_rows from fnc_never_null_composition_on group by id) y),
+  (select count(*) from fnc_never_null_composition_on) - (select count(*) from fnc_never_null_composition_off);
+----
+0 0 0
+
+query III
+select
+  (select count(*) from (select id, count(*) as fnc_rows from fnc_never_null_strict_on group by id except select id, count(*) as fnc_rows from fnc_never_null_strict_off group by id) x),
+  (select count(*) from (select id, count(*) as fnc_rows from fnc_never_null_strict_off group by id except select id, count(*) as fnc_rows from fnc_never_null_strict_on group by id) y),
+  (select count(*) from fnc_never_null_strict_on) - (select count(*) from fnc_never_null_strict_off);
+----
+0 0 0
+
+query III
+select
+  (select count(*) from (select id, count(*) as fnc_rows from fnc_never_null_greatest_on group by id except select id, count(*) as fnc_rows from fnc_never_null_greatest_off group by id) x),
+  (select count(*) from (select id, count(*) as fnc_rows from fnc_never_null_greatest_off group by id except select id, count(*) as fnc_rows from fnc_never_null_greatest_on group by id) y),
+  (select count(*) from fnc_never_null_greatest_on) - (select count(*) from fnc_never_null_greatest_off);
+----
+0 0 0
+
+query III
+select
+  (select count(*) from (select x, count(*) as fnc_rows from fnc_kept_null_key_function_on group by x except select x, count(*) as fnc_rows from fnc_kept_null_key_function_off group by x) x),
+  (select count(*) from (select x, count(*) as fnc_rows from fnc_kept_null_key_function_off group by x except select x, count(*) as fnc_rows from fnc_kept_null_key_function_on group by x) y),
+  (select count(*) from fnc_kept_null_key_function_on) - (select count(*) from fnc_kept_null_key_function_off);
+----
+0 0 0
+
+query III
+select
   (select count(*) from (select id, count(*) as fnc_rows from fnc_coalesce_regexp_on group by id except select id, count(*) as fnc_rows from fnc_coalesce_regexp_off group by id) x),
   (select count(*) from (select id, count(*) as fnc_rows from fnc_coalesce_regexp_off group by id except select id, count(*) as fnc_rows from fnc_coalesce_regexp_on group by id) y),
   (select count(*) from fnc_coalesce_regexp_on) - (select count(*) from fnc_coalesce_regexp_off);
@@ -868,6 +1028,96 @@ statement ok
 insert into fnc_s values ('abc', 1), ('42', 2), ('x', 3);
 
 # First data: every query runs without, then with the variable.
+
+statement ok
+delete from fnc_never_null_coalesce_off;
+
+statement ok
+delete from fnc_never_null_coalesce_on;
+
+statement ok
+insert into fnc_never_null_coalesce_off select id from fnc_t where coalesce(a, 'c') is null;
+
+statement ok
+set batch_fold_null_contradictions = true;
+
+statement ok
+insert into fnc_never_null_coalesce_on select id from fnc_t where coalesce(a, 'c') is null;
+
+statement ok
+set batch_fold_null_contradictions = false;
+
+statement ok
+delete from fnc_never_null_composition_off;
+
+statement ok
+delete from fnc_never_null_composition_on;
+
+statement ok
+insert into fnc_never_null_composition_off select id from fnc_t where concat(b, greatest(substr(coalesce(a, 'c'), 2, 3), b)) is null;
+
+statement ok
+set batch_fold_null_contradictions = true;
+
+statement ok
+insert into fnc_never_null_composition_on select id from fnc_t where concat(b, greatest(substr(coalesce(a, 'c'), 2, 3), b)) is null;
+
+statement ok
+set batch_fold_null_contradictions = false;
+
+statement ok
+delete from fnc_never_null_strict_off;
+
+statement ok
+delete from fnc_never_null_strict_on;
+
+statement ok
+insert into fnc_never_null_strict_off select id from fnc_t where upper(substr(coalesce(a, 'c'), 2)) || md5(coalesce(b, 'd')) is null;
+
+statement ok
+set batch_fold_null_contradictions = true;
+
+statement ok
+insert into fnc_never_null_strict_on select id from fnc_t where upper(substr(coalesce(a, 'c'), 2)) || md5(coalesce(b, 'd')) is null;
+
+statement ok
+set batch_fold_null_contradictions = false;
+
+statement ok
+delete from fnc_never_null_greatest_off;
+
+statement ok
+delete from fnc_never_null_greatest_on;
+
+statement ok
+insert into fnc_never_null_greatest_off select id from fnc_t where greatest(c, 1) is null;
+
+statement ok
+set batch_fold_null_contradictions = true;
+
+statement ok
+insert into fnc_never_null_greatest_on select id from fnc_t where greatest(c, 1) is null;
+
+statement ok
+set batch_fold_null_contradictions = false;
+
+statement ok
+delete from fnc_kept_null_key_function_off;
+
+statement ok
+delete from fnc_kept_null_key_function_on;
+
+statement ok
+insert into fnc_kept_null_key_function_off select x from fnc_s where lower(id) is null;
+
+statement ok
+set batch_fold_null_contradictions = true;
+
+statement ok
+insert into fnc_kept_null_key_function_on select x from fnc_s where lower(id) is null;
+
+statement ok
+set batch_fold_null_contradictions = false;
 
 statement ok
 delete from fnc_coalesce_regexp_off;
@@ -1341,6 +1591,46 @@ set batch_fold_null_contradictions = false;
 
 query III
 select
+  (select count(*) from (select id, count(*) as fnc_rows from fnc_never_null_coalesce_on group by id except select id, count(*) as fnc_rows from fnc_never_null_coalesce_off group by id) x),
+  (select count(*) from (select id, count(*) as fnc_rows from fnc_never_null_coalesce_off group by id except select id, count(*) as fnc_rows from fnc_never_null_coalesce_on group by id) y),
+  (select count(*) from fnc_never_null_coalesce_on) - (select count(*) from fnc_never_null_coalesce_off);
+----
+0 0 0
+
+query III
+select
+  (select count(*) from (select id, count(*) as fnc_rows from fnc_never_null_composition_on group by id except select id, count(*) as fnc_rows from fnc_never_null_composition_off group by id) x),
+  (select count(*) from (select id, count(*) as fnc_rows from fnc_never_null_composition_off group by id except select id, count(*) as fnc_rows from fnc_never_null_composition_on group by id) y),
+  (select count(*) from fnc_never_null_composition_on) - (select count(*) from fnc_never_null_composition_off);
+----
+0 0 0
+
+query III
+select
+  (select count(*) from (select id, count(*) as fnc_rows from fnc_never_null_strict_on group by id except select id, count(*) as fnc_rows from fnc_never_null_strict_off group by id) x),
+  (select count(*) from (select id, count(*) as fnc_rows from fnc_never_null_strict_off group by id except select id, count(*) as fnc_rows from fnc_never_null_strict_on group by id) y),
+  (select count(*) from fnc_never_null_strict_on) - (select count(*) from fnc_never_null_strict_off);
+----
+0 0 0
+
+query III
+select
+  (select count(*) from (select id, count(*) as fnc_rows from fnc_never_null_greatest_on group by id except select id, count(*) as fnc_rows from fnc_never_null_greatest_off group by id) x),
+  (select count(*) from (select id, count(*) as fnc_rows from fnc_never_null_greatest_off group by id except select id, count(*) as fnc_rows from fnc_never_null_greatest_on group by id) y),
+  (select count(*) from fnc_never_null_greatest_on) - (select count(*) from fnc_never_null_greatest_off);
+----
+0 0 0
+
+query III
+select
+  (select count(*) from (select x, count(*) as fnc_rows from fnc_kept_null_key_function_on group by x except select x, count(*) as fnc_rows from fnc_kept_null_key_function_off group by x) x),
+  (select count(*) from (select x, count(*) as fnc_rows from fnc_kept_null_key_function_off group by x except select x, count(*) as fnc_rows from fnc_kept_null_key_function_on group by x) y),
+  (select count(*) from fnc_kept_null_key_function_on) - (select count(*) from fnc_kept_null_key_function_off);
+----
+0 0 0
+
+query III
+select
   (select count(*) from (select id, count(*) as fnc_rows from fnc_coalesce_regexp_on group by id except select id, count(*) as fnc_rows from fnc_coalesce_regexp_off group by id) x),
   (select count(*) from (select id, count(*) as fnc_rows from fnc_coalesce_regexp_off group by id except select id, count(*) as fnc_rows from fnc_coalesce_regexp_on group by id) y),
   (select count(*) from fnc_coalesce_regexp_on) - (select count(*) from fnc_coalesce_regexp_off);
@@ -1574,6 +1864,96 @@ statement ok
 insert into fnc_s values ('y', 4);
 
 # Second data: every query runs without, then with the variable.
+
+statement ok
+delete from fnc_never_null_coalesce_off;
+
+statement ok
+delete from fnc_never_null_coalesce_on;
+
+statement ok
+insert into fnc_never_null_coalesce_off select id from fnc_t where coalesce(a, 'c') is null;
+
+statement ok
+set batch_fold_null_contradictions = true;
+
+statement ok
+insert into fnc_never_null_coalesce_on select id from fnc_t where coalesce(a, 'c') is null;
+
+statement ok
+set batch_fold_null_contradictions = false;
+
+statement ok
+delete from fnc_never_null_composition_off;
+
+statement ok
+delete from fnc_never_null_composition_on;
+
+statement ok
+insert into fnc_never_null_composition_off select id from fnc_t where concat(b, greatest(substr(coalesce(a, 'c'), 2, 3), b)) is null;
+
+statement ok
+set batch_fold_null_contradictions = true;
+
+statement ok
+insert into fnc_never_null_composition_on select id from fnc_t where concat(b, greatest(substr(coalesce(a, 'c'), 2, 3), b)) is null;
+
+statement ok
+set batch_fold_null_contradictions = false;
+
+statement ok
+delete from fnc_never_null_strict_off;
+
+statement ok
+delete from fnc_never_null_strict_on;
+
+statement ok
+insert into fnc_never_null_strict_off select id from fnc_t where upper(substr(coalesce(a, 'c'), 2)) || md5(coalesce(b, 'd')) is null;
+
+statement ok
+set batch_fold_null_contradictions = true;
+
+statement ok
+insert into fnc_never_null_strict_on select id from fnc_t where upper(substr(coalesce(a, 'c'), 2)) || md5(coalesce(b, 'd')) is null;
+
+statement ok
+set batch_fold_null_contradictions = false;
+
+statement ok
+delete from fnc_never_null_greatest_off;
+
+statement ok
+delete from fnc_never_null_greatest_on;
+
+statement ok
+insert into fnc_never_null_greatest_off select id from fnc_t where greatest(c, 1) is null;
+
+statement ok
+set batch_fold_null_contradictions = true;
+
+statement ok
+insert into fnc_never_null_greatest_on select id from fnc_t where greatest(c, 1) is null;
+
+statement ok
+set batch_fold_null_contradictions = false;
+
+statement ok
+delete from fnc_kept_null_key_function_off;
+
+statement ok
+delete from fnc_kept_null_key_function_on;
+
+statement ok
+insert into fnc_kept_null_key_function_off select x from fnc_s where lower(id) is null;
+
+statement ok
+set batch_fold_null_contradictions = true;
+
+statement ok
+insert into fnc_kept_null_key_function_on select x from fnc_s where lower(id) is null;
+
+statement ok
+set batch_fold_null_contradictions = false;
 
 statement ok
 delete from fnc_coalesce_regexp_off;
@@ -2047,6 +2427,46 @@ set batch_fold_null_contradictions = false;
 
 query III
 select
+  (select count(*) from (select id, count(*) as fnc_rows from fnc_never_null_coalesce_on group by id except select id, count(*) as fnc_rows from fnc_never_null_coalesce_off group by id) x),
+  (select count(*) from (select id, count(*) as fnc_rows from fnc_never_null_coalesce_off group by id except select id, count(*) as fnc_rows from fnc_never_null_coalesce_on group by id) y),
+  (select count(*) from fnc_never_null_coalesce_on) - (select count(*) from fnc_never_null_coalesce_off);
+----
+0 0 0
+
+query III
+select
+  (select count(*) from (select id, count(*) as fnc_rows from fnc_never_null_composition_on group by id except select id, count(*) as fnc_rows from fnc_never_null_composition_off group by id) x),
+  (select count(*) from (select id, count(*) as fnc_rows from fnc_never_null_composition_off group by id except select id, count(*) as fnc_rows from fnc_never_null_composition_on group by id) y),
+  (select count(*) from fnc_never_null_composition_on) - (select count(*) from fnc_never_null_composition_off);
+----
+0 0 0
+
+query III
+select
+  (select count(*) from (select id, count(*) as fnc_rows from fnc_never_null_strict_on group by id except select id, count(*) as fnc_rows from fnc_never_null_strict_off group by id) x),
+  (select count(*) from (select id, count(*) as fnc_rows from fnc_never_null_strict_off group by id except select id, count(*) as fnc_rows from fnc_never_null_strict_on group by id) y),
+  (select count(*) from fnc_never_null_strict_on) - (select count(*) from fnc_never_null_strict_off);
+----
+0 0 0
+
+query III
+select
+  (select count(*) from (select id, count(*) as fnc_rows from fnc_never_null_greatest_on group by id except select id, count(*) as fnc_rows from fnc_never_null_greatest_off group by id) x),
+  (select count(*) from (select id, count(*) as fnc_rows from fnc_never_null_greatest_off group by id except select id, count(*) as fnc_rows from fnc_never_null_greatest_on group by id) y),
+  (select count(*) from fnc_never_null_greatest_on) - (select count(*) from fnc_never_null_greatest_off);
+----
+0 0 0
+
+query III
+select
+  (select count(*) from (select x, count(*) as fnc_rows from fnc_kept_null_key_function_on group by x except select x, count(*) as fnc_rows from fnc_kept_null_key_function_off group by x) x),
+  (select count(*) from (select x, count(*) as fnc_rows from fnc_kept_null_key_function_off group by x except select x, count(*) as fnc_rows from fnc_kept_null_key_function_on group by x) y),
+  (select count(*) from fnc_kept_null_key_function_on) - (select count(*) from fnc_kept_null_key_function_off);
+----
+0 0 0
+
+query III
+select
   (select count(*) from (select id, count(*) as fnc_rows from fnc_coalesce_regexp_on group by id except select id, count(*) as fnc_rows from fnc_coalesce_regexp_off group by id) x),
   (select count(*) from (select id, count(*) as fnc_rows from fnc_coalesce_regexp_off group by id except select id, count(*) as fnc_rows from fnc_coalesce_regexp_on group by id) y),
   (select count(*) from fnc_coalesce_regexp_on) - (select count(*) from fnc_coalesce_regexp_off);
@@ -2268,6 +2688,96 @@ statement ok
 delete from fnc_r where id in (2, 3);
 
 # Third data: every query runs without, then with the variable.
+
+statement ok
+delete from fnc_never_null_coalesce_off;
+
+statement ok
+delete from fnc_never_null_coalesce_on;
+
+statement ok
+insert into fnc_never_null_coalesce_off select id from fnc_t where coalesce(a, 'c') is null;
+
+statement ok
+set batch_fold_null_contradictions = true;
+
+statement ok
+insert into fnc_never_null_coalesce_on select id from fnc_t where coalesce(a, 'c') is null;
+
+statement ok
+set batch_fold_null_contradictions = false;
+
+statement ok
+delete from fnc_never_null_composition_off;
+
+statement ok
+delete from fnc_never_null_composition_on;
+
+statement ok
+insert into fnc_never_null_composition_off select id from fnc_t where concat(b, greatest(substr(coalesce(a, 'c'), 2, 3), b)) is null;
+
+statement ok
+set batch_fold_null_contradictions = true;
+
+statement ok
+insert into fnc_never_null_composition_on select id from fnc_t where concat(b, greatest(substr(coalesce(a, 'c'), 2, 3), b)) is null;
+
+statement ok
+set batch_fold_null_contradictions = false;
+
+statement ok
+delete from fnc_never_null_strict_off;
+
+statement ok
+delete from fnc_never_null_strict_on;
+
+statement ok
+insert into fnc_never_null_strict_off select id from fnc_t where upper(substr(coalesce(a, 'c'), 2)) || md5(coalesce(b, 'd')) is null;
+
+statement ok
+set batch_fold_null_contradictions = true;
+
+statement ok
+insert into fnc_never_null_strict_on select id from fnc_t where upper(substr(coalesce(a, 'c'), 2)) || md5(coalesce(b, 'd')) is null;
+
+statement ok
+set batch_fold_null_contradictions = false;
+
+statement ok
+delete from fnc_never_null_greatest_off;
+
+statement ok
+delete from fnc_never_null_greatest_on;
+
+statement ok
+insert into fnc_never_null_greatest_off select id from fnc_t where greatest(c, 1) is null;
+
+statement ok
+set batch_fold_null_contradictions = true;
+
+statement ok
+insert into fnc_never_null_greatest_on select id from fnc_t where greatest(c, 1) is null;
+
+statement ok
+set batch_fold_null_contradictions = false;
+
+statement ok
+delete from fnc_kept_null_key_function_off;
+
+statement ok
+delete from fnc_kept_null_key_function_on;
+
+statement ok
+insert into fnc_kept_null_key_function_off select x from fnc_s where lower(id) is null;
+
+statement ok
+set batch_fold_null_contradictions = true;
+
+statement ok
+insert into fnc_kept_null_key_function_on select x from fnc_s where lower(id) is null;
+
+statement ok
+set batch_fold_null_contradictions = false;
 
 statement ok
 delete from fnc_coalesce_regexp_off;
@@ -2741,6 +3251,46 @@ set batch_fold_null_contradictions = false;
 
 query III
 select
+  (select count(*) from (select id, count(*) as fnc_rows from fnc_never_null_coalesce_on group by id except select id, count(*) as fnc_rows from fnc_never_null_coalesce_off group by id) x),
+  (select count(*) from (select id, count(*) as fnc_rows from fnc_never_null_coalesce_off group by id except select id, count(*) as fnc_rows from fnc_never_null_coalesce_on group by id) y),
+  (select count(*) from fnc_never_null_coalesce_on) - (select count(*) from fnc_never_null_coalesce_off);
+----
+0 0 0
+
+query III
+select
+  (select count(*) from (select id, count(*) as fnc_rows from fnc_never_null_composition_on group by id except select id, count(*) as fnc_rows from fnc_never_null_composition_off group by id) x),
+  (select count(*) from (select id, count(*) as fnc_rows from fnc_never_null_composition_off group by id except select id, count(*) as fnc_rows from fnc_never_null_composition_on group by id) y),
+  (select count(*) from fnc_never_null_composition_on) - (select count(*) from fnc_never_null_composition_off);
+----
+0 0 0
+
+query III
+select
+  (select count(*) from (select id, count(*) as fnc_rows from fnc_never_null_strict_on group by id except select id, count(*) as fnc_rows from fnc_never_null_strict_off group by id) x),
+  (select count(*) from (select id, count(*) as fnc_rows from fnc_never_null_strict_off group by id except select id, count(*) as fnc_rows from fnc_never_null_strict_on group by id) y),
+  (select count(*) from fnc_never_null_strict_on) - (select count(*) from fnc_never_null_strict_off);
+----
+0 0 0
+
+query III
+select
+  (select count(*) from (select id, count(*) as fnc_rows from fnc_never_null_greatest_on group by id except select id, count(*) as fnc_rows from fnc_never_null_greatest_off group by id) x),
+  (select count(*) from (select id, count(*) as fnc_rows from fnc_never_null_greatest_off group by id except select id, count(*) as fnc_rows from fnc_never_null_greatest_on group by id) y),
+  (select count(*) from fnc_never_null_greatest_on) - (select count(*) from fnc_never_null_greatest_off);
+----
+0 0 0
+
+query III
+select
+  (select count(*) from (select x, count(*) as fnc_rows from fnc_kept_null_key_function_on group by x except select x, count(*) as fnc_rows from fnc_kept_null_key_function_off group by x) x),
+  (select count(*) from (select x, count(*) as fnc_rows from fnc_kept_null_key_function_off group by x except select x, count(*) as fnc_rows from fnc_kept_null_key_function_on group by x) y),
+  (select count(*) from fnc_kept_null_key_function_on) - (select count(*) from fnc_kept_null_key_function_off);
+----
+0 0 0
+
+query III
+select
   (select count(*) from (select id, count(*) as fnc_rows from fnc_coalesce_regexp_on group by id except select id, count(*) as fnc_rows from fnc_coalesce_regexp_off group by id) x),
   (select count(*) from (select id, count(*) as fnc_rows from fnc_coalesce_regexp_off group by id except select id, count(*) as fnc_rows from fnc_coalesce_regexp_on group by id) y),
   (select count(*) from fnc_coalesce_regexp_on) - (select count(*) from fnc_coalesce_regexp_off);
@@ -2953,6 +3503,96 @@ statement ok
 delete from fnc_r;
 
 # Empty right side: every query runs without, then with the variable.
+
+statement ok
+delete from fnc_never_null_coalesce_off;
+
+statement ok
+delete from fnc_never_null_coalesce_on;
+
+statement ok
+insert into fnc_never_null_coalesce_off select id from fnc_t where coalesce(a, 'c') is null;
+
+statement ok
+set batch_fold_null_contradictions = true;
+
+statement ok
+insert into fnc_never_null_coalesce_on select id from fnc_t where coalesce(a, 'c') is null;
+
+statement ok
+set batch_fold_null_contradictions = false;
+
+statement ok
+delete from fnc_never_null_composition_off;
+
+statement ok
+delete from fnc_never_null_composition_on;
+
+statement ok
+insert into fnc_never_null_composition_off select id from fnc_t where concat(b, greatest(substr(coalesce(a, 'c'), 2, 3), b)) is null;
+
+statement ok
+set batch_fold_null_contradictions = true;
+
+statement ok
+insert into fnc_never_null_composition_on select id from fnc_t where concat(b, greatest(substr(coalesce(a, 'c'), 2, 3), b)) is null;
+
+statement ok
+set batch_fold_null_contradictions = false;
+
+statement ok
+delete from fnc_never_null_strict_off;
+
+statement ok
+delete from fnc_never_null_strict_on;
+
+statement ok
+insert into fnc_never_null_strict_off select id from fnc_t where upper(substr(coalesce(a, 'c'), 2)) || md5(coalesce(b, 'd')) is null;
+
+statement ok
+set batch_fold_null_contradictions = true;
+
+statement ok
+insert into fnc_never_null_strict_on select id from fnc_t where upper(substr(coalesce(a, 'c'), 2)) || md5(coalesce(b, 'd')) is null;
+
+statement ok
+set batch_fold_null_contradictions = false;
+
+statement ok
+delete from fnc_never_null_greatest_off;
+
+statement ok
+delete from fnc_never_null_greatest_on;
+
+statement ok
+insert into fnc_never_null_greatest_off select id from fnc_t where greatest(c, 1) is null;
+
+statement ok
+set batch_fold_null_contradictions = true;
+
+statement ok
+insert into fnc_never_null_greatest_on select id from fnc_t where greatest(c, 1) is null;
+
+statement ok
+set batch_fold_null_contradictions = false;
+
+statement ok
+delete from fnc_kept_null_key_function_off;
+
+statement ok
+delete from fnc_kept_null_key_function_on;
+
+statement ok
+insert into fnc_kept_null_key_function_off select x from fnc_s where lower(id) is null;
+
+statement ok
+set batch_fold_null_contradictions = true;
+
+statement ok
+insert into fnc_kept_null_key_function_on select x from fnc_s where lower(id) is null;
+
+statement ok
+set batch_fold_null_contradictions = false;
 
 statement ok
 delete from fnc_coalesce_regexp_off;
@@ -3426,6 +4066,46 @@ set batch_fold_null_contradictions = false;
 
 query III
 select
+  (select count(*) from (select id, count(*) as fnc_rows from fnc_never_null_coalesce_on group by id except select id, count(*) as fnc_rows from fnc_never_null_coalesce_off group by id) x),
+  (select count(*) from (select id, count(*) as fnc_rows from fnc_never_null_coalesce_off group by id except select id, count(*) as fnc_rows from fnc_never_null_coalesce_on group by id) y),
+  (select count(*) from fnc_never_null_coalesce_on) - (select count(*) from fnc_never_null_coalesce_off);
+----
+0 0 0
+
+query III
+select
+  (select count(*) from (select id, count(*) as fnc_rows from fnc_never_null_composition_on group by id except select id, count(*) as fnc_rows from fnc_never_null_composition_off group by id) x),
+  (select count(*) from (select id, count(*) as fnc_rows from fnc_never_null_composition_off group by id except select id, count(*) as fnc_rows from fnc_never_null_composition_on group by id) y),
+  (select count(*) from fnc_never_null_composition_on) - (select count(*) from fnc_never_null_composition_off);
+----
+0 0 0
+
+query III
+select
+  (select count(*) from (select id, count(*) as fnc_rows from fnc_never_null_strict_on group by id except select id, count(*) as fnc_rows from fnc_never_null_strict_off group by id) x),
+  (select count(*) from (select id, count(*) as fnc_rows from fnc_never_null_strict_off group by id except select id, count(*) as fnc_rows from fnc_never_null_strict_on group by id) y),
+  (select count(*) from fnc_never_null_strict_on) - (select count(*) from fnc_never_null_strict_off);
+----
+0 0 0
+
+query III
+select
+  (select count(*) from (select id, count(*) as fnc_rows from fnc_never_null_greatest_on group by id except select id, count(*) as fnc_rows from fnc_never_null_greatest_off group by id) x),
+  (select count(*) from (select id, count(*) as fnc_rows from fnc_never_null_greatest_off group by id except select id, count(*) as fnc_rows from fnc_never_null_greatest_on group by id) y),
+  (select count(*) from fnc_never_null_greatest_on) - (select count(*) from fnc_never_null_greatest_off);
+----
+0 0 0
+
+query III
+select
+  (select count(*) from (select x, count(*) as fnc_rows from fnc_kept_null_key_function_on group by x except select x, count(*) as fnc_rows from fnc_kept_null_key_function_off group by x) x),
+  (select count(*) from (select x, count(*) as fnc_rows from fnc_kept_null_key_function_off group by x except select x, count(*) as fnc_rows from fnc_kept_null_key_function_on group by x) y),
+  (select count(*) from fnc_kept_null_key_function_on) - (select count(*) from fnc_kept_null_key_function_off);
+----
+0 0 0
+
+query III
+select
   (select count(*) from (select id, count(*) as fnc_rows from fnc_coalesce_regexp_on group by id except select id, count(*) as fnc_rows from fnc_coalesce_regexp_off group by id) x),
   (select count(*) from (select id, count(*) as fnc_rows from fnc_coalesce_regexp_off group by id except select id, count(*) as fnc_rows from fnc_coalesce_regexp_on group by id) y),
   (select count(*) from fnc_coalesce_regexp_on) - (select count(*) from fnc_coalesce_regexp_off);
@@ -3636,6 +4316,96 @@ statement ok
 delete from fnc_t;
 
 # Empty tables again: every query runs without, then with the variable.
+
+statement ok
+delete from fnc_never_null_coalesce_off;
+
+statement ok
+delete from fnc_never_null_coalesce_on;
+
+statement ok
+insert into fnc_never_null_coalesce_off select id from fnc_t where coalesce(a, 'c') is null;
+
+statement ok
+set batch_fold_null_contradictions = true;
+
+statement ok
+insert into fnc_never_null_coalesce_on select id from fnc_t where coalesce(a, 'c') is null;
+
+statement ok
+set batch_fold_null_contradictions = false;
+
+statement ok
+delete from fnc_never_null_composition_off;
+
+statement ok
+delete from fnc_never_null_composition_on;
+
+statement ok
+insert into fnc_never_null_composition_off select id from fnc_t where concat(b, greatest(substr(coalesce(a, 'c'), 2, 3), b)) is null;
+
+statement ok
+set batch_fold_null_contradictions = true;
+
+statement ok
+insert into fnc_never_null_composition_on select id from fnc_t where concat(b, greatest(substr(coalesce(a, 'c'), 2, 3), b)) is null;
+
+statement ok
+set batch_fold_null_contradictions = false;
+
+statement ok
+delete from fnc_never_null_strict_off;
+
+statement ok
+delete from fnc_never_null_strict_on;
+
+statement ok
+insert into fnc_never_null_strict_off select id from fnc_t where upper(substr(coalesce(a, 'c'), 2)) || md5(coalesce(b, 'd')) is null;
+
+statement ok
+set batch_fold_null_contradictions = true;
+
+statement ok
+insert into fnc_never_null_strict_on select id from fnc_t where upper(substr(coalesce(a, 'c'), 2)) || md5(coalesce(b, 'd')) is null;
+
+statement ok
+set batch_fold_null_contradictions = false;
+
+statement ok
+delete from fnc_never_null_greatest_off;
+
+statement ok
+delete from fnc_never_null_greatest_on;
+
+statement ok
+insert into fnc_never_null_greatest_off select id from fnc_t where greatest(c, 1) is null;
+
+statement ok
+set batch_fold_null_contradictions = true;
+
+statement ok
+insert into fnc_never_null_greatest_on select id from fnc_t where greatest(c, 1) is null;
+
+statement ok
+set batch_fold_null_contradictions = false;
+
+statement ok
+delete from fnc_kept_null_key_function_off;
+
+statement ok
+delete from fnc_kept_null_key_function_on;
+
+statement ok
+insert into fnc_kept_null_key_function_off select x from fnc_s where lower(id) is null;
+
+statement ok
+set batch_fold_null_contradictions = true;
+
+statement ok
+insert into fnc_kept_null_key_function_on select x from fnc_s where lower(id) is null;
+
+statement ok
+set batch_fold_null_contradictions = false;
 
 statement ok
 delete from fnc_coalesce_regexp_off;
@@ -4109,6 +4879,46 @@ set batch_fold_null_contradictions = false;
 
 query III
 select
+  (select count(*) from (select id, count(*) as fnc_rows from fnc_never_null_coalesce_on group by id except select id, count(*) as fnc_rows from fnc_never_null_coalesce_off group by id) x),
+  (select count(*) from (select id, count(*) as fnc_rows from fnc_never_null_coalesce_off group by id except select id, count(*) as fnc_rows from fnc_never_null_coalesce_on group by id) y),
+  (select count(*) from fnc_never_null_coalesce_on) - (select count(*) from fnc_never_null_coalesce_off);
+----
+0 0 0
+
+query III
+select
+  (select count(*) from (select id, count(*) as fnc_rows from fnc_never_null_composition_on group by id except select id, count(*) as fnc_rows from fnc_never_null_composition_off group by id) x),
+  (select count(*) from (select id, count(*) as fnc_rows from fnc_never_null_composition_off group by id except select id, count(*) as fnc_rows from fnc_never_null_composition_on group by id) y),
+  (select count(*) from fnc_never_null_composition_on) - (select count(*) from fnc_never_null_composition_off);
+----
+0 0 0
+
+query III
+select
+  (select count(*) from (select id, count(*) as fnc_rows from fnc_never_null_strict_on group by id except select id, count(*) as fnc_rows from fnc_never_null_strict_off group by id) x),
+  (select count(*) from (select id, count(*) as fnc_rows from fnc_never_null_strict_off group by id except select id, count(*) as fnc_rows from fnc_never_null_strict_on group by id) y),
+  (select count(*) from fnc_never_null_strict_on) - (select count(*) from fnc_never_null_strict_off);
+----
+0 0 0
+
+query III
+select
+  (select count(*) from (select id, count(*) as fnc_rows from fnc_never_null_greatest_on group by id except select id, count(*) as fnc_rows from fnc_never_null_greatest_off group by id) x),
+  (select count(*) from (select id, count(*) as fnc_rows from fnc_never_null_greatest_off group by id except select id, count(*) as fnc_rows from fnc_never_null_greatest_on group by id) y),
+  (select count(*) from fnc_never_null_greatest_on) - (select count(*) from fnc_never_null_greatest_off);
+----
+0 0 0
+
+query III
+select
+  (select count(*) from (select x, count(*) as fnc_rows from fnc_kept_null_key_function_on group by x except select x, count(*) as fnc_rows from fnc_kept_null_key_function_off group by x) x),
+  (select count(*) from (select x, count(*) as fnc_rows from fnc_kept_null_key_function_off group by x except select x, count(*) as fnc_rows from fnc_kept_null_key_function_on group by x) y),
+  (select count(*) from fnc_kept_null_key_function_on) - (select count(*) from fnc_kept_null_key_function_off);
+----
+0 0 0
+
+query III
+select
   (select count(*) from (select id, count(*) as fnc_rows from fnc_coalesce_regexp_on group by id except select id, count(*) as fnc_rows from fnc_coalesce_regexp_off group by id) x),
   (select count(*) from (select id, count(*) as fnc_rows from fnc_coalesce_regexp_off group by id except select id, count(*) as fnc_rows from fnc_coalesce_regexp_on group by id) y),
   (select count(*) from fnc_coalesce_regexp_on) - (select count(*) from fnc_coalesce_regexp_off);
@@ -4472,6 +5282,36 @@ drop table fnc_coalesce_regexp_on;
 
 statement ok
 drop table fnc_coalesce_regexp_off;
+
+statement ok
+drop table fnc_kept_null_key_function_on;
+
+statement ok
+drop table fnc_kept_null_key_function_off;
+
+statement ok
+drop table fnc_never_null_greatest_on;
+
+statement ok
+drop table fnc_never_null_greatest_off;
+
+statement ok
+drop table fnc_never_null_strict_on;
+
+statement ok
+drop table fnc_never_null_strict_off;
+
+statement ok
+drop table fnc_never_null_composition_on;
+
+statement ok
+drop table fnc_never_null_composition_off;
+
+statement ok
+drop table fnc_never_null_coalesce_on;
+
+statement ok
+drop table fnc_never_null_coalesce_off;
 
 statement ok
 drop view fnc_w;

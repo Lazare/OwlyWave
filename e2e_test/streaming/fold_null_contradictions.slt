@@ -35,6 +35,21 @@ statement ok
 set streaming_fold_null_contradictions = false;
 
 statement ok
+create materialized view sfnc_never_null_coalesce_off as select id from sfnc_t where coalesce(a, 'c') is null;
+
+statement ok
+create materialized view sfnc_never_null_composition_off as select id from sfnc_t where concat(b, greatest(substr(coalesce(a, 'c'), 2, 3), b)) is null;
+
+statement ok
+create materialized view sfnc_never_null_strict_off as select id from sfnc_t where upper(substr(coalesce(a, 'c'), 2)) || md5(coalesce(b, 'd')) is null;
+
+statement ok
+create materialized view sfnc_never_null_greatest_off as select id from sfnc_t where greatest(c, 1) is null;
+
+statement ok
+create materialized view sfnc_kept_null_key_function_off as select x from sfnc_s where lower(id) is null;
+
+statement ok
 create materialized view sfnc_coalesce_regexp_off as select id from sfnc_t where coalesce(a, b) is null and coalesce(a, b) ~ '^[a-z]+$';
 
 statement ok
@@ -93,6 +108,21 @@ create materialized view sfnc_kept_padded_side_off as select t.id, r.id as rid f
 
 statement ok
 set streaming_fold_null_contradictions = true;
+
+statement ok
+create materialized view sfnc_never_null_coalesce_on as select id from sfnc_t where coalesce(a, 'c') is null;
+
+statement ok
+create materialized view sfnc_never_null_composition_on as select id from sfnc_t where concat(b, greatest(substr(coalesce(a, 'c'), 2, 3), b)) is null;
+
+statement ok
+create materialized view sfnc_never_null_strict_on as select id from sfnc_t where upper(substr(coalesce(a, 'c'), 2)) || md5(coalesce(b, 'd')) is null;
+
+statement ok
+create materialized view sfnc_never_null_greatest_on as select id from sfnc_t where greatest(c, 1) is null;
+
+statement ok
+create materialized view sfnc_kept_null_key_function_on as select x from sfnc_s where lower(id) is null;
 
 statement ok
 create materialized view sfnc_coalesce_regexp_on as select id from sfnc_t where coalesce(a, b) is null and coalesce(a, b) ~ '^[a-z]+$';
@@ -155,6 +185,86 @@ statement ok
 set streaming_fold_null_contradictions = false;
 
 # After the backfill: with and without the rule, every materialized view holds the rows of the batch query.
+
+query III
+select
+  (select count(*) from (select id, count(*) as sfnc_rows from sfnc_never_null_coalesce_on group by id except select id, count(*) as sfnc_rows from sfnc_never_null_coalesce_off group by id) x),
+  (select count(*) from (select id, count(*) as sfnc_rows from sfnc_never_null_coalesce_off group by id except select id, count(*) as sfnc_rows from sfnc_never_null_coalesce_on group by id) y),
+  (select count(*) from sfnc_never_null_coalesce_on) - (select count(*) from sfnc_never_null_coalesce_off);
+----
+0 0 0
+
+query III
+select
+  (select count(*) from (select id, count(*) as sfnc_rows from sfnc_never_null_coalesce_on group by id except select id, count(*) as sfnc_rows from (select id from sfnc_t where coalesce(a, 'c') is null) q group by id) x),
+  (select count(*) from (select id, count(*) as sfnc_rows from (select id from sfnc_t where coalesce(a, 'c') is null) q group by id except select id, count(*) as sfnc_rows from sfnc_never_null_coalesce_on group by id) y),
+  (select count(*) from sfnc_never_null_coalesce_on) - (select count(*) from (select id from sfnc_t where coalesce(a, 'c') is null) q);
+----
+0 0 0
+
+query III
+select
+  (select count(*) from (select id, count(*) as sfnc_rows from sfnc_never_null_composition_on group by id except select id, count(*) as sfnc_rows from sfnc_never_null_composition_off group by id) x),
+  (select count(*) from (select id, count(*) as sfnc_rows from sfnc_never_null_composition_off group by id except select id, count(*) as sfnc_rows from sfnc_never_null_composition_on group by id) y),
+  (select count(*) from sfnc_never_null_composition_on) - (select count(*) from sfnc_never_null_composition_off);
+----
+0 0 0
+
+query III
+select
+  (select count(*) from (select id, count(*) as sfnc_rows from sfnc_never_null_composition_on group by id except select id, count(*) as sfnc_rows from (select id from sfnc_t where concat(b, greatest(substr(coalesce(a, 'c'), 2, 3), b)) is null) q group by id) x),
+  (select count(*) from (select id, count(*) as sfnc_rows from (select id from sfnc_t where concat(b, greatest(substr(coalesce(a, 'c'), 2, 3), b)) is null) q group by id except select id, count(*) as sfnc_rows from sfnc_never_null_composition_on group by id) y),
+  (select count(*) from sfnc_never_null_composition_on) - (select count(*) from (select id from sfnc_t where concat(b, greatest(substr(coalesce(a, 'c'), 2, 3), b)) is null) q);
+----
+0 0 0
+
+query III
+select
+  (select count(*) from (select id, count(*) as sfnc_rows from sfnc_never_null_strict_on group by id except select id, count(*) as sfnc_rows from sfnc_never_null_strict_off group by id) x),
+  (select count(*) from (select id, count(*) as sfnc_rows from sfnc_never_null_strict_off group by id except select id, count(*) as sfnc_rows from sfnc_never_null_strict_on group by id) y),
+  (select count(*) from sfnc_never_null_strict_on) - (select count(*) from sfnc_never_null_strict_off);
+----
+0 0 0
+
+query III
+select
+  (select count(*) from (select id, count(*) as sfnc_rows from sfnc_never_null_strict_on group by id except select id, count(*) as sfnc_rows from (select id from sfnc_t where upper(substr(coalesce(a, 'c'), 2)) || md5(coalesce(b, 'd')) is null) q group by id) x),
+  (select count(*) from (select id, count(*) as sfnc_rows from (select id from sfnc_t where upper(substr(coalesce(a, 'c'), 2)) || md5(coalesce(b, 'd')) is null) q group by id except select id, count(*) as sfnc_rows from sfnc_never_null_strict_on group by id) y),
+  (select count(*) from sfnc_never_null_strict_on) - (select count(*) from (select id from sfnc_t where upper(substr(coalesce(a, 'c'), 2)) || md5(coalesce(b, 'd')) is null) q);
+----
+0 0 0
+
+query III
+select
+  (select count(*) from (select id, count(*) as sfnc_rows from sfnc_never_null_greatest_on group by id except select id, count(*) as sfnc_rows from sfnc_never_null_greatest_off group by id) x),
+  (select count(*) from (select id, count(*) as sfnc_rows from sfnc_never_null_greatest_off group by id except select id, count(*) as sfnc_rows from sfnc_never_null_greatest_on group by id) y),
+  (select count(*) from sfnc_never_null_greatest_on) - (select count(*) from sfnc_never_null_greatest_off);
+----
+0 0 0
+
+query III
+select
+  (select count(*) from (select id, count(*) as sfnc_rows from sfnc_never_null_greatest_on group by id except select id, count(*) as sfnc_rows from (select id from sfnc_t where greatest(c, 1) is null) q group by id) x),
+  (select count(*) from (select id, count(*) as sfnc_rows from (select id from sfnc_t where greatest(c, 1) is null) q group by id except select id, count(*) as sfnc_rows from sfnc_never_null_greatest_on group by id) y),
+  (select count(*) from sfnc_never_null_greatest_on) - (select count(*) from (select id from sfnc_t where greatest(c, 1) is null) q);
+----
+0 0 0
+
+query III
+select
+  (select count(*) from (select x, count(*) as sfnc_rows from sfnc_kept_null_key_function_on group by x except select x, count(*) as sfnc_rows from sfnc_kept_null_key_function_off group by x) x),
+  (select count(*) from (select x, count(*) as sfnc_rows from sfnc_kept_null_key_function_off group by x except select x, count(*) as sfnc_rows from sfnc_kept_null_key_function_on group by x) y),
+  (select count(*) from sfnc_kept_null_key_function_on) - (select count(*) from sfnc_kept_null_key_function_off);
+----
+0 0 0
+
+query III
+select
+  (select count(*) from (select x, count(*) as sfnc_rows from sfnc_kept_null_key_function_on group by x except select x, count(*) as sfnc_rows from (select x from sfnc_s where lower(id) is null) q group by x) x),
+  (select count(*) from (select x, count(*) as sfnc_rows from (select x from sfnc_s where lower(id) is null) q group by x except select x, count(*) as sfnc_rows from sfnc_kept_null_key_function_on group by x) y),
+  (select count(*) from sfnc_kept_null_key_function_on) - (select count(*) from (select x from sfnc_s where lower(id) is null) q);
+----
+0 0 0
 
 query III
 select
@@ -497,6 +607,86 @@ insert into sfnc_s values ('y', 4);
 
 query III
 select
+  (select count(*) from (select id, count(*) as sfnc_rows from sfnc_never_null_coalesce_on group by id except select id, count(*) as sfnc_rows from sfnc_never_null_coalesce_off group by id) x),
+  (select count(*) from (select id, count(*) as sfnc_rows from sfnc_never_null_coalesce_off group by id except select id, count(*) as sfnc_rows from sfnc_never_null_coalesce_on group by id) y),
+  (select count(*) from sfnc_never_null_coalesce_on) - (select count(*) from sfnc_never_null_coalesce_off);
+----
+0 0 0
+
+query III
+select
+  (select count(*) from (select id, count(*) as sfnc_rows from sfnc_never_null_coalesce_on group by id except select id, count(*) as sfnc_rows from (select id from sfnc_t where coalesce(a, 'c') is null) q group by id) x),
+  (select count(*) from (select id, count(*) as sfnc_rows from (select id from sfnc_t where coalesce(a, 'c') is null) q group by id except select id, count(*) as sfnc_rows from sfnc_never_null_coalesce_on group by id) y),
+  (select count(*) from sfnc_never_null_coalesce_on) - (select count(*) from (select id from sfnc_t where coalesce(a, 'c') is null) q);
+----
+0 0 0
+
+query III
+select
+  (select count(*) from (select id, count(*) as sfnc_rows from sfnc_never_null_composition_on group by id except select id, count(*) as sfnc_rows from sfnc_never_null_composition_off group by id) x),
+  (select count(*) from (select id, count(*) as sfnc_rows from sfnc_never_null_composition_off group by id except select id, count(*) as sfnc_rows from sfnc_never_null_composition_on group by id) y),
+  (select count(*) from sfnc_never_null_composition_on) - (select count(*) from sfnc_never_null_composition_off);
+----
+0 0 0
+
+query III
+select
+  (select count(*) from (select id, count(*) as sfnc_rows from sfnc_never_null_composition_on group by id except select id, count(*) as sfnc_rows from (select id from sfnc_t where concat(b, greatest(substr(coalesce(a, 'c'), 2, 3), b)) is null) q group by id) x),
+  (select count(*) from (select id, count(*) as sfnc_rows from (select id from sfnc_t where concat(b, greatest(substr(coalesce(a, 'c'), 2, 3), b)) is null) q group by id except select id, count(*) as sfnc_rows from sfnc_never_null_composition_on group by id) y),
+  (select count(*) from sfnc_never_null_composition_on) - (select count(*) from (select id from sfnc_t where concat(b, greatest(substr(coalesce(a, 'c'), 2, 3), b)) is null) q);
+----
+0 0 0
+
+query III
+select
+  (select count(*) from (select id, count(*) as sfnc_rows from sfnc_never_null_strict_on group by id except select id, count(*) as sfnc_rows from sfnc_never_null_strict_off group by id) x),
+  (select count(*) from (select id, count(*) as sfnc_rows from sfnc_never_null_strict_off group by id except select id, count(*) as sfnc_rows from sfnc_never_null_strict_on group by id) y),
+  (select count(*) from sfnc_never_null_strict_on) - (select count(*) from sfnc_never_null_strict_off);
+----
+0 0 0
+
+query III
+select
+  (select count(*) from (select id, count(*) as sfnc_rows from sfnc_never_null_strict_on group by id except select id, count(*) as sfnc_rows from (select id from sfnc_t where upper(substr(coalesce(a, 'c'), 2)) || md5(coalesce(b, 'd')) is null) q group by id) x),
+  (select count(*) from (select id, count(*) as sfnc_rows from (select id from sfnc_t where upper(substr(coalesce(a, 'c'), 2)) || md5(coalesce(b, 'd')) is null) q group by id except select id, count(*) as sfnc_rows from sfnc_never_null_strict_on group by id) y),
+  (select count(*) from sfnc_never_null_strict_on) - (select count(*) from (select id from sfnc_t where upper(substr(coalesce(a, 'c'), 2)) || md5(coalesce(b, 'd')) is null) q);
+----
+0 0 0
+
+query III
+select
+  (select count(*) from (select id, count(*) as sfnc_rows from sfnc_never_null_greatest_on group by id except select id, count(*) as sfnc_rows from sfnc_never_null_greatest_off group by id) x),
+  (select count(*) from (select id, count(*) as sfnc_rows from sfnc_never_null_greatest_off group by id except select id, count(*) as sfnc_rows from sfnc_never_null_greatest_on group by id) y),
+  (select count(*) from sfnc_never_null_greatest_on) - (select count(*) from sfnc_never_null_greatest_off);
+----
+0 0 0
+
+query III
+select
+  (select count(*) from (select id, count(*) as sfnc_rows from sfnc_never_null_greatest_on group by id except select id, count(*) as sfnc_rows from (select id from sfnc_t where greatest(c, 1) is null) q group by id) x),
+  (select count(*) from (select id, count(*) as sfnc_rows from (select id from sfnc_t where greatest(c, 1) is null) q group by id except select id, count(*) as sfnc_rows from sfnc_never_null_greatest_on group by id) y),
+  (select count(*) from sfnc_never_null_greatest_on) - (select count(*) from (select id from sfnc_t where greatest(c, 1) is null) q);
+----
+0 0 0
+
+query III
+select
+  (select count(*) from (select x, count(*) as sfnc_rows from sfnc_kept_null_key_function_on group by x except select x, count(*) as sfnc_rows from sfnc_kept_null_key_function_off group by x) x),
+  (select count(*) from (select x, count(*) as sfnc_rows from sfnc_kept_null_key_function_off group by x except select x, count(*) as sfnc_rows from sfnc_kept_null_key_function_on group by x) y),
+  (select count(*) from sfnc_kept_null_key_function_on) - (select count(*) from sfnc_kept_null_key_function_off);
+----
+0 0 0
+
+query III
+select
+  (select count(*) from (select x, count(*) as sfnc_rows from sfnc_kept_null_key_function_on group by x except select x, count(*) as sfnc_rows from (select x from sfnc_s where lower(id) is null) q group by x) x),
+  (select count(*) from (select x, count(*) as sfnc_rows from (select x from sfnc_s where lower(id) is null) q group by x except select x, count(*) as sfnc_rows from sfnc_kept_null_key_function_on group by x) y),
+  (select count(*) from sfnc_kept_null_key_function_on) - (select count(*) from (select x from sfnc_s where lower(id) is null) q);
+----
+0 0 0
+
+query III
+select
   (select count(*) from (select id, count(*) as sfnc_rows from sfnc_coalesce_regexp_on group by id except select id, count(*) as sfnc_rows from sfnc_coalesce_regexp_off group by id) x),
   (select count(*) from (select id, count(*) as sfnc_rows from sfnc_coalesce_regexp_off group by id except select id, count(*) as sfnc_rows from sfnc_coalesce_regexp_on group by id) y),
   (select count(*) from sfnc_coalesce_regexp_on) - (select count(*) from sfnc_coalesce_regexp_off);
@@ -820,6 +1010,86 @@ delete from sfnc_r where id in (2, 3);
 
 query III
 select
+  (select count(*) from (select id, count(*) as sfnc_rows from sfnc_never_null_coalesce_on group by id except select id, count(*) as sfnc_rows from sfnc_never_null_coalesce_off group by id) x),
+  (select count(*) from (select id, count(*) as sfnc_rows from sfnc_never_null_coalesce_off group by id except select id, count(*) as sfnc_rows from sfnc_never_null_coalesce_on group by id) y),
+  (select count(*) from sfnc_never_null_coalesce_on) - (select count(*) from sfnc_never_null_coalesce_off);
+----
+0 0 0
+
+query III
+select
+  (select count(*) from (select id, count(*) as sfnc_rows from sfnc_never_null_coalesce_on group by id except select id, count(*) as sfnc_rows from (select id from sfnc_t where coalesce(a, 'c') is null) q group by id) x),
+  (select count(*) from (select id, count(*) as sfnc_rows from (select id from sfnc_t where coalesce(a, 'c') is null) q group by id except select id, count(*) as sfnc_rows from sfnc_never_null_coalesce_on group by id) y),
+  (select count(*) from sfnc_never_null_coalesce_on) - (select count(*) from (select id from sfnc_t where coalesce(a, 'c') is null) q);
+----
+0 0 0
+
+query III
+select
+  (select count(*) from (select id, count(*) as sfnc_rows from sfnc_never_null_composition_on group by id except select id, count(*) as sfnc_rows from sfnc_never_null_composition_off group by id) x),
+  (select count(*) from (select id, count(*) as sfnc_rows from sfnc_never_null_composition_off group by id except select id, count(*) as sfnc_rows from sfnc_never_null_composition_on group by id) y),
+  (select count(*) from sfnc_never_null_composition_on) - (select count(*) from sfnc_never_null_composition_off);
+----
+0 0 0
+
+query III
+select
+  (select count(*) from (select id, count(*) as sfnc_rows from sfnc_never_null_composition_on group by id except select id, count(*) as sfnc_rows from (select id from sfnc_t where concat(b, greatest(substr(coalesce(a, 'c'), 2, 3), b)) is null) q group by id) x),
+  (select count(*) from (select id, count(*) as sfnc_rows from (select id from sfnc_t where concat(b, greatest(substr(coalesce(a, 'c'), 2, 3), b)) is null) q group by id except select id, count(*) as sfnc_rows from sfnc_never_null_composition_on group by id) y),
+  (select count(*) from sfnc_never_null_composition_on) - (select count(*) from (select id from sfnc_t where concat(b, greatest(substr(coalesce(a, 'c'), 2, 3), b)) is null) q);
+----
+0 0 0
+
+query III
+select
+  (select count(*) from (select id, count(*) as sfnc_rows from sfnc_never_null_strict_on group by id except select id, count(*) as sfnc_rows from sfnc_never_null_strict_off group by id) x),
+  (select count(*) from (select id, count(*) as sfnc_rows from sfnc_never_null_strict_off group by id except select id, count(*) as sfnc_rows from sfnc_never_null_strict_on group by id) y),
+  (select count(*) from sfnc_never_null_strict_on) - (select count(*) from sfnc_never_null_strict_off);
+----
+0 0 0
+
+query III
+select
+  (select count(*) from (select id, count(*) as sfnc_rows from sfnc_never_null_strict_on group by id except select id, count(*) as sfnc_rows from (select id from sfnc_t where upper(substr(coalesce(a, 'c'), 2)) || md5(coalesce(b, 'd')) is null) q group by id) x),
+  (select count(*) from (select id, count(*) as sfnc_rows from (select id from sfnc_t where upper(substr(coalesce(a, 'c'), 2)) || md5(coalesce(b, 'd')) is null) q group by id except select id, count(*) as sfnc_rows from sfnc_never_null_strict_on group by id) y),
+  (select count(*) from sfnc_never_null_strict_on) - (select count(*) from (select id from sfnc_t where upper(substr(coalesce(a, 'c'), 2)) || md5(coalesce(b, 'd')) is null) q);
+----
+0 0 0
+
+query III
+select
+  (select count(*) from (select id, count(*) as sfnc_rows from sfnc_never_null_greatest_on group by id except select id, count(*) as sfnc_rows from sfnc_never_null_greatest_off group by id) x),
+  (select count(*) from (select id, count(*) as sfnc_rows from sfnc_never_null_greatest_off group by id except select id, count(*) as sfnc_rows from sfnc_never_null_greatest_on group by id) y),
+  (select count(*) from sfnc_never_null_greatest_on) - (select count(*) from sfnc_never_null_greatest_off);
+----
+0 0 0
+
+query III
+select
+  (select count(*) from (select id, count(*) as sfnc_rows from sfnc_never_null_greatest_on group by id except select id, count(*) as sfnc_rows from (select id from sfnc_t where greatest(c, 1) is null) q group by id) x),
+  (select count(*) from (select id, count(*) as sfnc_rows from (select id from sfnc_t where greatest(c, 1) is null) q group by id except select id, count(*) as sfnc_rows from sfnc_never_null_greatest_on group by id) y),
+  (select count(*) from sfnc_never_null_greatest_on) - (select count(*) from (select id from sfnc_t where greatest(c, 1) is null) q);
+----
+0 0 0
+
+query III
+select
+  (select count(*) from (select x, count(*) as sfnc_rows from sfnc_kept_null_key_function_on group by x except select x, count(*) as sfnc_rows from sfnc_kept_null_key_function_off group by x) x),
+  (select count(*) from (select x, count(*) as sfnc_rows from sfnc_kept_null_key_function_off group by x except select x, count(*) as sfnc_rows from sfnc_kept_null_key_function_on group by x) y),
+  (select count(*) from sfnc_kept_null_key_function_on) - (select count(*) from sfnc_kept_null_key_function_off);
+----
+0 0 0
+
+query III
+select
+  (select count(*) from (select x, count(*) as sfnc_rows from sfnc_kept_null_key_function_on group by x except select x, count(*) as sfnc_rows from (select x from sfnc_s where lower(id) is null) q group by x) x),
+  (select count(*) from (select x, count(*) as sfnc_rows from (select x from sfnc_s where lower(id) is null) q group by x except select x, count(*) as sfnc_rows from sfnc_kept_null_key_function_on group by x) y),
+  (select count(*) from sfnc_kept_null_key_function_on) - (select count(*) from (select x from sfnc_s where lower(id) is null) q);
+----
+0 0 0
+
+query III
+select
   (select count(*) from (select id, count(*) as sfnc_rows from sfnc_coalesce_regexp_on group by id except select id, count(*) as sfnc_rows from sfnc_coalesce_regexp_off group by id) x),
   (select count(*) from (select id, count(*) as sfnc_rows from sfnc_coalesce_regexp_off group by id except select id, count(*) as sfnc_rows from sfnc_coalesce_regexp_on group by id) y),
   (select count(*) from sfnc_coalesce_regexp_on) - (select count(*) from sfnc_coalesce_regexp_off);
@@ -1128,6 +1398,86 @@ statement ok
 delete from sfnc_r;
 
 # After the right side is emptied: with and without the rule, every materialized view holds the rows of the batch query.
+
+query III
+select
+  (select count(*) from (select id, count(*) as sfnc_rows from sfnc_never_null_coalesce_on group by id except select id, count(*) as sfnc_rows from sfnc_never_null_coalesce_off group by id) x),
+  (select count(*) from (select id, count(*) as sfnc_rows from sfnc_never_null_coalesce_off group by id except select id, count(*) as sfnc_rows from sfnc_never_null_coalesce_on group by id) y),
+  (select count(*) from sfnc_never_null_coalesce_on) - (select count(*) from sfnc_never_null_coalesce_off);
+----
+0 0 0
+
+query III
+select
+  (select count(*) from (select id, count(*) as sfnc_rows from sfnc_never_null_coalesce_on group by id except select id, count(*) as sfnc_rows from (select id from sfnc_t where coalesce(a, 'c') is null) q group by id) x),
+  (select count(*) from (select id, count(*) as sfnc_rows from (select id from sfnc_t where coalesce(a, 'c') is null) q group by id except select id, count(*) as sfnc_rows from sfnc_never_null_coalesce_on group by id) y),
+  (select count(*) from sfnc_never_null_coalesce_on) - (select count(*) from (select id from sfnc_t where coalesce(a, 'c') is null) q);
+----
+0 0 0
+
+query III
+select
+  (select count(*) from (select id, count(*) as sfnc_rows from sfnc_never_null_composition_on group by id except select id, count(*) as sfnc_rows from sfnc_never_null_composition_off group by id) x),
+  (select count(*) from (select id, count(*) as sfnc_rows from sfnc_never_null_composition_off group by id except select id, count(*) as sfnc_rows from sfnc_never_null_composition_on group by id) y),
+  (select count(*) from sfnc_never_null_composition_on) - (select count(*) from sfnc_never_null_composition_off);
+----
+0 0 0
+
+query III
+select
+  (select count(*) from (select id, count(*) as sfnc_rows from sfnc_never_null_composition_on group by id except select id, count(*) as sfnc_rows from (select id from sfnc_t where concat(b, greatest(substr(coalesce(a, 'c'), 2, 3), b)) is null) q group by id) x),
+  (select count(*) from (select id, count(*) as sfnc_rows from (select id from sfnc_t where concat(b, greatest(substr(coalesce(a, 'c'), 2, 3), b)) is null) q group by id except select id, count(*) as sfnc_rows from sfnc_never_null_composition_on group by id) y),
+  (select count(*) from sfnc_never_null_composition_on) - (select count(*) from (select id from sfnc_t where concat(b, greatest(substr(coalesce(a, 'c'), 2, 3), b)) is null) q);
+----
+0 0 0
+
+query III
+select
+  (select count(*) from (select id, count(*) as sfnc_rows from sfnc_never_null_strict_on group by id except select id, count(*) as sfnc_rows from sfnc_never_null_strict_off group by id) x),
+  (select count(*) from (select id, count(*) as sfnc_rows from sfnc_never_null_strict_off group by id except select id, count(*) as sfnc_rows from sfnc_never_null_strict_on group by id) y),
+  (select count(*) from sfnc_never_null_strict_on) - (select count(*) from sfnc_never_null_strict_off);
+----
+0 0 0
+
+query III
+select
+  (select count(*) from (select id, count(*) as sfnc_rows from sfnc_never_null_strict_on group by id except select id, count(*) as sfnc_rows from (select id from sfnc_t where upper(substr(coalesce(a, 'c'), 2)) || md5(coalesce(b, 'd')) is null) q group by id) x),
+  (select count(*) from (select id, count(*) as sfnc_rows from (select id from sfnc_t where upper(substr(coalesce(a, 'c'), 2)) || md5(coalesce(b, 'd')) is null) q group by id except select id, count(*) as sfnc_rows from sfnc_never_null_strict_on group by id) y),
+  (select count(*) from sfnc_never_null_strict_on) - (select count(*) from (select id from sfnc_t where upper(substr(coalesce(a, 'c'), 2)) || md5(coalesce(b, 'd')) is null) q);
+----
+0 0 0
+
+query III
+select
+  (select count(*) from (select id, count(*) as sfnc_rows from sfnc_never_null_greatest_on group by id except select id, count(*) as sfnc_rows from sfnc_never_null_greatest_off group by id) x),
+  (select count(*) from (select id, count(*) as sfnc_rows from sfnc_never_null_greatest_off group by id except select id, count(*) as sfnc_rows from sfnc_never_null_greatest_on group by id) y),
+  (select count(*) from sfnc_never_null_greatest_on) - (select count(*) from sfnc_never_null_greatest_off);
+----
+0 0 0
+
+query III
+select
+  (select count(*) from (select id, count(*) as sfnc_rows from sfnc_never_null_greatest_on group by id except select id, count(*) as sfnc_rows from (select id from sfnc_t where greatest(c, 1) is null) q group by id) x),
+  (select count(*) from (select id, count(*) as sfnc_rows from (select id from sfnc_t where greatest(c, 1) is null) q group by id except select id, count(*) as sfnc_rows from sfnc_never_null_greatest_on group by id) y),
+  (select count(*) from sfnc_never_null_greatest_on) - (select count(*) from (select id from sfnc_t where greatest(c, 1) is null) q);
+----
+0 0 0
+
+query III
+select
+  (select count(*) from (select x, count(*) as sfnc_rows from sfnc_kept_null_key_function_on group by x except select x, count(*) as sfnc_rows from sfnc_kept_null_key_function_off group by x) x),
+  (select count(*) from (select x, count(*) as sfnc_rows from sfnc_kept_null_key_function_off group by x except select x, count(*) as sfnc_rows from sfnc_kept_null_key_function_on group by x) y),
+  (select count(*) from sfnc_kept_null_key_function_on) - (select count(*) from sfnc_kept_null_key_function_off);
+----
+0 0 0
+
+query III
+select
+  (select count(*) from (select x, count(*) as sfnc_rows from sfnc_kept_null_key_function_on group by x except select x, count(*) as sfnc_rows from (select x from sfnc_s where lower(id) is null) q group by x) x),
+  (select count(*) from (select x, count(*) as sfnc_rows from (select x from sfnc_s where lower(id) is null) q group by x except select x, count(*) as sfnc_rows from sfnc_kept_null_key_function_on group by x) y),
+  (select count(*) from sfnc_kept_null_key_function_on) - (select count(*) from (select x from sfnc_s where lower(id) is null) q);
+----
+0 0 0
 
 query III
 select
@@ -1440,6 +1790,86 @@ statement ok
 delete from sfnc_t;
 
 # After the left side is emptied: with and without the rule, every materialized view holds the rows of the batch query.
+
+query III
+select
+  (select count(*) from (select id, count(*) as sfnc_rows from sfnc_never_null_coalesce_on group by id except select id, count(*) as sfnc_rows from sfnc_never_null_coalesce_off group by id) x),
+  (select count(*) from (select id, count(*) as sfnc_rows from sfnc_never_null_coalesce_off group by id except select id, count(*) as sfnc_rows from sfnc_never_null_coalesce_on group by id) y),
+  (select count(*) from sfnc_never_null_coalesce_on) - (select count(*) from sfnc_never_null_coalesce_off);
+----
+0 0 0
+
+query III
+select
+  (select count(*) from (select id, count(*) as sfnc_rows from sfnc_never_null_coalesce_on group by id except select id, count(*) as sfnc_rows from (select id from sfnc_t where coalesce(a, 'c') is null) q group by id) x),
+  (select count(*) from (select id, count(*) as sfnc_rows from (select id from sfnc_t where coalesce(a, 'c') is null) q group by id except select id, count(*) as sfnc_rows from sfnc_never_null_coalesce_on group by id) y),
+  (select count(*) from sfnc_never_null_coalesce_on) - (select count(*) from (select id from sfnc_t where coalesce(a, 'c') is null) q);
+----
+0 0 0
+
+query III
+select
+  (select count(*) from (select id, count(*) as sfnc_rows from sfnc_never_null_composition_on group by id except select id, count(*) as sfnc_rows from sfnc_never_null_composition_off group by id) x),
+  (select count(*) from (select id, count(*) as sfnc_rows from sfnc_never_null_composition_off group by id except select id, count(*) as sfnc_rows from sfnc_never_null_composition_on group by id) y),
+  (select count(*) from sfnc_never_null_composition_on) - (select count(*) from sfnc_never_null_composition_off);
+----
+0 0 0
+
+query III
+select
+  (select count(*) from (select id, count(*) as sfnc_rows from sfnc_never_null_composition_on group by id except select id, count(*) as sfnc_rows from (select id from sfnc_t where concat(b, greatest(substr(coalesce(a, 'c'), 2, 3), b)) is null) q group by id) x),
+  (select count(*) from (select id, count(*) as sfnc_rows from (select id from sfnc_t where concat(b, greatest(substr(coalesce(a, 'c'), 2, 3), b)) is null) q group by id except select id, count(*) as sfnc_rows from sfnc_never_null_composition_on group by id) y),
+  (select count(*) from sfnc_never_null_composition_on) - (select count(*) from (select id from sfnc_t where concat(b, greatest(substr(coalesce(a, 'c'), 2, 3), b)) is null) q);
+----
+0 0 0
+
+query III
+select
+  (select count(*) from (select id, count(*) as sfnc_rows from sfnc_never_null_strict_on group by id except select id, count(*) as sfnc_rows from sfnc_never_null_strict_off group by id) x),
+  (select count(*) from (select id, count(*) as sfnc_rows from sfnc_never_null_strict_off group by id except select id, count(*) as sfnc_rows from sfnc_never_null_strict_on group by id) y),
+  (select count(*) from sfnc_never_null_strict_on) - (select count(*) from sfnc_never_null_strict_off);
+----
+0 0 0
+
+query III
+select
+  (select count(*) from (select id, count(*) as sfnc_rows from sfnc_never_null_strict_on group by id except select id, count(*) as sfnc_rows from (select id from sfnc_t where upper(substr(coalesce(a, 'c'), 2)) || md5(coalesce(b, 'd')) is null) q group by id) x),
+  (select count(*) from (select id, count(*) as sfnc_rows from (select id from sfnc_t where upper(substr(coalesce(a, 'c'), 2)) || md5(coalesce(b, 'd')) is null) q group by id except select id, count(*) as sfnc_rows from sfnc_never_null_strict_on group by id) y),
+  (select count(*) from sfnc_never_null_strict_on) - (select count(*) from (select id from sfnc_t where upper(substr(coalesce(a, 'c'), 2)) || md5(coalesce(b, 'd')) is null) q);
+----
+0 0 0
+
+query III
+select
+  (select count(*) from (select id, count(*) as sfnc_rows from sfnc_never_null_greatest_on group by id except select id, count(*) as sfnc_rows from sfnc_never_null_greatest_off group by id) x),
+  (select count(*) from (select id, count(*) as sfnc_rows from sfnc_never_null_greatest_off group by id except select id, count(*) as sfnc_rows from sfnc_never_null_greatest_on group by id) y),
+  (select count(*) from sfnc_never_null_greatest_on) - (select count(*) from sfnc_never_null_greatest_off);
+----
+0 0 0
+
+query III
+select
+  (select count(*) from (select id, count(*) as sfnc_rows from sfnc_never_null_greatest_on group by id except select id, count(*) as sfnc_rows from (select id from sfnc_t where greatest(c, 1) is null) q group by id) x),
+  (select count(*) from (select id, count(*) as sfnc_rows from (select id from sfnc_t where greatest(c, 1) is null) q group by id except select id, count(*) as sfnc_rows from sfnc_never_null_greatest_on group by id) y),
+  (select count(*) from sfnc_never_null_greatest_on) - (select count(*) from (select id from sfnc_t where greatest(c, 1) is null) q);
+----
+0 0 0
+
+query III
+select
+  (select count(*) from (select x, count(*) as sfnc_rows from sfnc_kept_null_key_function_on group by x except select x, count(*) as sfnc_rows from sfnc_kept_null_key_function_off group by x) x),
+  (select count(*) from (select x, count(*) as sfnc_rows from sfnc_kept_null_key_function_off group by x except select x, count(*) as sfnc_rows from sfnc_kept_null_key_function_on group by x) y),
+  (select count(*) from sfnc_kept_null_key_function_on) - (select count(*) from sfnc_kept_null_key_function_off);
+----
+0 0 0
+
+query III
+select
+  (select count(*) from (select x, count(*) as sfnc_rows from sfnc_kept_null_key_function_on group by x except select x, count(*) as sfnc_rows from (select x from sfnc_s where lower(id) is null) q group by x) x),
+  (select count(*) from (select x, count(*) as sfnc_rows from (select x from sfnc_s where lower(id) is null) q group by x except select x, count(*) as sfnc_rows from sfnc_kept_null_key_function_on group by x) y),
+  (select count(*) from sfnc_kept_null_key_function_on) - (select count(*) from (select x from sfnc_s where lower(id) is null) q);
+----
+0 0 0
 
 query III
 select
@@ -1837,6 +2267,21 @@ statement ok
 drop materialized view sfnc_coalesce_regexp_on;
 
 statement ok
+drop materialized view sfnc_kept_null_key_function_on;
+
+statement ok
+drop materialized view sfnc_never_null_greatest_on;
+
+statement ok
+drop materialized view sfnc_never_null_strict_on;
+
+statement ok
+drop materialized view sfnc_never_null_composition_on;
+
+statement ok
+drop materialized view sfnc_never_null_coalesce_on;
+
+statement ok
 drop materialized view sfnc_kept_padded_side_off;
 
 statement ok
@@ -1892,6 +2337,21 @@ drop materialized view sfnc_null_key_off;
 
 statement ok
 drop materialized view sfnc_coalesce_regexp_off;
+
+statement ok
+drop materialized view sfnc_kept_null_key_function_off;
+
+statement ok
+drop materialized view sfnc_never_null_greatest_off;
+
+statement ok
+drop materialized view sfnc_never_null_strict_off;
+
+statement ok
+drop materialized view sfnc_never_null_composition_off;
+
+statement ok
+drop materialized view sfnc_never_null_coalesce_off;
 
 statement ok
 drop view sfnc_w;

@@ -35,6 +35,20 @@ CASES = [
      f"select id from {C} where exists (select 1 from {T} where {T}.v > {C}.rate * 10)"),
     ('anti_non_equi', 'id varchar',
      f"select id from {C} where not exists (select 1 from {T} where {T}.v < {C}.rate)"),
+    # A side that is provably small without estimates (constant rows, an aggregation without
+    # group key, a limit) is copied to every task.
+    ('small_values', 'id int, x int',
+     f"select {T}.id, v.x from {T} cross join (values (1), (2), (null::int)) v(x)"),
+    ('small_scalar_agg', 'id int, mx int',
+     f"select {T}.id, m.mx from {T} cross join (select max(rate) as mx from {C}) m"),
+    ('small_limit', 'id int, cid varchar',
+     f"select {T}.id, l.id as cid from {T} join (select id, rate from {C} order by id limit 2) l "
+     f"on {T}.v > l.rate"),
+    ('small_constant_key', 'id int, mx int',
+     f"select {TV}.id, m.mx from {TV} join (select 1 as one, max(rate) as mx from {C}) m "
+     f"on {TV}.one = m.one"),
+    ('small_right_join', 'mx int, id int',
+     f"select m.mx, {T}.id from (select max(rate) as mx from {C}) m right join {T} on {T}.v > m.mx"),
     # Left as they are.
     ('kept_left', 'id int, cid varchar',
      f"select {T}.id, {C}.id as cid from {T} left join {C} on {T}.v > {C}.rate + 90"),

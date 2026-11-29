@@ -932,6 +932,18 @@ static NARROW_VALUE_AGGREGATES: LazyLock<OptimizationStage> = LazyLock::new(|| {
     )
 });
 
+// The same with `*_narrow_values_through_filters`: also through a filter that reads the value.
+static NARROW_VALUE_AGGREGATES_THROUGH_FILTERS: LazyLock<OptimizationStage> = LazyLock::new(|| {
+    OptimizationStage::new(
+        "Narrow Value Aggregates Through Filters",
+        vec![
+            NarrowValueAggRule::create(),
+            NarrowValuePushRule::create_through_filters(),
+        ],
+        ApplyOrder::TopDown,
+    )
+});
+
 static NARROW_VALUE_MERGE_PROJECTS: LazyLock<OptimizationStage> = LazyLock::new(|| {
     OptimizationStage::new(
         "Narrow Value Merge Projects",
@@ -1280,15 +1292,30 @@ impl LogicalOptimizer {
     /// the whole value that a rewrite leaves unused is pruned, and the projection that it creates
     /// is merged with the one below, before the next round looks at them. Returns the number of
     /// rewrites.
+    ///
+    /// With `through_filters` (`*_narrow_values_through_filters`), also through the filters that
+    /// read the value right above a top-n, a deduplication or a window (`NarrowValueFilterRule`).
     fn narrow_value_aggregates(
         mut plan: LogicalPlanRef,
         explain_trace: bool,
         ctx: &OptimizerContextRef,
+        through_filters: bool,
     ) -> Result<(LogicalPlanRef, usize)> {
         let mut total = 0;
         for _ in 0..6 {
             let applied_before = ctx.total_rule_applied();
-            plan = plan.optimize_by_rules(&NARROW_VALUE_AGGREGATES)?;
+            if through_filters {
+                plan = plan.optimize_by_rules(&NARROW_VALUE_AGGREGATES_THROUGH_FILTERS)?;
+                // The columns that each node reads, collected again after the stage above.
+                let required = Arc::new(required_output_columns(&plan));
+                plan = plan.optimize_by_rules(&OptimizationStage::new(
+                    "Narrow Value Filters",
+                    vec![NarrowValueFilterRule::create(required)],
+                    ApplyOrder::TopDown,
+                ))?;
+            } else {
+                plan = plan.optimize_by_rules(&NARROW_VALUE_AGGREGATES)?;
+            }
             let applied = ctx.total_rule_applied() - applied_before;
             if applied == 0 {
                 break;
@@ -1356,6 +1383,16 @@ impl LogicalOptimizer {
             ctx.trace("Begin:");
             ctx.trace(plan.explain_to_string());
         }
+
+        // Filters on group columns below a top-n per group or a deduplication
+        // (`streaming_push_filters_below_group_topn`): read by every predicate pushdown of the
+        // plan (`LogicalTopN`, `LogicalDedup`). Not for the plan without the reductions.
+        ctx.set_filters_below_group_topn(
+            ctx.session_ctx()
+                .config()
+                .streaming_push_filters_below_group_topn()
+                && !ctx.is_stream_prune_baseline(),
+        );
 
         // Convert grouping sets at first because other agg rule can't handle grouping sets.
         plan = plan.optimize_by_rules(&GROUPING_SETS)?;
@@ -1647,7 +1684,12 @@ impl LogicalOptimizer {
             .streaming_narrow_value_aggregates()
             && !ctx.is_stream_prune_baseline()
         {
-            let (narrowed, applied) = Self::narrow_value_aggregates(plan, explain_trace, &ctx)?;
+            let through_filters = ctx
+                .session_ctx()
+                .config()
+                .streaming_narrow_values_through_filters();
+            let (narrowed, applied) =
+                Self::narrow_value_aggregates(plan, explain_trace, &ctx, through_filters)?;
             plan = narrowed;
             ctx.add_stream_prune_rule_applied(applied);
         }
@@ -2217,6 +2259,15 @@ impl LogicalOptimizer {
             plan = plan.optimize_by_rules(&BATCH_MV_SELECTION)?;
         }
 
+        // Filters on group columns below a top-n per group or a deduplication
+        // (`batch_push_filters_below_group_topn`): read by every predicate pushdown of the plan
+        // (`LogicalTopN`, `LogicalDedup`).
+        ctx.set_filters_below_group_topn(
+            ctx.session_ctx()
+                .config()
+                .batch_push_filters_below_group_topn(),
+        );
+
         // Inline `NOW()` and `PROCTIME()`, only for batch queries.
         plan = Self::inline_now_proc_time(plan, &ctx);
 
@@ -2407,11 +2458,15 @@ impl LogicalOptimizer {
         // branches of a `UNION ALL` into the operators below), when it is selective. After the
         // predicate pushdown, which puts the filters of the other side into it, and before join
         // ordering, which then orders the joins below the operators.
-        if ctx.session_ctx().config().batch_push_join_below_group_ops() {
+        // With `batch_semi_join_below_group_ops`, an inner join that does not go below the
+        // operator (its other side is not unique) leaves a semi join copy below it instead.
+        let push_join = ctx.session_ctx().config().batch_push_join_below_group_ops();
+        let copy_semi_join = ctx.session_ctx().config().batch_semi_join_below_group_ops();
+        if push_join || copy_semi_join {
             let applied_before = ctx.total_rule_applied();
             plan = plan.optimize_by_rules(&OptimizationStage::new(
                 "Push Join Below Group Operators For Batch",
-                vec![JoinBelowGroupOpRule::create()],
+                vec![JoinBelowGroupOpRule::create_with(push_join, copy_semi_join)],
                 ApplyOrder::TopDown,
             ))?;
             if ctx.total_rule_applied() != applied_before {
@@ -2573,7 +2628,11 @@ impl LogicalOptimizer {
         // Rules `NarrowValueAggRule` and `NarrowValuePushRule` (`batch_narrow_value_aggregates`):
         // after the pruning above and before `UnifyFirstLastValueRule`, as for streaming.
         if ctx.session_ctx().config().batch_narrow_value_aggregates() {
-            plan = Self::narrow_value_aggregates(plan, explain_trace, &ctx)?.0;
+            let through_filters = ctx
+                .session_ctx()
+                .config()
+                .batch_narrow_values_through_filters();
+            plan = Self::narrow_value_aggregates(plan, explain_trace, &ctx, through_filters)?.0;
         }
         plan = plan.optimize_by_rules(&SIMPLIFY_AGG)?;
 

@@ -237,7 +237,7 @@
     g: 100000
   expected_outputs:
   - batch_plan
-- name: an input without estimate (table function) keeps the heuristic order
+- name: a set-returning function in FROM is estimated (its input times a fixed fan-out), the joins are ordered by cost
   before:
   - tables
   sql: |

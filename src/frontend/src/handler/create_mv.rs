@@ -453,6 +453,9 @@ pub(crate) fn gen_create_mv_graph(
             // Rules `NullContradictionRule` and `InListCoalesceSimplifyRule`.
             || config.streaming_fold_null_contradictions()
             || config.streaming_simplify_in_lists_and_coalesce()
+            // Filters on group columns below a top-n per group, narrowing through filters.
+            || config.streaming_push_filters_below_group_topn()
+            || config.streaming_narrow_values_through_filters()
     };
     let baseline_args = prune_enabled.then(|| {
         (

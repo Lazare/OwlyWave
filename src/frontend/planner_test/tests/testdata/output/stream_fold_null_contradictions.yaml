@@ -9,6 +9,7 @@
     create table t (id int primary key, a varchar, b varchar, c int, d int, j jsonb);
     create table r (id int primary key, k varchar, v int);
     create table s (id varchar primary key, x int);
+    create table nn (id int primary key, v varchar not null);
     create table wm (k varchar, ts timestamp, watermark for ts as ts - interval '5 minutes') append only;
     create view w as select coalesce(a, b) as k, c, d from t;
 - name: off by default - coalesce is null and a regular expression match on it
@@ -88,6 +89,93 @@
   stream_plan: |-
     StreamMaterialize { columns: [count, _row_id(hidden)], stream_key: [_row_id], pk_columns: [_row_id], pk_conflict: NoCheck }
     └─StreamValues { rows: [[0:Int64, 0:Int64]] }
+- name: is null of an expression that is never null (coalesce with a constant)
+  before:
+  - setup
+  sql: |
+    select id from t where coalesce(a, 'c') is null;
+  stream_plan: |-
+    StreamMaterialize { columns: [id, _row_id(hidden)], stream_key: [_row_id], pk_columns: [_row_id], pk_conflict: NoCheck }
+    └─StreamValues { rows: [] }
+- name: is null of a composition that is never null (concat, greatest, substr, coalesce)
+  before:
+  - setup
+  sql: |
+    select id from t where concat(b, greatest(substr(coalesce(a, 'c'), 2, 3), b)) is null;
+  stream_plan: |-
+    StreamMaterialize { columns: [id, _row_id(hidden)], stream_key: [_row_id], pk_columns: [_row_id], pk_conflict: NoCheck }
+    └─StreamValues { rows: [] }
+- name: is null of strict functions of expressions that are never null (upper, md5, ||)
+  before:
+  - setup
+  sql: |
+    select id from t where upper(substr(coalesce(a, 'c'), 2)) || md5(coalesce(b, 'd')) is null;
+  stream_plan: |-
+    StreamMaterialize { columns: [id, _row_id(hidden)], stream_key: [_row_id], pk_columns: [_row_id], pk_conflict: NoCheck }
+    └─StreamValues { rows: [] }
+- name: is null of greatest with a constant
+  before:
+  - setup
+  sql: |
+    select id from t where greatest(c, 1) is null;
+  stream_plan: |-
+    StreamMaterialize { columns: [id, _row_id(hidden)], stream_key: [_row_id], pk_columns: [_row_id], pk_conflict: NoCheck }
+    └─StreamValues { rows: [] }
+- name: is null of concat_ws with a constant separator
+  before:
+  - setup
+  sql: |
+    select id from t where concat_ws(',', a, b) is null;
+  stream_plan: |-
+    StreamMaterialize { columns: [id, _row_id(hidden)], stream_key: [_row_id], pk_columns: [_row_id], pk_conflict: NoCheck }
+    └─StreamValues { rows: [] }
+- name: is null of a function of a column declared not null
+  before:
+  - setup
+  sql: |
+    select id from nn where lower(v) is null;
+  stream_plan: |-
+    StreamMaterialize { columns: [id, _row_id(hidden)], stream_key: [_row_id], pk_columns: [_row_id], pk_conflict: NoCheck }
+    └─StreamValues { rows: [] }
+- name: kept - is null of a function of a key column (a key column may hold NULL)
+  before:
+  - setup
+  sql: |
+    select x from s where lower(id) is null;
+  stream_plan: |-
+    StreamMaterialize { columns: [x, s.id(hidden)], stream_key: [s.id], pk_columns: [s.id], pk_conflict: NoCheck }
+    └─StreamFilter { predicate: IsNull(Lower(s.id)) }
+      └─StreamTableScan { table: s, columns: [s.x, s.id], stream_scan_type: SnapshotBackfill, stream_key: [s.id], pk: [id], dist: UpstreamHashShard(s.id) }
+- name: kept - is null of a coalesce of columns that may all be null
+  before:
+  - setup
+  sql: |
+    select id from t where coalesce(a, b) is null;
+  stream_plan: |-
+    StreamMaterialize { columns: [id], stream_key: [id], pk_columns: [id], pk_conflict: NoCheck }
+    └─StreamProject { exprs: [t.id] }
+      └─StreamFilter { predicate: IsNull(Coalesce(t.a, t.b)) }
+        └─StreamTableScan { table: t, columns: [t.id, t.a, t.b], stream_scan_type: SnapshotBackfill, stream_key: [t.id], pk: [id], dist: UpstreamHashShard(t.id) }
+- name: kept - is null of substr with a length that may be negative (may fail)
+  before:
+  - setup
+  sql: |
+    select id from t where substr(coalesce(a, 'c'), 2, c) is null;
+  stream_plan: |-
+    StreamMaterialize { columns: [id], stream_key: [id], pk_columns: [id], pk_conflict: NoCheck }
+    └─StreamProject { exprs: [t.id] }
+      └─StreamFilter { predicate: IsNull(Substr(Coalesce(t.a, 'c':Varchar), 2:Int32, t.c)) }
+        └─StreamTableScan { table: t, columns: [t.id, t.a, t.c], stream_scan_type: SnapshotBackfill, stream_key: [t.id], pk: [id], dist: UpstreamHashShard(t.id) }
+- name: kept - is null of arithmetic (may fail) and of concat_ws with a separator that may be null
+  before:
+  - setup
+  sql: |
+    select id from t where (coalesce(c, 1) + 1) is null and concat_ws(a, 'x') is null;
+  stream_plan: |-
+    StreamMaterialize { columns: [id], stream_key: [id], pk_columns: [id], pk_conflict: NoCheck }
+    └─StreamProject { exprs: [t.id] }
+      └─StreamFilter { predicate: IsNull((Coalesce(t.c, 1:Int32) + 1:Int32)) AND IsNull(ConcatWs(t.a, 'x':Varchar)) }
+        └─StreamTableScan { table: t, columns: [t.id, t.a, t.c], stream_scan_type: SnapshotBackfill, stream_key: [t.id], pk: [id], dist: UpstreamHashShard(t.id) }
 - name: kept - a table with a watermark
   before:
   - setup

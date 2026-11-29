@@ -72,13 +72,18 @@ default.
 | SJ16 | Batch: outer-join reordering with the identities of PostgreSQL | design only (see "SJ" below): too large and risky for this round |
 | SU | Streaming: inputs of a `UNION ALL` shuffled directly by the key the operator above needs, when that key is part of the stream key of the union (`streaming_distributed_union`) | done (prototype, branch `proto/plan-reduction-stream-union-dist`, see "SU" below); key outside the stream key not done (see "SU") |
 | MK | Streaming: the plan reductions keep the key of a materialized view (its primary key and distribution key) when the key without them is still valid (`streaming_preserve_mv_key`) | done (prototype, branch `proto/plan-reduction-mv-key-regime`), see "MK" below |
-| NC | `e IS NULL` together with a conjunct that is strict in `e` (comparison, `LIKE`, regular expression, arithmetic, cast...), for any deterministic `e` (a `COALESCE` of columns...): the filter, scan or join matches nothing (`batch_fold_null_contradictions`, `streaming_fold_null_contradictions`) | done (prototype, branch `proto/plan-reduction-contradictions`), see "NC" below |
+| NC | `e IS NULL` together with a conjunct that is strict in `e` (comparison, `LIKE`, regular expression, arithmetic, cast...), for any deterministic `e` (a `COALESCE` of columns...): the filter, scan or join matches nothing (`batch_fold_null_contradictions`, `streaming_fold_null_contradictions`) | done (prototype, branch `proto/plan-reduction-contradictions`), see "NC" below; never-`NULL` expressions (`e IS NULL` alone): branch `proto/plan-reduction-tf-guards` |
 | IL | Intersection of the `IN` lists / equalities on the same expression, repeated arguments of `COALESCE` removed (`batch_simplify_in_lists_and_coalesce`, `streaming_simplify_in_lists_and_coalesce`) | done (prototype, branch `proto/plan-reduction-contradictions`), see "IL" below |
 | EB | Batch executor: a hash join whose build side holds no key that can match does not execute its probe side, when the output can not depend on it and the probe side reads nothing from other tasks | done (unconditional, branch `proto/plan-reduction-contradictions`), see "EB" below |
 | BC | Batch: cross join, or join on the same constant on both sides, as a nested loop join that copies its left side to every task (broadcast exchange) instead of one task (`batch_broadcast_cross_join`) | done (prototype, branch `proto/plan-reduction-contradictions`), see "BC" below |
 | RK | Unique key of the partition columns of a `row_number() = n` filter over a window (the empty key without `PARTITION BY`), for the rules of 1 and 2 (`streaming_simplify_on_unique_key`, `batch_simplify_on_unique_key`) | done (prototype, branch `proto/plan-reduction-fix-cast-rownum`, see "RK" below) |
 | GO | Batch: inner or semi join on the group columns of a top-n per group, a deduplication, a window or an aggregation computed below the operator, through `UNION ALL` into the operators below (`batch_push_join_below_group_ops`) | done for batch (prototype, branch `proto/plan-reduction-group-pushdown`, see "GO" below); streaming not done (no general reduction of the state) |
 | NV2 | Narrow values through a top-n (per group or not), a deduplication, a window and a filter right above one of them (`batch_narrow_value_aggregates`, `streaming_narrow_value_aggregates`, a generalisation of NV) | done (prototype, branch `proto/plan-reduction-group-pushdown`, see "GO" below) |
+| TF1 | Batch: semi join copy of an inner join below a top-n per group, a deduplication, a window or an aggregation when the other side is not unique on the group columns (`batch_semi_join_below_group_ops`) | done for batch (prototype, branch `proto/plan-reduction-topn-followups`, see "TF" below); determinism of the other side (correction) and cost guards: branch `proto/plan-reduction-tf-guards`; streaming not done (the semi join keeps every input row in its state) |
+| TF2 | Filters on group columns pushed below a top-n per group or a deduplication (`batch_push_filters_below_group_topn`, `streaming_push_filters_below_group_topn`) | done (prototype, branch `proto/plan-reduction-topn-followups`, see "TF" below); only infallible conjuncts below a top-n with an offset (hardening, branch `proto/plan-reduction-tf-guards`) |
+| TF3 | Narrow values through a filter right above a top-n, a deduplication or a window that reads the value (`batch_narrow_values_through_filters`, `streaming_narrow_values_through_filters`, a generalisation of NV2) | done (prototype, branch `proto/plan-reduction-topn-followups`, see "TF" below); narrowing down to the projection that computes a fallible cast: branch `proto/plan-reduction-tf-guards`; `CASE WHEN s IS JSON THEN s::jsonb END` as infallible rejected (not exact); non-equi join conditions not done |
+| TF4 | `batch_broadcast_cross_join` without estimates: only a provably small side is copied to every task | done (fix of BC, branch `proto/plan-reduction-topn-followups`, see "TF" below) |
+| TF5 | Batch: skip the big side of an outer join when the preserved side is empty at runtime | design only (see "TF" below) |
 | X | Sharing sub-plans or state between materialized views | **not for now** (see below) |
 | — | Everything under "Not selected yet" | recorded only |
 
@@ -2945,6 +2950,22 @@ when an argument is `NULL`. In a streaming job every function call is wrapped so
 `NULL` (`NonStrict` around each node): a failing `e` is `NULL` in both conjuncts, still covered. The
 rewrite holds for every content of the inputs, so for every change of a streaming job.
 
+**Never-`NULL` expressions (optimization, branch `proto/plan-reduction-tf-guards`).** A conjunct
+`e IS NULL` alone is a contradiction when `e` can never be `NULL` (`never_null`): a column that the
+column facts say is never `NULL` (declared `NOT NULL`, or rejected as `NULL` by a filter below;
+not a key column, which may hold `NULL`), a non-`NULL` constant; `COALESCE`, `GREATEST`, `LEAST` with one such
+argument (they skip `NULL` arguments: `general_variadic_greatest` takes the maximum of the
+non-`NULL` values, as PostgreSQL); `concat(...)` (skips `NULL` arguments, never `NULL`) and
+`concat_ws(sep, ...)` with such a separator; `upper`, `lower`, `md5`, `length`, `char_length`,
+`octet_length`, `trim`, `ltrim`, `rtrim`, `replace`, `||` on strings, `substr(s, start)` and
+`substr(s, start, n)` with a constant `n >= 0` (a negative length raises an error), comparisons,
+`NOT`, `AND`, `OR`, the null and boolean tests, with such arguments. Each of them returns a value
+for any non-`NULL` arguments and cannot fail; a function that may fail is excluded because a
+failure is `NULL` in a streaming job: casts, arithmetic (overflow), `->` (a missing key is
+`NULL`), `NULLIF`, `CASE` and the other functions. The facts are those of the input of a filter,
+the constraints of the table for a scan predicate, and those of both sides (before any padding)
+for a join condition, computed only when the predicate holds an `IS NULL` test.
+
 **Not rewritten.** `COALESCE` with a non-`NULL` argument, `GREATEST` / `LEAST` with one
 (`greatest(c, 1)` is not `NULL`), `concat`, `CASE`, `IS DISTINCT FROM`, any function outside the
 allow-list; the contradiction under an `OR` or a `NOT`; a volatile `e` (`random()`), user-defined
@@ -2972,7 +2993,11 @@ prebuilt replay binary does not contain the rule); the coordinator's replay with
 reference.
 
 - Tests: planner tests `batch_fold_null_contradictions.yaml`, `stream_fold_null_contradictions.yaml`
-  (rewritten and kept cases, variable off by default); differential tests
+  (rewritten and kept cases, variable off by default; never-`NULL` expressions: `coalesce` with a
+  constant, a composition of `concat`, `greatest`, `substr`, `coalesce`, `upper`, `md5`, `||`,
+  `greatest` with a constant, `concat_ws` with a constant separator, a function of a column
+  declared `NOT NULL`; kept: a function of a key column, a `coalesce` of nullable columns, `substr` with a length that may be negative,
+  arithmetic, `concat_ws` with a separator that may be `NULL`); differential tests
   `e2e_test/batch/fold_null_contradictions` and `e2e_test/streaming/fold_null_contradictions`
   (generators `*.gen.py`; the streaming one also plans and runs an `EMIT ON WINDOW CLOSE` job over a
   table with a watermark).
@@ -3092,6 +3117,8 @@ join; the join on a constant stays on one vnode). Local execution keeps both inp
 
 - Tests: planner test `batch_broadcast_cross_join.yaml`; differential test
   `e2e_test/batch/broadcast_cross_join` (distributed mode).
+
+Without estimates of both sides, only a provably small side is copied: see "TF4" below.
 
 ### RK. Unique key of `row_number() = n` (added on 2026-11-28, done on the branch)
 
@@ -3263,6 +3290,208 @@ aggregations, and the union, the top-n state and the join carry the text only.
   of the selective side, deletes of last rows and emptied tables) and
   `e2e_test/streaming/narrow_value_group_ops` (8 queries materialized with and without the
   variable, compared with each other and with the batch query after the backfill and each round).
+
+### TF. Follow-ups of the per-group operators (added on 2026-11-28)
+
+A "latest row per key" relation over a union of aggregations that keep a wide JSON value,
+`SELECT DISTINCT ON (k) * FROM (agg_a UNION ALL agg_b)`, read by a join on `k` with a small
+selection `t1 JOIN t2 ... WHERE t2.kind IN (...)` and a small path of the value (in a filter or
+above the join), escaped GO and NV2 in four ways. Each follow-up is general and has its own
+variable, default false.
+
+**TF1. Semi join copy below the operator (`batch_semi_join_below_group_ops`, rule
+`JoinBelowGroupOpRule`).** GO needs the other side `T` unique on the compared columns: when `t1` is
+keyed by another column, a key of the operator may meet several rows of `T`. The inner join then
+stays where it is, and a left semi join with `T`, on the equalities of the condition between a
+column of each side (all of them, or else one of them alone), goes below the operator, with the
+same descent as GO (filters, projections, `UNION ALL` branches, the operators below on the same
+columns), under the guards below:
+
+```text
+Join(Inner, x.k = t.u)                 Join(Inner, x.k = t.u)
+├─TopN(group x.k, ...)                 ├─TopN(group x.k, ...)
+│ └─x                          =>      │ └─Join(LeftSemi, x.k = t.u)
+└─t (not unique on u)                  │   ├─x
+                                       │   └─t
+                                       └─t
+```
+
+Exact: the copy's condition `c` is a conjunction of conjuncts of the join condition `on`, so `on`
+implies `c`; below the operator, `c` reads only group columns of types whose equal values are
+identical, so the semi join keeps all the rows of a group or none, and the operator computes the
+same rows for each kept group. A group dropped by the copy has no row of `T` satisfying `c`, hence
+none satisfying `on`: the join above drops its rows anyway; a group that the join above matches is
+kept. `T` is read twice (batch: two scans of a small selection). With GO on, a unique `T` still
+takes the join itself below the operator; the copy is only made when GO does not apply. Not for
+streaming: the semi join would keep every input row of the operator in its state.
+
+Guards (branch `proto/plan-reduction-tf-guards`):
+- *Determinism of `T` (correction, see `docs/fork/corrections/semi-join-copy-nondeterministic-side.md`).*
+  The proof needs, for every row of the evaluation of `T` read by the join above, a row with the
+  same compared values in the copy's evaluation. `unstable_columns(T)` gives the columns whose
+  values may differ between two evaluations, or refuses `T`: an impure expression anywhere, a
+  limit or a top-n of the whole input, a filter, join condition or group key reading an unstable
+  column, an unknown operator (source, system table, table function). Unstable: the non-group
+  columns of a top-n per group without a total order (a unique key of its input among its group
+  and order columns; `WITH TIES` is fine) or of a deduplication without a key, a window function
+  depending on an order that is not total (`row_number`, `lag`, an aggregate over a `ROWS` frame;
+  not `rank`, nor an order-insensitive aggregate over a `RANGE` frame), an order-sensitive
+  aggregate (all but `count`, `min`, `max`, the boolean and bit aggregates, and `sum` / `avg` of
+  exact types), and what reads them. The copy compares stable columns only. `LIMIT` no longer
+  counts as a restriction. The same analysis keeps GO from putting the join on every branch of a
+  `UNION ALL` (one evaluation of `T` per branch) unless `T` is stable on all its columns.
+- *Cost.* `T` is computed once more, which the first version never counted, and its fallback
+  without estimates (`T` restricted and the copy comparing every group column) was almost always
+  true: the `IS NOT NULL` that the planner derives on join keys counted as a restriction. Now
+  `is_restricted` ignores `IS NOT NULL` conjuncts (for GO too). Without estimates, `T` must be
+  cheap by its shape (`is_cheap`): at most two scans, through projections, filters and inner or
+  semi joins only (no aggregation, top-n, deduplication, window, union, hence no copy inside it),
+  each scan restricted itself or read by key from a restricted relation (`is_read_by_key`: a
+  table, through projections and filters, whose lookup key is among the compared columns, with
+  lookup joins enabled). A restricted dimension joined to an unrestricted table on a column that
+  is not its key reads the whole table: not cheap. With estimates, on top of the 25 % ratio, the
+  rows that `T` reads (`estimated_read_rows`: every table in full on both sides of each join, but
+  a side read by key, counted as one row per row of the other side; `Estimate::read` of a join
+  only counted its output) must not exceed the rows that the copy removes from the input of the
+  operator (`input - joined`, for each copy). Without estimates of the join but with statistics
+  of the tables of `T`, `T` must also read at most 25 % of the rows that the input of the operator
+  reads, or be provably small (at most 10 000 rows, as for the broadcast of a cross join): a copy
+  that reads 100 000 rows to restrict an input of fewer rows is refused.
+- *Estimates of more nodes.* The estimator of the cost-based rules had no case for `ProjectSet`
+  (set-returning functions such as `jsonb_array_elements`), so an input holding one had no
+  estimate and the rule fell back to the shape of `T`, copying a large restricted scan that keeps
+  most rows. Now: `ProjectSet` is its input times 10 rows, `Expand` its input times the number of
+  grouping sets, `HopWindow` its input times `size / slide`, a table function 1 000 rows (the
+  default of PostgreSQL); their reads are those of their input (`OverWindow` already had one).
+- *Selectivity of negations (estimator of the cost-based rules, `conjunct_selectivity`).* `NOT p`
+  keeps `1 - selectivity(p)`, so `x NOT IN (...)` keeps `1 - selectivity(x IN (...))` (0.75) and
+  `x <> c` keeps `1 - selectivity(x = c)` (0.9), instead of the 0.25 of any other filter, which
+  made a filter that keeps most rows look selective. Shared by the join ordering, the semi join
+  placement, the cardinality feedback and this rule.
+- *Copies through a union.* A copy goes below the per-group operator of each branch of a `UNION
+  ALL` that reaches one and passes its own test (estimates, or the bounds without them): that is
+  where the gain is (a top-n over a union of aggregations on the key: the aggregations). A copy is
+  only a reduction, so the other branches are left as they are. For a copy, the lower placements
+  are tried first, each with its own test; only when none is possible does one semi join go right
+  below the operator (on the union), if that passes its test. The copies are identical (the same
+  `T` compared on the same columns), so `batch_share_identical_subplans` can compute `T` once for
+  the copies of one stage; the copies of different branches usually sit below different
+  exchanges, hence in different stages, and are then computed once each (see the planner case
+  with the spool). The
+  copies that the rule made are not pushed further by GO in the same stage, and a copy already
+  present is found by the tables that its `T` scans (a fingerprint that survives the column
+  pruning and the predicate pushdown), not by plan equality.
+
+**TF2. Filters on group columns below a top-n per group or a deduplication
+(`batch_push_filters_below_group_topn`, `streaming_push_filters_below_group_topn`).** Upstream,
+`LogicalTopN` and `LogicalDedup` keep every conjunct above them (a window and an aggregation already
+push the conjuncts on their partition / group columns). A conjunct that reads at least one column,
+only columns of the group key, of simple types (integers, `varchar`, dates and times, `boolean`;
+not `numeric`, whose `1.0 = 1.00` have two text forms, nor floats, `interval`, `jsonb`), without
+impure function and without `now()`, now goes below: all the rows of a group are identical on
+those columns, so the conjunct keeps or removes whole groups, and the operator outputs the same rows
+for the groups it keeps. The variable is read by every predicate pushdown of the plan (a flag of the
+optimizer context set when the batch or streaming pipeline starts, not for the streaming plan
+without the reductions), so a filter that a later stage derives on the key (transitive predicates,
+`IS NOT NULL` of join keys) goes down too. In a streaming job the filter becomes stateless and the
+top-n keeps the state of the kept groups only. Errors (hardening of branch
+`proto/plan-reduction-tf-guards`): a top-n without offset and a deduplication output a row of
+every group, so a conjunct raises the same errors below and above; a top-n with an offset (or a
+limit of 0) outputs nothing for small groups, so only the conjuncts that cannot fail (comparisons,
+`IN`, null tests, boolean connectives, `CASE`, `COALESCE`, casts that cannot fail) go below it.
+Not reproduced from SQL: a top-n with an offset only comes from `row_number()` (`OverWindowToTopNRule`),
+and the upstream predicate pushdown of the window already moves the conjuncts on its partition
+columns, fallible ones included, below the window before it becomes a top-n (the transitive
+predicates run before the conversion too); the guard covers a conjunct that a later stage derives
+(unit test of `split_group_key_conjuncts`).
+
+**TF3. Narrow values through filters (`batch_narrow_values_through_filters`,
+`streaming_narrow_values_through_filters`, with `*_narrow_value_aggregates`).** NV2 moves the
+narrowing functions of a projection below a top-n, a deduplication, a window, or a filter right
+above one of them that does not read the value. When the filter reads the value through narrowing
+functions only (`doc->'a'->>'b' = 'x'`), two rewrites now apply, through projections that only
+select columns between the filter and the operator:
+- `NarrowValueFilterRule`: when nothing above the filter reads the value (the columns that each node
+  reads, collected before the stage), the functions of the filter are computed below the operator,
+  the filter reads their results, and the column pruning drops the value;
+- `NarrowValuePushRule` (projection above the filter): the functions of both the projection and
+  the filter are computed below the operator.
+The filter stays where it is: it tests the same `f(x)` of the same rows, computed one operator
+lower; the operator does not read `x`; the functions are those of NV (deterministic, pure,
+infallible: evaluated on every input row of the operator). Only values that come from a value
+aggregate below (as NV2), so that the next rounds narrow the aggregation itself. A fallible
+function between the aggregate and the path (a cast from `varchar` to `jsonb`) stops the narrowing
+above it, as in NV: it is not moved into the aggregation, where it would be evaluated on every row
+of a group. Since branch `proto/plan-reduction-tf-guards`, with the TF3 variables, the narrowing
+still goes down to the projection that computes that function (`from_value_agg` passes a
+projection computing a pure function of one value column): the narrowing functions are computed
+there, on the rows where the cast is already computed, so the top-n, the union and the filter above
+carry the narrow value instead of the `jsonb`. Exact: a unit is made of infallible narrowing
+functions only, so the function that may fail stays where it is, evaluated on the same rows.
+`CASE WHEN s IS JSON THEN s::jsonb END` is *not* treated as infallible: `IS JSON` only checks the
+syntax (`serde_json` with `IgnoredAny`), while the cast builds the value and fails on numbers out
+of the range of a float, `'1e400' IS JSON` being true and `'1e400'::jsonb` an error; it gets the
+narrowing down to its projection like the plain cast. Not done: a non-equi join condition reading
+the value (an equi-join key is already computed below the join by `PUSH_CALC_OF_JOIN`).
+
+**TF4. Broadcast of cross joins without estimates (`batch_broadcast_cross_join`, fix of BC).** BC
+put the smaller side of a cross join on the left (copied to every task) only when the estimates
+knew both sides; without them (tables without statistics) the left side was copied whatever its
+size, possibly a large subtree. Now a side is copied only when it is provably small
+(`is_provably_small`: at most 10 000 rows by its structure, `VALUES`, a limit, an aggregation
+without group key, see `CardinalityVisitor`, or a table below projections and filters whose
+statistics count at most that many rows), or when the estimates of both sides say it is not larger
+than the other. `LogicalJoin::to_batch` decides it for each nested loop join
+(`BatchNestedLoopJoin::broadcast_left`), and `ConstantKeyJoinRule` swaps an inner join whose right
+side only is provably small, and removes an equality on a constant only when the nested loop join
+it leaves copies such a side (or other equalities remain): otherwise the join keeps the plan it
+has without the variable (a hash join on the constant, or a nested loop join in one task).
+
+**TF5. Empty preserved side of an outer join (design only).** `preserved LEFT JOIN big` builds
+`big` even when `preserved` turns out empty at runtime. What exists: the cost-based outer join sides
+(BJ) can make the preserved side the build side (`big RIGHT JOIN preserved`) when it is estimated
+small, and EB stops a hash join whose build side is empty without reading its probe side, but only
+when the probe side reads nothing from other tasks. The phased stages (branch
+`proto/plan-reduction-batch-phased`, `batch_phased_stages`) defer the stages of the probe side of a
+hash join until its build stages finish, and stop the stages whose consumers have all finished. The
+missing piece: with phased stages, EB may also apply when the probe side reads from exchanges whose
+producer stages are deferred and not started yet (the join finishes, the query runner stops the
+deferred stages before they start), and the plan should prefer the orientation that builds the
+preserved side when it is provably small or estimated small. Executor and query runner work, not
+simple: left for later.
+
+- Tests: planner tests `batch_semi_join_below_group_ops.yaml` (a top-n over a union of aggregations
+  joined with a join not unique on the key, the operator on the right side, an aggregation, a
+  deduplication, a window, an equality on a non-group column, a non-equi condition, two group
+  columns, with GO on, a cheap restricted `T`, one copy below each aggregation of a union of three
+  (with and without the spool), one copy on a union where one branch only reaches an aggregation,
+  a copy below the aggregation of the one branch that has one, one copy on a union without
+  per-group operator in its branches, a `T` with statistics reading few rows without estimates of
+  the join, with estimates a selective `T` and a `T` of two tables cheaper than what the copy
+  removes; kept:
+  a unique side with GO on, `T` not restricted without estimates, left join, a non-group column,
+  `numeric` key, part of the group key, a `LIMIT` without order in `T`, an unordered `DISTINCT ON`
+  read through a non-key column, `random()` in `T`, a whole table restricted by `IS NOT NULL`
+  only, a `T` of three scans, a restricted dimension joined to an unrestricted table on a non-key
+  column, with estimates a `NOT IN` of three values and a `T` reading more rows than the copy
+  removes, a `T` with statistics reading many rows without estimates of the join, a `T` keeping
+  most rows above an input with a set-returning function), `push_filters_below_group_topn.yaml`
+  (batch and streaming: a `LIKE` on the key into the scan, a top-n over a union of aggregations,
+  mixed conjuncts, `IS NULL`, `row_number()` per partition, two group columns, a deduplication, a
+  filter put on the key by a join, `row_number()` with an offset and a cast of the key (pushed by
+  the window before the conversion); kept: another column, `numeric`, impure, a top-n without
+  group, `now()` in streaming), `narrow_values_through_filters.yaml` (batch and streaming: a filter above
+  a top-n over a union of aggregations, filter and projection, below a join, a field read above the
+  join, a deduplication, a window, a fallible cast narrowed down to its projection, the same in each
+  branch of a union, a cast guarded by `IS JSON`; kept: the whole value read above, a fallible
+  function in the filter, a top-n ordered by the value, a value not from an aggregate),
+  `batch_broadcast_cross_join.yaml` (provably small sides: `VALUES`, an aggregation without group
+  key, a limit, a constant key; a right join turned into a left join kept; the former cases
+  without statistics are now kept);
+  differential tests `e2e_test/batch/topn_followups` (27 queries without the variables and in five
+  modes, after inserts, updates, deletes and emptied tables), `e2e_test/streaming/topn_followups`
+  (15 queries materialized with and without the variables, compared with each other and with the
+  batch query) and `e2e_test/batch/broadcast_cross_join` (five provably small cases added).
 
 ## Not for now: sharing between materialized views
 

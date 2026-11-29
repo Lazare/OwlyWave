@@ -25,12 +25,13 @@ use risingwave_connector::source::monitor::SourceMetrics;
 use risingwave_dml::dml_manager::DmlManagerRef;
 use risingwave_rpc_client::ComputeClientPoolRef;
 use risingwave_storage::StateStoreImpl;
+use risingwave_storage::hummock::TaskScanReads;
 
 use crate::error::Result;
 use crate::executor::CardinalityCounters;
 use crate::monitor::{BatchMetrics, BatchMetricsInner, BatchSpillMetrics};
 use crate::task::query_memory::{ExecutorMemory, QueryMemory};
-use crate::task::{BatchEnvironment, TaskOutput, TaskOutputId};
+use crate::task::{BatchEnvironment, MISSING_TASK_WAIT, TaskId, TaskOutput, TaskOutputId};
 use crate::worker_manager::worker_node_manager::WorkerNodeManagerRef;
 
 /// Context for batch task execution.
@@ -41,6 +42,12 @@ pub trait BatchTaskContext: Send + Sync + 'static {
     ///
     /// Returns error if the task of `task_output_id` doesn't run in same worker as current task.
     fn get_task_output(&self, task_output_id: TaskOutputId) -> Result<TaskOutput>;
+
+    /// Waits, for a bounded time, until the task `task_id` exists on this node: a consumer may
+    /// ask for the output of a task that the frontend creates later (`batch_phased_stages`).
+    fn wait_for_local_task(&self, _task_id: &TaskId) -> futures::future::BoxFuture<'static, ()> {
+        Box::pin(async {})
+    }
 
     /// Get system catalog reader, used to read system table.
     fn catalog_reader(&self) -> SysCatalogReaderRef;
@@ -101,6 +108,12 @@ pub trait BatchTaskContext: Send + Sync + 'static {
     fn exchange_settings(&self) -> ExchangeSettings {
         ExchangeSettings::default()
     }
+
+    /// The table scans of the task, held back while the consumers of the task do not read its
+    /// output. `None` when the task does not hold its scans back.
+    fn scan_reads(&self) -> Option<Arc<TaskScanReads>> {
+        None
+    }
 }
 
 /// How a task sends its output, from the session variables of its query.
@@ -129,6 +142,9 @@ pub struct ComputeNodeContext {
     cardinality_counters: Option<Arc<CardinalityCounters>>,
 
     exchange_settings: ExchangeSettings,
+
+    /// The table scans of the task.
+    scan_reads: Arc<TaskScanReads>,
 }
 
 impl BatchTaskContext for ComputeNodeContext {
@@ -136,6 +152,16 @@ impl BatchTaskContext for ComputeNodeContext {
         self.env
             .task_manager()
             .take_output(&task_output_id.to_prost())
+    }
+
+    fn wait_for_local_task(&self, task_id: &TaskId) -> futures::future::BoxFuture<'static, ()> {
+        let task_manager = self.env.task_manager();
+        let task_id = task_id.clone();
+        Box::pin(async move {
+            task_manager
+                .wait_for_task(&task_id, MISSING_TASK_WAIT)
+                .await
+        })
     }
 
     fn catalog_reader(&self) -> SysCatalogReaderRef {
@@ -217,6 +243,10 @@ impl BatchTaskContext for ComputeNodeContext {
     fn exchange_settings(&self) -> ExchangeSettings {
         self.exchange_settings
     }
+
+    fn scan_reads(&self) -> Option<Arc<TaskScanReads>> {
+        Some(self.scan_reads.clone())
+    }
 }
 
 impl ComputeNodeContext {
@@ -228,6 +258,7 @@ impl ComputeNodeContext {
             query_memory: None,
             cardinality_counters: None,
             exchange_settings: ExchangeSettings::default(),
+            scan_reads: Default::default(),
         })
     }
 
@@ -262,6 +293,7 @@ impl ComputeNodeContext {
             query_memory: Some(query_memory),
             cardinality_counters,
             exchange_settings,
+            scan_reads: Default::default(),
         })
     }
 }
