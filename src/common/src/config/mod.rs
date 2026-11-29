@@ -417,6 +417,10 @@ pub mod default {
             10 * 60
         }
 
+        pub fn stream_locality_provider_upstream_buffer_max_bytes() -> usize {
+            64 << 20
+        }
+
         pub fn enable_explain_analyze_stats() -> bool {
             true
         }

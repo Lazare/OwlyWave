@@ -253,6 +253,7 @@ join_hash_map_evict_interval_rows = 16
 now_progress_ratio = ""
 enable_explain_analyze_stats = true
 snapshot_iter_rebuild_interval_secs = 600
+locality_provider_upstream_buffer_max_bytes = 67108864
 iceberg_list_interval_sec = 10
 iceberg_fetch_batch_size = 1024
 iceberg_sink_positional_delete_cache_size = 1024
