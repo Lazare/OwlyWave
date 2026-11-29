@@ -264,6 +264,28 @@
         └─StreamExchange { dist: HashShard(ev.k) }
           └─StreamFilter { predicate: (ev.k = 'x':Varchar) }
             └─StreamTableScan { table: ev, columns: [ev.id, ev.k], stream_scan_type: SnapshotBackfill, stream_key: [ev.id], pk: [id], dist: UpstreamHashShard(ev.id) }
+- name: with an offset - a conjunct that may fail on the partition key goes below the window before the window becomes a top-n (upstream), the top-n itself only takes conjuncts that cannot fail
+  before:
+  - tables
+  - setup
+  sql: |
+    select k, ts from (select k, ts from (select k, ts, row_number() over (partition by k
+      order by ts desc) as rn from ev) s where rn between 2 and 3) s2 where k::int > 5 and k > 'a';
+  batch_plan: |-
+    BatchExchange { order: [], dist: Single }
+    └─BatchProject { exprs: [ev.k, ev.ts] }
+      └─BatchFilter { predicate: (row_number >= 2:Int32) AND (row_number <= 3:Int32) }
+        └─BatchOverWindow { window_functions: [row_number() OVER(PARTITION BY ev.k ORDER BY ev.ts DESC ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW)] }
+          └─BatchExchange { order: [ev.k ASC, ev.ts DESC], dist: HashShard(ev.k) }
+            └─BatchSort { order: [ev.k ASC, ev.ts DESC] }
+              └─BatchFilter { predicate: (ev.k::Int32 > 5:Int32) AND (ev.k > 'a':Varchar) }
+                └─BatchScan { table: ev, columns: [ev.k, ev.ts], distribution: SomeShard }
+  stream_plan: |-
+    StreamMaterialize { columns: [k, ts, ev.id(hidden)], stream_key: [k, ev.id], pk_columns: [k, ev.id], pk_conflict: NoCheck }
+    └─StreamGroupTopN { order: [ev.ts DESC], limit: 2, offset: 1, group_key: [ev.k] }
+      └─StreamExchange { dist: HashShard(ev.k) }
+        └─StreamFilter { predicate: (ev.k::Int32 > 5:Int32) AND (ev.k > 'a':Varchar) }
+          └─StreamTableScan { table: ev, columns: [ev.k, ev.ts, ev.id], stream_scan_type: SnapshotBackfill, stream_key: [ev.id], pk: [id], dist: UpstreamHashShard(ev.id) }
 - name: kept - a conjunct on a column that is not in the group key
   before:
   - tables

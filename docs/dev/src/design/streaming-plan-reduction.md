@@ -80,7 +80,7 @@ default.
 | GO | Batch: inner or semi join on the group columns of a top-n per group, a deduplication, a window or an aggregation computed below the operator, through `UNION ALL` into the operators below (`batch_push_join_below_group_ops`) | done for batch (prototype, branch `proto/plan-reduction-group-pushdown`, see "GO" below); streaming not done (no general reduction of the state) |
 | NV2 | Narrow values through a top-n (per group or not), a deduplication, a window and a filter right above one of them (`batch_narrow_value_aggregates`, `streaming_narrow_value_aggregates`, a generalisation of NV) | done (prototype, branch `proto/plan-reduction-group-pushdown`, see "GO" below) |
 | TF1 | Batch: semi join copy of an inner join below a top-n per group, a deduplication, a window or an aggregation when the other side is not unique on the group columns (`batch_semi_join_below_group_ops`) | done for batch (prototype, branch `proto/plan-reduction-topn-followups`, see "TF" below); determinism of the other side (correction) and cost guards: branch `proto/plan-reduction-tf-guards`; streaming not done (the semi join keeps every input row in its state) |
-| TF2 | Filters on group columns pushed below a top-n per group or a deduplication (`batch_push_filters_below_group_topn`, `streaming_push_filters_below_group_topn`) | done (prototype, branch `proto/plan-reduction-topn-followups`, see "TF" below); only infallible conjuncts below a top-n with an offset (correction, branch `proto/plan-reduction-tf-guards`) |
+| TF2 | Filters on group columns pushed below a top-n per group or a deduplication (`batch_push_filters_below_group_topn`, `streaming_push_filters_below_group_topn`) | done (prototype, branch `proto/plan-reduction-topn-followups`, see "TF" below); only infallible conjuncts below a top-n with an offset (hardening, branch `proto/plan-reduction-tf-guards`) |
 | TF3 | Narrow values through a filter right above a top-n, a deduplication or a window that reads the value (`batch_narrow_values_through_filters`, `streaming_narrow_values_through_filters`, a generalisation of NV2) | done (prototype, branch `proto/plan-reduction-topn-followups`, see "TF" below); narrowing down to the projection that computes a fallible cast: branch `proto/plan-reduction-tf-guards`; `CASE WHEN s IS JSON THEN s::jsonb END` as infallible rejected (not exact); non-equi join conditions not done |
 | TF4 | `batch_broadcast_cross_join` without estimates: only a provably small side is copied to every task | done (fix of BC, branch `proto/plan-reduction-topn-followups`, see "TF" below) |
 | TF5 | Batch: skip the big side of an outer join when the preserved side is empty at runtime | design only (see "TF" below) |
@@ -3349,12 +3349,16 @@ for the groups it keeps. The variable is read by every predicate pushdown of the
 optimizer context set when the batch or streaming pipeline starts, not for the streaming plan
 without the reductions), so a filter that a later stage derives on the key (transitive predicates,
 `IS NOT NULL` of join keys) goes down too. In a streaming job the filter becomes stateless and the
-top-n keeps the state of the kept groups only. Errors (correction of branch
-`proto/plan-reduction-tf-guards`, see `docs/fork/corrections/group-key-filter-below-offset.md`): a
-top-n without offset and a deduplication output a row of every group, so a conjunct raises the
-same errors below and above; a top-n with an offset (or a limit of 0) outputs nothing for small
-groups, so only the conjuncts that cannot fail (comparisons, `IN`, null tests, boolean
-connectives, `CASE`, `COALESCE`, casts that cannot fail) go below it.
+top-n keeps the state of the kept groups only. Errors (hardening of branch
+`proto/plan-reduction-tf-guards`): a top-n without offset and a deduplication output a row of
+every group, so a conjunct raises the same errors below and above; a top-n with an offset (or a
+limit of 0) outputs nothing for small groups, so only the conjuncts that cannot fail (comparisons,
+`IN`, null tests, boolean connectives, `CASE`, `COALESCE`, casts that cannot fail) go below it.
+Not reproduced from SQL: a top-n with an offset only comes from `row_number()` (`OverWindowToTopNRule`),
+and the upstream predicate pushdown of the window already moves the conjuncts on its partition
+columns, fallible ones included, below the window before it becomes a top-n (the transitive
+predicates run before the conversion too); the guard covers a conjunct that a later stage derives
+(unit test of `split_group_key_conjuncts`).
 
 **TF3. Narrow values through filters (`batch_narrow_values_through_filters`,
 `streaming_narrow_values_through_filters`, with `*_narrow_value_aggregates`).** NV2 moves the
@@ -3421,9 +3425,9 @@ simple: left for later.
   only, a `T` of three scans), `push_filters_below_group_topn.yaml`
   (batch and streaming: a `LIKE` on the key into the scan, a top-n over a union of aggregations,
   mixed conjuncts, `IS NULL`, `row_number()` per partition, two group columns, a deduplication, a
-  filter put on the key by a join, a cast of the key below a top-n without offset; kept: another
-  column, `numeric`, impure, a top-n without group, `now()` in streaming, a cast of the key above a
-  top-n with an offset), `narrow_values_through_filters.yaml` (batch and streaming: a filter above
+  filter put on the key by a join, `row_number()` with an offset and a cast of the key (pushed by
+  the window before the conversion); kept: another column, `numeric`, impure, a top-n without
+  group, `now()` in streaming), `narrow_values_through_filters.yaml` (batch and streaming: a filter above
   a top-n over a union of aggregations, filter and projection, below a join, a field read above the
   join, a deduplication, a window, a fallible cast narrowed down to its projection, the same in each
   branch of a union, a cast guarded by `IS JSON`; kept: the whole value read above, a fallible

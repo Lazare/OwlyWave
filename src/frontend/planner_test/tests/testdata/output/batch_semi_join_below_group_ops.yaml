@@ -18,6 +18,15 @@
     create view vn as select distinct on (k) k, ts, doc from en order by k, ts desc;
     create view sel as select att.rid, att.id, tk.sid from att join tk on att.tid = tk.tid
       where tk.kind in ('a', 'b');
+    create table ec (id int primary key, k int, ts bigint, doc jsonb, g int);
+    create view vc as select k, last_value(doc order by ts) as doc, max(ts) as ts from ec group by k;
+    create view vu3 as select distinct on (k) * from
+      (select * from va union all select * from vb union all select * from vc) s order by k, ts desc;
+    create table e (id varchar primary key, k varchar, ts timestamptz, v int);
+    create table t (id varchar primary key, u varchar, kind varchar);
+    create table t2 (id varchar primary key, g varchar, u varchar, kind varchar);
+    create view latest as select distinct on (k) k, v, ts from e order by k, ts desc;
+    create view tt as select distinct on (g) g, u, kind from t2;
 - id: setup
   sql: |
     set batch_semi_join_below_group_ops = true;
@@ -85,19 +94,15 @@
     └─LogicalJoin { type: Inner, on: (att.tid = tk.tid), output: [last_value(ea.doc order_by(ea.ts ASC)), max(ea.ts), att.rid, tk.sid] }
       ├─LogicalJoin { type: Inner, on: (ea.k = att.id), output: [last_value(ea.doc order_by(ea.ts ASC)), max(ea.ts), att.rid, att.tid] }
       │ ├─LogicalTopN { order: [ea.k ASC, max(ea.ts) DESC], limit: 1, offset: 0, group_key: [ea.k] }
-      │ │ └─LogicalUnion { all: true }
-      │ │   ├─LogicalAgg { group_key: [ea.k], aggs: [last_value(ea.doc order_by(ea.ts ASC)), max(ea.ts)] }
-      │ │   │ └─LogicalJoin { type: LeftSemi, on: (ea.k = att.id), output: [ea.k, ea.doc, ea.ts] }
-      │ │   │   ├─LogicalScan { table: ea, columns: [ea.k, ea.ts, ea.doc] }
-      │ │   │   └─LogicalJoin { type: Inner, on: (att.tid = tk.tid), output: [att.id] }
-      │ │   │     ├─LogicalScan { table: att, columns: [att.id, att.tid] }
-      │ │   │     └─LogicalScan { table: tk, output_columns: [tk.tid], required_columns: [tk.tid, tk.kind], predicate: In(tk.kind, 'a':Varchar, 'b':Varchar) }
-      │ │   └─LogicalAgg { group_key: [eb.k], aggs: [last_value(eb.doc order_by(eb.ts ASC)), max(eb.ts)] }
-      │ │     └─LogicalJoin { type: LeftSemi, on: (eb.k = att.id), output: [eb.k, eb.doc, eb.ts] }
-      │ │       ├─LogicalScan { table: eb, columns: [eb.k, eb.ts, eb.doc] }
-      │ │       └─LogicalJoin { type: Inner, on: (att.tid = tk.tid), output: [att.id] }
-      │ │         ├─LogicalScan { table: att, columns: [att.id, att.tid] }
-      │ │         └─LogicalScan { table: tk, output_columns: [tk.tid], required_columns: [tk.tid, tk.kind], predicate: In(tk.kind, 'a':Varchar, 'b':Varchar) }
+      │ │ └─LogicalJoin { type: LeftSemi, on: (ea.k = att.id), output: all }
+      │ │   ├─LogicalUnion { all: true }
+      │ │   │ ├─LogicalAgg { group_key: [ea.k], aggs: [last_value(ea.doc order_by(ea.ts ASC)), max(ea.ts)] }
+      │ │   │ │ └─LogicalScan { table: ea, columns: [ea.k, ea.ts, ea.doc] }
+      │ │   │ └─LogicalAgg { group_key: [eb.k], aggs: [last_value(eb.doc order_by(eb.ts ASC)), max(eb.ts)] }
+      │ │   │   └─LogicalScan { table: eb, columns: [eb.k, eb.ts, eb.doc] }
+      │ │   └─LogicalJoin { type: Inner, on: (att.tid = tk.tid), output: [att.id] }
+      │ │     ├─LogicalScan { table: att, columns: [att.id, att.tid] }
+      │ │     └─LogicalScan { table: tk, output_columns: [tk.tid], required_columns: [tk.tid, tk.kind], predicate: In(tk.kind, 'a':Varchar, 'b':Varchar) }
       │ └─LogicalScan { table: att, columns: [att.rid, att.id, att.tid] }
       └─LogicalScan { table: tk, output_columns: [tk.tid, tk.sid], required_columns: [tk.tid, tk.sid, tk.kind], predicate: In(tk.kind, 'a':Varchar, 'b':Varchar) }
   batch_plan: |-
@@ -107,26 +112,21 @@
         └─BatchExchange { order: [], dist: UpstreamHashShard(att.tid) }
           └─BatchHashJoin { type: Inner, predicate: ea.k = att.id, output: [last_value(ea.doc order_by(ea.ts ASC)), max(ea.ts), att.rid, att.tid] }
             ├─BatchGroupTopN { order: [ea.k ASC, max(ea.ts) DESC], limit: 1, offset: 0, group_key: [ea.k] }
-            │ └─BatchExchange { order: [], dist: HashShard(ea.k) }
-            │   └─BatchUnion { all: true }
-            │     ├─BatchExchange { order: [], dist: Single }
-            │     │ └─BatchHashAgg { group_key: [ea.k], aggs: [last_value(ea.doc order_by(ea.ts ASC)), max(ea.ts)] }
-            │     │   └─BatchHashJoin { type: LeftSemi, predicate: ea.k = att.id, output: [ea.k, ea.doc, ea.ts] }
-            │     │     ├─BatchExchange { order: [], dist: HashShard(ea.k) }
-            │     │     │ └─BatchScan { table: ea, columns: [ea.k, ea.ts, ea.doc], distribution: SomeShard }
-            │     │     └─BatchExchange { order: [], dist: HashShard(att.id) }
-            │     │       └─BatchLookupJoin { type: Inner, predicate: att.tid = tk.tid AND In(tk.kind, 'a':Varchar, 'b':Varchar), output: [att.id], lookup table: tk }
-            │     │         └─BatchExchange { order: [], dist: UpstreamHashShard(att.tid) }
-            │     │           └─BatchScan { table: att, columns: [att.id, att.tid], distribution: SomeShard }
-            │     └─BatchExchange { order: [], dist: Single }
-            │       └─BatchHashAgg { group_key: [eb.k], aggs: [last_value(eb.doc order_by(eb.ts ASC)), max(eb.ts)] }
-            │         └─BatchHashJoin { type: LeftSemi, predicate: eb.k = att.id, output: [eb.k, eb.doc, eb.ts] }
-            │           ├─BatchExchange { order: [], dist: HashShard(eb.k) }
-            │           │ └─BatchScan { table: eb, columns: [eb.k, eb.ts, eb.doc], distribution: SomeShard }
-            │           └─BatchExchange { order: [], dist: HashShard(att.id) }
-            │             └─BatchLookupJoin { type: Inner, predicate: att.tid = tk.tid AND In(tk.kind, 'a':Varchar, 'b':Varchar), output: [att.id], lookup table: tk }
-            │               └─BatchExchange { order: [], dist: UpstreamHashShard(att.tid) }
-            │                 └─BatchScan { table: att, columns: [att.id, att.tid], distribution: SomeShard }
+            │ └─BatchHashJoin { type: LeftSemi, predicate: ea.k = att.id, output: all }
+            │   ├─BatchExchange { order: [], dist: HashShard(ea.k) }
+            │   │ └─BatchUnion { all: true }
+            │   │   ├─BatchExchange { order: [], dist: Single }
+            │   │   │ └─BatchHashAgg { group_key: [ea.k], aggs: [last_value(ea.doc order_by(ea.ts ASC)), max(ea.ts)] }
+            │   │   │   └─BatchExchange { order: [], dist: HashShard(ea.k) }
+            │   │   │     └─BatchScan { table: ea, columns: [ea.k, ea.ts, ea.doc], distribution: SomeShard }
+            │   │   └─BatchExchange { order: [], dist: Single }
+            │   │     └─BatchHashAgg { group_key: [eb.k], aggs: [last_value(eb.doc order_by(eb.ts ASC)), max(eb.ts)] }
+            │   │       └─BatchExchange { order: [], dist: HashShard(eb.k) }
+            │   │         └─BatchScan { table: eb, columns: [eb.k, eb.ts, eb.doc], distribution: SomeShard }
+            │   └─BatchExchange { order: [], dist: HashShard(att.id) }
+            │     └─BatchLookupJoin { type: Inner, predicate: att.tid = tk.tid AND In(tk.kind, 'a':Varchar, 'b':Varchar), output: [att.id], lookup table: tk }
+            │       └─BatchExchange { order: [], dist: UpstreamHashShard(att.tid) }
+            │         └─BatchScan { table: att, columns: [att.id, att.tid], distribution: SomeShard }
             └─BatchExchange { order: [], dist: HashShard(att.id) }
               └─BatchScan { table: att, columns: [att.rid, att.id, att.tid], distribution: UpstreamHashShard(att.rid) }
 - name: top-n per group on the right side of the join
@@ -234,26 +234,21 @@
     └─BatchHashJoin { type: Inner, predicate: ea.k = att.id AND max(ea.ts) = $expr1, output: [ea.k, max(ea.ts)] }
       ├─BatchExchange { order: [], dist: HashShard(ea.k, max(ea.ts)) }
       │ └─BatchGroupTopN { order: [ea.k ASC, max(ea.ts) DESC], limit: 1, offset: 0, group_key: [ea.k] }
-      │   └─BatchExchange { order: [], dist: HashShard(ea.k) }
-      │     └─BatchUnion { all: true }
-      │       ├─BatchExchange { order: [], dist: Single }
-      │       │ └─BatchHashAgg { group_key: [ea.k], aggs: [max(ea.ts)] }
-      │       │   └─BatchHashJoin { type: LeftSemi, predicate: ea.k = att.id, output: all }
-      │       │     ├─BatchExchange { order: [], dist: HashShard(ea.k) }
-      │       │     │ └─BatchScan { table: ea, columns: [ea.k, ea.ts], distribution: SomeShard }
-      │       │     └─BatchExchange { order: [], dist: HashShard(att.id) }
-      │       │       └─BatchProject { exprs: [att.id] }
-      │       │         └─BatchFilter { predicate: (att.tid = 1:Int32) }
-      │       │           └─BatchScan { table: att, columns: [att.id, att.tid], distribution: SomeShard }
-      │       └─BatchExchange { order: [], dist: Single }
-      │         └─BatchHashAgg { group_key: [eb.k], aggs: [max(eb.ts)] }
-      │           └─BatchHashJoin { type: LeftSemi, predicate: eb.k = att.id, output: all }
-      │             ├─BatchExchange { order: [], dist: HashShard(eb.k) }
-      │             │ └─BatchScan { table: eb, columns: [eb.k, eb.ts], distribution: SomeShard }
-      │             └─BatchExchange { order: [], dist: HashShard(att.id) }
-      │               └─BatchProject { exprs: [att.id] }
-      │                 └─BatchFilter { predicate: (att.tid = 1:Int32) }
-      │                   └─BatchScan { table: att, columns: [att.id, att.tid], distribution: SomeShard }
+      │   └─BatchHashJoin { type: LeftSemi, predicate: ea.k = att.id, output: all }
+      │     ├─BatchExchange { order: [], dist: HashShard(ea.k) }
+      │     │ └─BatchUnion { all: true }
+      │     │   ├─BatchExchange { order: [], dist: Single }
+      │     │   │ └─BatchHashAgg { group_key: [ea.k], aggs: [max(ea.ts)] }
+      │     │   │   └─BatchExchange { order: [], dist: HashShard(ea.k) }
+      │     │   │     └─BatchScan { table: ea, columns: [ea.k, ea.ts], distribution: SomeShard }
+      │     │   └─BatchExchange { order: [], dist: Single }
+      │     │     └─BatchHashAgg { group_key: [eb.k], aggs: [max(eb.ts)] }
+      │     │       └─BatchExchange { order: [], dist: HashShard(eb.k) }
+      │     │         └─BatchScan { table: eb, columns: [eb.k, eb.ts], distribution: SomeShard }
+      │     └─BatchExchange { order: [], dist: HashShard(att.id) }
+      │       └─BatchProject { exprs: [att.id] }
+      │         └─BatchFilter { predicate: (att.tid = 1:Int32) }
+      │           └─BatchScan { table: att, columns: [att.id, att.tid], distribution: SomeShard }
       └─BatchExchange { order: [], dist: HashShard(att.id, $expr1) }
         └─BatchProject { exprs: [att.id, att.rid::Int64 as $expr1] }
           └─BatchFilter { predicate: (att.tid = 1:Int32) }
@@ -268,26 +263,21 @@
     BatchExchange { order: [], dist: Single }
     └─BatchHashJoin { type: Inner, predicate: ea.k = att.id AND (max(ea.ts) > $expr1), output: [ea.k, max(ea.ts)] }
       ├─BatchGroupTopN { order: [ea.k ASC, max(ea.ts) DESC], limit: 1, offset: 0, group_key: [ea.k] }
-      │ └─BatchExchange { order: [], dist: HashShard(ea.k) }
-      │   └─BatchUnion { all: true }
-      │     ├─BatchExchange { order: [], dist: Single }
-      │     │ └─BatchHashAgg { group_key: [ea.k], aggs: [max(ea.ts)] }
-      │     │   └─BatchHashJoin { type: LeftSemi, predicate: ea.k = att.id, output: all }
-      │     │     ├─BatchExchange { order: [], dist: HashShard(ea.k) }
-      │     │     │ └─BatchScan { table: ea, columns: [ea.k, ea.ts], distribution: SomeShard }
-      │     │     └─BatchExchange { order: [], dist: HashShard(att.id) }
-      │     │       └─BatchProject { exprs: [att.id] }
-      │     │         └─BatchFilter { predicate: (att.tid = 1:Int32) }
-      │     │           └─BatchScan { table: att, columns: [att.id, att.tid], distribution: SomeShard }
-      │     └─BatchExchange { order: [], dist: Single }
-      │       └─BatchHashAgg { group_key: [eb.k], aggs: [max(eb.ts)] }
-      │         └─BatchHashJoin { type: LeftSemi, predicate: eb.k = att.id, output: all }
-      │           ├─BatchExchange { order: [], dist: HashShard(eb.k) }
-      │           │ └─BatchScan { table: eb, columns: [eb.k, eb.ts], distribution: SomeShard }
-      │           └─BatchExchange { order: [], dist: HashShard(att.id) }
-      │             └─BatchProject { exprs: [att.id] }
-      │               └─BatchFilter { predicate: (att.tid = 1:Int32) }
-      │                 └─BatchScan { table: att, columns: [att.id, att.tid], distribution: SomeShard }
+      │ └─BatchHashJoin { type: LeftSemi, predicate: ea.k = att.id, output: all }
+      │   ├─BatchExchange { order: [], dist: HashShard(ea.k) }
+      │   │ └─BatchUnion { all: true }
+      │   │   ├─BatchExchange { order: [], dist: Single }
+      │   │   │ └─BatchHashAgg { group_key: [ea.k], aggs: [max(ea.ts)] }
+      │   │   │   └─BatchExchange { order: [], dist: HashShard(ea.k) }
+      │   │   │     └─BatchScan { table: ea, columns: [ea.k, ea.ts], distribution: SomeShard }
+      │   │   └─BatchExchange { order: [], dist: Single }
+      │   │     └─BatchHashAgg { group_key: [eb.k], aggs: [max(eb.ts)] }
+      │   │       └─BatchExchange { order: [], dist: HashShard(eb.k) }
+      │   │         └─BatchScan { table: eb, columns: [eb.k, eb.ts], distribution: SomeShard }
+      │   └─BatchExchange { order: [], dist: HashShard(att.id) }
+      │     └─BatchProject { exprs: [att.id] }
+      │       └─BatchFilter { predicate: (att.tid = 1:Int32) }
+      │         └─BatchScan { table: att, columns: [att.id, att.tid], distribution: SomeShard }
       └─BatchExchange { order: [], dist: HashShard(att.id) }
         └─BatchProject { exprs: [att.id, att.rid::Int64 as $expr1] }
           └─BatchFilter { predicate: (att.tid = 1:Int32) }
@@ -323,28 +313,185 @@
       └─BatchExchange { order: [], dist: UpstreamHashShard(att.tid) }
         └─BatchHashJoin { type: Inner, predicate: ea.k = att.id, output: [max(ea.ts), att.tid] }
           ├─BatchGroupTopN { order: [ea.k ASC, max(ea.ts) DESC], limit: 1, offset: 0, group_key: [ea.k] }
-          │ └─BatchExchange { order: [], dist: HashShard(ea.k) }
-          │   └─BatchUnion { all: true }
-          │     ├─BatchExchange { order: [], dist: Single }
-          │     │ └─BatchHashAgg { group_key: [ea.k], aggs: [max(ea.ts)] }
-          │     │   └─BatchHashJoin { type: LeftSemi, predicate: ea.k = att.id, output: all }
-          │     │     ├─BatchExchange { order: [], dist: HashShard(ea.k) }
-          │     │     │ └─BatchScan { table: ea, columns: [ea.k, ea.ts], distribution: SomeShard }
-          │     │     └─BatchExchange { order: [], dist: HashShard(att.id) }
-          │     │       └─BatchLookupJoin { type: Inner, predicate: att.tid = tk.tid AND In(tk.kind, 'a':Varchar, 'b':Varchar), output: [att.id], lookup table: tk }
-          │     │         └─BatchExchange { order: [], dist: UpstreamHashShard(att.tid) }
-          │     │           └─BatchScan { table: att, columns: [att.id, att.tid], distribution: SomeShard }
-          │     └─BatchExchange { order: [], dist: Single }
-          │       └─BatchHashAgg { group_key: [eb.k], aggs: [max(eb.ts)] }
-          │         └─BatchHashJoin { type: LeftSemi, predicate: eb.k = att.id, output: all }
-          │           ├─BatchExchange { order: [], dist: HashShard(eb.k) }
-          │           │ └─BatchScan { table: eb, columns: [eb.k, eb.ts], distribution: SomeShard }
-          │           └─BatchExchange { order: [], dist: HashShard(att.id) }
-          │             └─BatchLookupJoin { type: Inner, predicate: att.tid = tk.tid AND In(tk.kind, 'a':Varchar, 'b':Varchar), output: [att.id], lookup table: tk }
-          │               └─BatchExchange { order: [], dist: UpstreamHashShard(att.tid) }
-          │                 └─BatchScan { table: att, columns: [att.id, att.tid], distribution: SomeShard }
+          │ └─BatchHashJoin { type: LeftSemi, predicate: ea.k = att.id, output: all }
+          │   ├─BatchExchange { order: [], dist: HashShard(ea.k) }
+          │   │ └─BatchUnion { all: true }
+          │   │   ├─BatchExchange { order: [], dist: Single }
+          │   │   │ └─BatchHashAgg { group_key: [ea.k], aggs: [max(ea.ts)] }
+          │   │   │   └─BatchExchange { order: [], dist: HashShard(ea.k) }
+          │   │   │     └─BatchScan { table: ea, columns: [ea.k, ea.ts], distribution: SomeShard }
+          │   │   └─BatchExchange { order: [], dist: Single }
+          │   │     └─BatchHashAgg { group_key: [eb.k], aggs: [max(eb.ts)] }
+          │   │       └─BatchExchange { order: [], dist: HashShard(eb.k) }
+          │   │         └─BatchScan { table: eb, columns: [eb.k, eb.ts], distribution: SomeShard }
+          │   └─BatchExchange { order: [], dist: HashShard(att.id) }
+          │     └─BatchLookupJoin { type: Inner, predicate: att.tid = tk.tid AND In(tk.kind, 'a':Varchar, 'b':Varchar), output: [att.id], lookup table: tk }
+          │       └─BatchExchange { order: [], dist: UpstreamHashShard(att.tid) }
+          │         └─BatchScan { table: att, columns: [att.id, att.tid], distribution: SomeShard }
           └─BatchExchange { order: [], dist: HashShard(att.id) }
             └─BatchScan { table: att, columns: [att.id, att.tid], distribution: SomeShard }
+- name: a cheap restricted other side (one restricted scan) gets the copy
+  before:
+  - tables
+  - setup
+  sql: |
+    select l.k, l.v from latest l join (select u from t where kind = 'x') s on l.k = s.u;
+  batch_plan: |-
+    BatchExchange { order: [], dist: Single }
+    └─BatchHashJoin { type: Inner, predicate: e.k = t.u, output: [e.k, e.v] }
+      ├─BatchGroupTopN { order: [e.k ASC, e.ts DESC], limit: 1, offset: 0, group_key: [e.k] }
+      │ └─BatchHashJoin { type: LeftSemi, predicate: e.k = t.u, output: [e.k, e.v, e.ts] }
+      │   ├─BatchExchange { order: [], dist: HashShard(e.k) }
+      │   │ └─BatchScan { table: e, columns: [e.k, e.ts, e.v], distribution: SomeShard }
+      │   └─BatchExchange { order: [], dist: HashShard(t.u) }
+      │     └─BatchProject { exprs: [t.u] }
+      │       └─BatchFilter { predicate: (t.kind = 'x':Varchar) }
+      │         └─BatchScan { table: t, columns: [t.u, t.kind], distribution: SomeShard }
+      └─BatchExchange { order: [], dist: HashShard(t.u) }
+        └─BatchProject { exprs: [t.u] }
+          └─BatchFilter { predicate: (t.kind = 'x':Varchar) }
+            └─BatchScan { table: t, columns: [t.u, t.kind], distribution: SomeShard }
+- name: a top-n over a union of three aggregations - one copy on the union instead of one per branch
+  before:
+  - tables
+  - setup
+  sql: |
+    select sel.sid, vu3.ts from vu3 join sel on vu3.k = sel.id;
+  batch_plan: |-
+    BatchExchange { order: [], dist: Single }
+    └─BatchLookupJoin { type: Inner, predicate: att.tid = tk.tid AND In(tk.kind, 'a':Varchar, 'b':Varchar), output: [tk.sid, max(ea.ts)], lookup table: tk }
+      └─BatchExchange { order: [], dist: UpstreamHashShard(att.tid) }
+        └─BatchHashJoin { type: Inner, predicate: ea.k = att.id, output: [max(ea.ts), att.tid] }
+          ├─BatchGroupTopN { order: [ea.k ASC, max(ea.ts) DESC], limit: 1, offset: 0, group_key: [ea.k] }
+          │ └─BatchHashJoin { type: LeftSemi, predicate: ea.k = att.id, output: all }
+          │   ├─BatchExchange { order: [], dist: HashShard(ea.k) }
+          │   │ └─BatchUnion { all: true }
+          │   │   ├─BatchExchange { order: [], dist: Single }
+          │   │   │ └─BatchHashAgg { group_key: [ea.k], aggs: [max(ea.ts)] }
+          │   │   │   └─BatchExchange { order: [], dist: HashShard(ea.k) }
+          │   │   │     └─BatchScan { table: ea, columns: [ea.k, ea.ts], distribution: SomeShard }
+          │   │   ├─BatchExchange { order: [], dist: Single }
+          │   │   │ └─BatchHashAgg { group_key: [eb.k], aggs: [max(eb.ts)] }
+          │   │   │   └─BatchExchange { order: [], dist: HashShard(eb.k) }
+          │   │   │     └─BatchScan { table: eb, columns: [eb.k, eb.ts], distribution: SomeShard }
+          │   │   └─BatchExchange { order: [], dist: Single }
+          │   │     └─BatchHashAgg { group_key: [ec.k], aggs: [max(ec.ts)] }
+          │   │       └─BatchExchange { order: [], dist: HashShard(ec.k) }
+          │   │         └─BatchScan { table: ec, columns: [ec.k, ec.ts], distribution: SomeShard }
+          │   └─BatchExchange { order: [], dist: HashShard(att.id) }
+          │     └─BatchLookupJoin { type: Inner, predicate: att.tid = tk.tid AND In(tk.kind, 'a':Varchar, 'b':Varchar), output: [att.id], lookup table: tk }
+          │       └─BatchExchange { order: [], dist: UpstreamHashShard(att.tid) }
+          │         └─BatchScan { table: att, columns: [att.id, att.tid], distribution: SomeShard }
+          └─BatchExchange { order: [], dist: HashShard(att.id) }
+            └─BatchScan { table: att, columns: [att.id, att.tid], distribution: SomeShard }
+- name: kept - the other side has a limit without order (two evaluations may differ)
+  before:
+  - tables
+  - setup
+  sql: |
+    select l.k, l.v from latest l join (select u from t where kind = 'x' limit 5) s on l.k = s.u;
+  batch_plan: |-
+    BatchExchange { order: [], dist: Single }
+    └─BatchHashJoin { type: Inner, predicate: e.k = t.u, output: [e.k, e.v] }
+      ├─BatchGroupTopN { order: [e.k ASC, e.ts DESC], limit: 1, offset: 0, group_key: [e.k] }
+      │ └─BatchExchange { order: [], dist: HashShard(e.k) }
+      │   └─BatchProject { exprs: [e.k, e.v, e.ts] }
+      │     └─BatchScan { table: e, columns: [e.k, e.ts, e.v], distribution: SomeShard }
+      └─BatchExchange { order: [], dist: HashShard(t.u) }
+        └─BatchLimit { limit: 5, offset: 0 }
+          └─BatchExchange { order: [], dist: Single, sequential: true }
+            └─BatchLimit { limit: 5, offset: 0 }
+              └─BatchProject { exprs: [t.u] }
+                └─BatchFilter { predicate: (t.kind = 'x':Varchar) }
+                  └─BatchScan { table: t, columns: [t.u, t.kind], distribution: SomeShard }
+- name: kept - the other side reads an unordered DISTINCT ON through a column that is not its key
+  before:
+  - tables
+  - setup
+  sql: |
+    select l.k, l.v from latest l join (select u from tt where kind = 'x') s on l.k = s.u;
+  batch_plan: |-
+    BatchExchange { order: [], dist: Single }
+    └─BatchHashJoin { type: Inner, predicate: e.k = t2.u, output: [e.k, e.v] }
+      ├─BatchGroupTopN { order: [e.k ASC, e.ts DESC], limit: 1, offset: 0, group_key: [e.k] }
+      │ └─BatchExchange { order: [], dist: HashShard(e.k) }
+      │   └─BatchProject { exprs: [e.k, e.v, e.ts] }
+      │     └─BatchScan { table: e, columns: [e.k, e.ts, e.v], distribution: SomeShard }
+      └─BatchExchange { order: [], dist: HashShard(t2.u) }
+        └─BatchFilter { predicate: (t2.kind = 'x':Varchar) }
+          └─BatchProject { exprs: [t2.u, t2.kind] }
+            └─BatchGroupTopN { order: [], limit: 1, offset: 0, group_key: [t2.g] }
+              └─BatchExchange { order: [], dist: HashShard(t2.g) }
+                └─BatchScan { table: t2, columns: [t2.g, t2.u, t2.kind], distribution: SomeShard }
+- name: kept - the other side holds random() (two evaluations differ)
+  before:
+  - tables
+  - setup
+  sql: |
+    select l.k, l.v from latest l join (select u from t where kind = 'x' and random() < 0.5) s
+      on l.k = s.u;
+  batch_plan: |-
+    BatchExchange { order: [], dist: Single }
+    └─BatchHashJoin { type: Inner, predicate: e.k = t.u, output: [e.k, e.v] }
+      ├─BatchGroupTopN { order: [e.k ASC, e.ts DESC], limit: 1, offset: 0, group_key: [e.k] }
+      │ └─BatchExchange { order: [], dist: HashShard(e.k) }
+      │   └─BatchProject { exprs: [e.k, e.v, e.ts] }
+      │     └─BatchScan { table: e, columns: [e.k, e.ts, e.v], distribution: SomeShard }
+      └─BatchExchange { order: [], dist: HashShard(t.u) }
+        └─BatchProject { exprs: [t.u] }
+          └─BatchFilter { predicate: (t.kind = 'x':Varchar) AND (Random < 0.5:Float64) }
+            └─BatchScan { table: t, columns: [t.u, t.kind], distribution: SomeShard }
+- name: kept - the other side is a whole table restricted by IS NOT NULL only (no estimates)
+  before:
+  - tables
+  - setup
+  sql: |
+    select att.rid, vu.ts from vu join att on vu.k = att.id where att.id is not null;
+  batch_plan: |-
+    BatchExchange { order: [], dist: Single }
+    └─BatchHashJoin { type: Inner, predicate: ea.k = att.id, output: [att.rid, max(ea.ts)] }
+      ├─BatchFilter { predicate: IsNotNull(ea.k) }
+      │ └─BatchGroupTopN { order: [ea.k ASC, max(ea.ts) DESC], limit: 1, offset: 0, group_key: [ea.k] }
+      │   └─BatchExchange { order: [], dist: HashShard(ea.k) }
+      │     └─BatchUnion { all: true }
+      │       ├─BatchExchange { order: [], dist: Single }
+      │       │ └─BatchHashAgg { group_key: [ea.k], aggs: [max(ea.ts)] }
+      │       │   └─BatchExchange { order: [], dist: HashShard(ea.k) }
+      │       │     └─BatchScan { table: ea, columns: [ea.k, ea.ts], distribution: SomeShard }
+      │       └─BatchExchange { order: [], dist: Single }
+      │         └─BatchHashAgg { group_key: [eb.k], aggs: [max(eb.ts)] }
+      │           └─BatchExchange { order: [], dist: HashShard(eb.k) }
+      │             └─BatchScan { table: eb, columns: [eb.k, eb.ts], distribution: SomeShard }
+      └─BatchExchange { order: [], dist: HashShard(att.id) }
+        └─BatchFilter { predicate: IsNotNull(att.id) }
+          └─BatchScan { table: att, columns: [att.rid, att.id], distribution: UpstreamHashShard(att.rid) }
+- name: kept - the other side scans three tables (no estimates)
+  before:
+  - tables
+  - setup
+  sql: |
+    select s.rid, vu.ts from vu join (select att.rid, att.id from att join tk on att.tid = tk.tid
+      join d on tk.sid = d.u where tk.kind = 'a') s on vu.k = s.id;
+  batch_plan: |-
+    BatchExchange { order: [], dist: Single }
+    └─BatchLookupJoin { type: Inner, predicate: tk.sid = d.u, output: [att.rid, max(ea.ts)], lookup table: d }
+      └─BatchExchange { order: [], dist: UpstreamHashShard(tk.sid) }
+        └─BatchLookupJoin { type: Inner, predicate: att.tid = tk.tid AND (tk.kind = 'a':Varchar), output: [max(ea.ts), att.rid, tk.sid], lookup table: tk }
+          └─BatchExchange { order: [], dist: UpstreamHashShard(att.tid) }
+            └─BatchHashJoin { type: Inner, predicate: ea.k = att.id, output: [max(ea.ts), att.rid, att.tid] }
+              ├─BatchGroupTopN { order: [ea.k ASC, max(ea.ts) DESC], limit: 1, offset: 0, group_key: [ea.k] }
+              │ └─BatchExchange { order: [], dist: HashShard(ea.k) }
+              │   └─BatchUnion { all: true }
+              │     ├─BatchExchange { order: [], dist: Single }
+              │     │ └─BatchHashAgg { group_key: [ea.k], aggs: [max(ea.ts)] }
+              │     │   └─BatchExchange { order: [], dist: HashShard(ea.k) }
+              │     │     └─BatchScan { table: ea, columns: [ea.k, ea.ts], distribution: SomeShard }
+              │     └─BatchExchange { order: [], dist: Single }
+              │       └─BatchHashAgg { group_key: [eb.k], aggs: [max(eb.ts)] }
+              │         └─BatchExchange { order: [], dist: HashShard(eb.k) }
+              │           └─BatchScan { table: eb, columns: [eb.k, eb.ts], distribution: SomeShard }
+              └─BatchExchange { order: [], dist: HashShard(att.id) }
+                └─BatchScan { table: att, columns: [att.rid, att.id, att.tid], distribution: UpstreamHashShard(att.rid) }
 - name: kept - with the join rule too, a unique side takes the join itself below the operator
   before:
   - tables

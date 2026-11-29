@@ -155,3 +155,46 @@ fn is_infallible_cast(source: &DataType, target: &DataType) -> bool {
     }
     matches!((int_rank(source), int_rank(target)), (Some(s), Some(t)) if s <= t)
 }
+
+#[cfg(test)]
+mod tests {
+    use risingwave_common::catalog::Field;
+
+    use super::*;
+    use crate::expr::{FunctionCall, InputRef};
+
+    #[test]
+    fn test_offset_pushes_infallible_conjuncts_only() {
+        let schema = Schema::new(vec![
+            Field::with_name(DataType::Varchar, "k"),
+            Field::with_name(DataType::Int64, "ts"),
+        ]);
+        let k: ExprImpl = InputRef::new(0, DataType::Varchar).into();
+        // `k::int > 5`: the cast may fail.
+        let cast = FunctionCall::new_unchecked(ExprType::Cast, vec![k.clone()], DataType::Int32);
+        let fallible: ExprImpl = FunctionCall::new_unchecked(
+            ExprType::GreaterThan,
+            vec![cast.into(), ExprImpl::literal_int(5)],
+            DataType::Boolean,
+        )
+        .into();
+        // `k > 'a'`: cannot fail.
+        let infallible: ExprImpl = FunctionCall::new_unchecked(
+            ExprType::GreaterThan,
+            vec![k, ExprImpl::literal_varchar("a".into())],
+            DataType::Boolean,
+        )
+        .into();
+        let predicate = Condition {
+            conjunctions: vec![fallible.clone(), infallible.clone()],
+        };
+
+        let (kept, pushed) = split_group_key_conjuncts(predicate.clone(), &[0], &schema, false);
+        assert!(kept.conjunctions.is_empty());
+        assert_eq!(pushed.conjunctions.len(), 2);
+
+        let (kept, pushed) = split_group_key_conjuncts(predicate, &[0], &schema, true);
+        assert_eq!(kept.conjunctions, vec![fallible]);
+        assert_eq!(pushed.conjunctions, vec![infallible]);
+    }
+}

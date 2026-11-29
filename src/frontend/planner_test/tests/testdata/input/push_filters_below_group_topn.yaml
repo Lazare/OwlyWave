@@ -93,15 +93,7 @@
   - stream_plan
 
 # Kept.
-- name: a conjunct that may fail goes below a top-n without offset
-  before: [tables, setup]
-  sql: |
-    select k, ts from (select k, ts from (select k, ts, row_number() over (partition by k
-      order by ts desc) as rn from ev) s where rn <= 2) s2 where k::int > 5;
-  expected_outputs:
-  - batch_plan
-  - stream_plan
-- name: kept - with an offset, a conjunct that may fail stays above (the others go below)
+- name: with an offset - a conjunct that may fail on the partition key goes below the window before the window becomes a top-n (upstream), the top-n itself only takes conjuncts that cannot fail
   before: [tables, setup]
   sql: |
     select k, ts from (select k, ts from (select k, ts, row_number() over (partition by k
