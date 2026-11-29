@@ -415,6 +415,8 @@ pub(crate) fn gen_create_mv_graph(
             || config.streaming_unnest_lateral_functions()
             // Rule `SelfAggregateJoinRule`, extended form.
             || config.streaming_fold_key_self_join()
+            // Rule `KeyStarJoinRule`.
+            || config.streaming_group_key_star_joins()
             // Rule `UnionScanShareRule`.
             || config.streaming_share_union_scans()
             // Rule `StatusLadderCaseRule`.

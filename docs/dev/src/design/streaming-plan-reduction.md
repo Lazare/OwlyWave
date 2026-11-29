@@ -85,6 +85,7 @@ default.
 | TF4 | `batch_broadcast_cross_join` without estimates: only a provably small side is copied to every task | done (fix of BC, branch `proto/plan-reduction-topn-followups`, see "TF" below) |
 | TF5 | Batch: skip the big side of an outer join when the preserved side is empty at runtime | design only (see "TF" below) |
 | FK | A relation joined back on a unique key with an aggregation of rows derived from itself, folded into one read: a table or a shared sub-plan with a proven unique key, two stacked aggregations, `DISTINCT` aggregates (`streaming_fold_key_self_join`, `batch_fold_key_self_join`, extended form of 9c) | done (prototype, branch `proto/plan-reduction-key-self-join`, see "FK" below); batch plans of views and lateral subqueries that do not read the relation again not done |
+| SK | Consecutive left joins on the same key of a wide preserved side: the right sides joined together on the key (full outer joins, the key coalesced), the preserved side joined once (`streaming_group_key_star_joins`, `batch_group_key_star_joins`) | done (prototype, branch `proto/plan-reduction-key-self-join`, see "SK" below); multi-column keys and a row-count cost model not done |
 | X | Sharing sub-plans or state between materialized views | **not for now** (see below) |
 | — | Everything under "Not selected yet" | recorded only |
 
@@ -748,6 +749,77 @@ Not caught (kept):
   next step.
 - memory: the aggregation grouped by `K` carries the columns of `R` that the left side reads (one
   copy of `R` in its state, or in the batch hash table), in place of the two copies of the join.
+
+Cost guard (added on 2026-11-29 after a measurement on a real workload, where the rewrite of a job
+whose relation has a large `jsonb` column was a state regression). The columns that the left side
+reads from `R`, other than `K`, are carried along the derived rows up to the aggregation (the
+columns that only the derived rows need are pruned after their last use). A stateful operator above
+an operator that multiplies the rows keeps them once per derived row: a join (its left state) or a
+first aggregation (one group per finer key) above a `ProjectSet` or a join whose other side is not
+unique on its compared columns (`carries_through_state`). The original kept one wide copy, in the
+join back. The rewrite is refused when such an operator exists and the carried columns are not
+narrow: a type without a bound (`jsonb`, `bytea`, arrays, structs, maps) or more than 64 estimated
+bytes (`estimated_width`: 1 to 16 bytes for the fixed-width types, 32 for a `varchar`). Without a
+stateful operator above the multiplication (a `ProjectSet` straight into the aggregation) carrying is
+free and the rewrite is kept. The batch variant prunes the columns first, so that the guard weighs
+the columns that are read. Both variants use the guard; the first form (9c) does not.
+
+### SK. Left joins on the same key grouped, the preserved side joined once (added on 2026-11-29, done on the branch)
+
+Variables `streaming_group_key_star_joins` and `batch_group_key_star_joins` (default off), rule
+`KeyStarJoinRule`, branch `proto/plan-reduction-key-self-join`. A view that adds to a wide relation
+`r` the columns of several other relations, each joined on `r.id` (`r LEFT JOIN a ON r.id = a.rid
+LEFT JOIN (SELECT rid, string_agg(..) FROM b GROUP BY rid) b ON r.id = b.rid LEFT JOIN c ON r.id =
+c.rid ...`), keeps the rows of `r`, widened by every join, in the left state of each join: the state
+of the job is the wide row times the number of joins. The rule joins the right sides together on the
+key first and the preserved side once:
+
+```text
+r LEFT JOIN a ON r.id = a.rid LEFT JOIN c ON r.id = c.rid
+=>
+r LEFT JOIN (SELECT a.*, c.*, COALESCE(a.rid, c.rid) AS k
+             FROM (a WHERE a.rid IS NOT NULL) FULL JOIN (c WHERE c.rid IS NOT NULL) ON a.rid = c.rid) g
+  ON r.id = g.k
+```
+
+Applied bottom up until a fixed point, a chain of `n` left joins on the key becomes `n - 1` full
+joins of the right sides and one left join.
+
+Conditions: two consecutive left outer joins (the upper one directly over the lower one); each
+condition is exactly one `=` between a column of the preserved side (the same column, through the
+output of the lower join) and a column of the right side, of the same simple type. Any other
+conjunct refuses the rewrite (a conjunct on the right side alone is pushed into it before, which is
+the same left join).
+
+Equivalence (bag semantics), for a row `l` of the preserved side, with `X(v)`, `R(v)` the rows of
+the two right sides whose key is `v`:
+
+- `l.k` is `NULL`: no row matches in either form, `l` is padded;
+- otherwise, `v = l.k`: the original gives `l` with each row of `X(v)` (one padded row if empty),
+  each with each row of `R(v)` (one padded row if empty), the per-key product, with every
+  multiplicity. The full join of the rows of both sides whose key is not `NULL` gives, for `v`,
+  `X(v) x R(v)` when both are non-empty, `X(v)` padded on the right when only `X(v)` is, `R(v)` padded
+  on the left when only `R(v)` is, nothing when both are empty. Its rows with `COALESCE(X.k, R.k) =
+  v` are exactly the rows above, and when there is none `l` is padded for both sides, as in the
+  original. `=` on the simple types is transitive, so the coalesced key is the common value;
+- a right row whose key is `NULL` matches nothing in the original; it is filtered out before the
+  full join (it would be an unmatched row of the full join that never matches);
+- filters above see the same multiset; in streaming each operator is maintained exactly, so the
+  outputs are equal at every epoch whatever the order of the changes on any side.
+
+Cost heuristic: a left join keeps its left side in its state, so the original keeps the preserved
+side once per join (widened by the joins below), the new form once; a full join keeps both of its
+sides. The rule fires when the preserved side is wider than both right sides of the step together,
+by `estimated_width` (a type without a bound counts as 256 bytes, a `varchar` as 32): each step then
+removes a copy of rows wider than the ones the full join adds, as long as the right sides do not hold
+more rows than the preserved side (not known: a right side with many rows per key costs more in the
+full join). A narrow preserved side is left as it is.
+
+Planner tests `stream_group_key_star_joins.yaml`; differential tests `streaming/group_key_star_joins`
+(updates and deletes of every side, emptied and refilled sides) and `batch/group_key_star_joins`.
+
+Not done: keys of several columns, null-safe equality, inner joins between the left joins, joins
+that are not consecutive (another join on a different key in between), a cost model with row counts.
 
 ### SL. Status ladder picked with one `CASE` (added on 2026-11-26, done on the branch)
 

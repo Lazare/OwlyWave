@@ -4,3 +4,6 @@ foldkeystream streaming/fold_key_self_join 60
 foldkeybatch batch/fold_key_self_join 60
 lateral streaming/unnest_lateral_functions 60
 batchunnest batch/plan_reduction_unnest 60
+# Rule `KeyStarJoinRule`.
+starjoinstream streaming/group_key_star_joins 60
+starjoinbatch batch/group_key_star_joins 60

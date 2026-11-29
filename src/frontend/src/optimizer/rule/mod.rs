@@ -268,6 +268,9 @@ mod lateral_table_function_rule;
 pub use lateral_table_function_rule::*;
 mod self_aggregate_join_rule;
 pub use self_aggregate_join_rule::*;
+// Rule `KeyStarJoinRule` (`streaming_group_key_star_joins`, `batch_group_key_star_joins`).
+mod key_star_join_rule;
+pub use key_star_join_rule::*;
 mod widened_subplan_share;
 pub use widened_subplan_share::*;
 // Rule `StatusLadderCaseRule` (`streaming_status_ladder_case`, `batch_status_ladder_case`).
@@ -509,6 +512,7 @@ macro_rules! for_all_rules {
             , { UnnestArrayOfTableFunctionRule }
             , { UnionScanShareRule }
             , { SelfAggregateJoinRule }
+            , { KeyStarJoinRule }
             , { StackedAggOverUnionMergeRule }
             , { StatusLadderCaseRule }
             , { ValuesJoinInlineRule }
