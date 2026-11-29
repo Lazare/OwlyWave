@@ -58,6 +58,16 @@ unique key of the table, proven from its definition. A fix shipped in rc5 keeps 
 
 Streaming in rc4, the `UNION ALL` key fix and batch since rc5; present in rc8.
 
+## Extended form of 9c (`*_fold_key_self_join`)
+
+Variables `streaming_fold_key_self_join` and `batch_fold_key_self_join` (false), branch
+`proto/plan-reduction-key-self-join`, idea FK of the design note. They run the extended form of
+`SelfAggregateJoinRule` in place of 9c: the relation may be a shared sub-plan with a proven unique
+key (a deduplicated or grouped view, streaming only), the derived rows may go through two stacked
+aggregations, `DISTINCT` aggregates and a compared column that the key determines are accepted, and
+every expression of the derived rows must be pure. Tests: planner `stream_fold_key_self_join.yaml`,
+differential `e2e_test/streaming/fold_key_self_join.slt`, `e2e_test/batch/fold_key_self_join.slt`.
+
 ## Tests
 
 Planner `stream_unnest_lateral_functions.yaml`, `batch_plan_reduction_unnest.yaml`; differential
