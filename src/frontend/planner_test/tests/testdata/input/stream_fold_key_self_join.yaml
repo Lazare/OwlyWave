@@ -119,7 +119,39 @@
   expected_outputs:
   - stream_plan
 
+- name: cost guard - a wide column carried through unnest is accepted without a stateful operator after it
+  before: [tables, setup]
+  sql: |
+    with per_t as (select t.id, count(*) as cnt from t cross join jsonb_array_elements_text(t.arr) e(v) group by t.id)
+    select t.id, t.s, t.arr, per_t.cnt from t left join per_t on per_t.id = t.id;
+  expected_outputs:
+  - stream_plan
+
 # Kept.
+
+- name: kept (cost guard) - a wide column carried through unnest and a join with another table
+  before: [tables, setup]
+  sql: |
+    with per_t as (select t.id, string_agg(i.name, ',' order by i.name) as names from t cross join jsonb_array_elements_text(t.arr) e(v) left join items i on i.id = e.v group by t.id)
+    select t.id, t.s, t.arr, c.w, per_t.names from t left join c on c.tid = t.id left join per_t on per_t.id = t.id;
+  expected_outputs:
+  - stream_plan
+  - batch_plan
+
+- name: kept (cost guard) - a view that unnests two levels, joins another table and aggregates twice, under columns too wide to carry
+  before: [tables, setup]
+  sql: |
+    with v as (
+      select id, count(*) as k, string_agg(names, ';' order by names) as names from (
+        select t.id, o ->> 'g' as g, string_agg(i.name, ',' order by i.name) as names
+        from t cross join jsonb_array_elements(t.arr) o cross join jsonb_array_elements_text(o -> 'xs') e(v)
+        left join items i on i.id = e.v
+        group by t.id, o ->> 'g') x
+      group by id)
+    select t.id, t.s, t.arr, a.v, c.w, v.k, v.names from t left join a on t.aid = a.id left join c on c.tid = t.id left join v on v.id = t.id;
+  expected_outputs:
+  - stream_plan
+
 
 - name: kept - impure expression in the derived rows
   before: [tables, setup]

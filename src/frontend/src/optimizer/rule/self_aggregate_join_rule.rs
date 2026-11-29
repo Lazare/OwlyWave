@@ -30,7 +30,7 @@ use super::lateral_table_function_rule::{PaddingTest, padding_test, per_row_agg_
 use super::never_true_predicate_rule::is_simple_type;
 use super::prelude::{PlanRef, *};
 use super::repeated_lookup_merge_rule::{map_input_refs, referred_columns};
-use super::unique_key_simplify_rule::unique_keys_of;
+use super::unique_key_simplify_rule::{is_unique_on_compared_columns, unique_keys_of};
 use crate::catalog::table_catalog::TableType;
 use crate::expr::{
     Expr, ExprImpl, ExprType, FunctionCall, ImpureAnalyzer, InputRef, TableFunction,
@@ -591,6 +591,22 @@ impl PerRow<'_> {
         original_len: usize,
     ) -> Option<PlanRef> {
         let rows_len = rows.schema().len();
+        if self.extended {
+            // Cost guard: the columns that the left side reads from the relation, other than its
+            // key, are carried along the derived rows up to the aggregation. Through a stateful
+            // operator that sees several derived rows per row of the relation, they would be kept
+            // once per derived row; refused unless they are narrow.
+            let key_positions: BTreeSet<usize> = self.key.iter().map(|c| position[c]).collect();
+            let carried: Vec<DataType> = (0..original_len)
+                .filter(|p| !key_positions.contains(p))
+                .map(|p| rows.schema()[p].data_type())
+                .collect();
+            if !carried_columns_are_narrow(&carried)
+                && carries_through_state(self.derived, self.relation)
+            {
+                return None;
+            }
+        }
         let ctx = Ctx {
             rows: rows.clone(),
             rows_len,
@@ -1230,6 +1246,77 @@ fn derive_agg(agg: &LogicalAgg, ctx: &Ctx<'_>) -> Option<PlanRef> {
     }
     let new: PlanRef = Agg::new(calls, IndexSet::from(group), input).into();
     Some(LogicalProject::new(new, exprs).into())
+}
+
+/// The most bytes per row that the carried columns may take, as estimated by
+/// [`estimated_width`], to be kept once per derived row (see [`carries_through_state`]).
+const CARRIED_WIDTH_LIMIT: usize = 64;
+
+/// An estimate of the bytes of a value of the type: `None` for a type without a bound (`jsonb`,
+/// `bytea`, arrays, structs, maps...). A `varchar` counts as 32 bytes.
+pub(super) fn estimated_width(data_type: &DataType) -> Option<usize> {
+    Some(match data_type {
+        DataType::Boolean => 1,
+        DataType::Int16 => 2,
+        DataType::Int32 | DataType::Float32 | DataType::Date => 4,
+        DataType::Int64
+        | DataType::Float64
+        | DataType::Time
+        | DataType::Timestamp
+        | DataType::Timestamptz
+        | DataType::Serial => 8,
+        DataType::Decimal | DataType::Interval => 16,
+        DataType::Int256 => 32,
+        DataType::Varchar => 32,
+        _ => return None,
+    })
+}
+
+/// Whether the carried columns are narrow: no type without a bound, and at most
+/// [`CARRIED_WIDTH_LIMIT`] bytes in all.
+fn carried_columns_are_narrow(types: &[DataType]) -> bool {
+    let mut total = 0;
+    for data_type in types {
+        match estimated_width(data_type) {
+            Some(width) => total += width,
+            None => return false,
+        }
+    }
+    total <= CARRIED_WIDTH_LIMIT
+}
+
+/// Whether the derived rows go through a stateful operator that keeps several derived rows per
+/// row of the relation, each with the carried columns: a join (its left state) or a first
+/// aggregation (a group per finer key) above an operator that multiplies the rows (a `ProjectSet`,
+/// or a join whose other side is not unique on the columns it compares). A `ProjectSet`, a filter
+/// and a projection keep no state; the last aggregation keeps one row per row of the relation.
+fn carries_through_state(derived: &PlanRef, relation: &Relation) -> bool {
+    /// (the rows are multiplied, a stateful operator keeps multiplied rows)
+    fn walk(plan: &PlanRef, relation: &Relation) -> (bool, bool) {
+        if relation.is_share(plan) || plan.as_logical_scan().is_some() {
+            return (false, false);
+        }
+        if let Some(project_set) = plan.as_logical_project_set() {
+            let (_, costly) = walk(&project_set.input(), relation);
+            return (true, costly);
+        }
+        if let Some(join) = plan.as_logical_join() {
+            let (multiplied, costly) = walk(&join.left(), relation);
+            let (_, right_unique) = is_unique_on_compared_columns(join);
+            return (multiplied || !right_unique, costly || multiplied);
+        }
+        if let Some(agg) = plan.as_logical_agg() {
+            let (multiplied, costly) = walk(&agg.input(), relation);
+            return (multiplied, costly || multiplied);
+        }
+        let inputs = plan.inputs();
+        match &inputs[..] {
+            [input] => walk(input, relation),
+            // Not a form of the derived rows: assume the worst.
+            _ => (true, true),
+        }
+    }
+    walk(derived, relation).1
 }
 
 fn and_all(exprs: Vec<ExprImpl>) -> ExprImpl {
