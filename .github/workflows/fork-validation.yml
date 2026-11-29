@@ -3,9 +3,10 @@
 # started by risedev, with Postgres, a Kafka API (Redpanda) and MySQL in containers, then the tests
 # of `scripts/selective_barriers` (connector and sink matrix, sinks into tables, chaos tests of
 # selective barriers, `docs/dev/src/design/selective-barriers.md`), the streaming, batch and UDF
-# SLT. A second job upgrades in place: it creates sources, sinks and functions with the binary of
-# the deployed commit, restarts on the same data with the binary of the commit under test and
-# checks every object. A third job runs the unit tests of the main crates.
+# SLT; the streaming SLT runs on a second runner of the same job. Another job upgrades in place:
+# it creates sources, sinks and functions with the binary of the deployed commit, restarts on the
+# same data with the binary of the commit under test and checks every object. A last job runs the
+# unit tests of the main crates.
 #
 # It builds no image. To run it:
 # - push the commit to validate to a branch named `validate/<anything>`, or
@@ -38,10 +39,17 @@ concurrency:
 
 jobs:
   validate:
-    name: Build and test
+    # Two runners: the streaming SLT alone takes about three hours, more than what the other
+    # steps leave of the time limit of a job. Both build the same tree and start the same
+    # services.
+    name: Build and test${{ matrix.part == 'streaming' && ' (streaming SLT)' || '' }}
     runs-on: ubuntu-24.04
     # GitHub-hosted runners kill a job after 6 hours.
     timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [main, streaming]
     env:
       CARGO_INCREMENTAL: '0'
       CARGO_BUILD_JOBS: '3'
@@ -192,47 +200,49 @@ jobs:
 
       - name: Connectors and sinks, selective barriers on
         id: matrix_on
-        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.build.outcome == 'success' && matrix.part == 'main' }}
         run: scripts/selective_barriers/ci_validate.sh matrix selbar-on
 
       - name: Connectors and sinks, selective barriers on, checkpoint_frequency = 12
         id: matrix_on_cf12
-        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.build.outcome == 'success' && matrix.part == 'main' }}
         run: scripts/selective_barriers/ci_validate.sh matrix selbar-on-cf12
 
       - name: Connectors and sinks, selective barriers off, checkpoint_frequency = 12 (reference)
         id: matrix_off_cf12
-        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.build.outcome == 'success' && matrix.part == 'main' }}
         run: scripts/selective_barriers/ci_validate.sh matrix selbar-cf12
 
       - name: Sinks into tables (SLT)
         id: sink_into_table
-        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.build.outcome == 'success' && matrix.part == 'main' }}
         run: scripts/selective_barriers/ci_validate.sh sink-into-table
 
       - name: Decoupled sink chaos
         id: sink_chaos
-        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.build.outcome == 'success' && matrix.part == 'main' }}
         run: scripts/selective_barriers/ci_validate.sh sink-chaos
 
       - name: Selective barrier suite with chaos (off, on, on with checkpoint_frequency = 30)
         id: suite
-        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.build.outcome == 'success' && matrix.part == 'main' }}
         run: scripts/selective_barriers/ci_validate.sh suite
 
       - name: Streaming SLT, selective barriers on
         id: streaming
-        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        # Leaves time for the summary and the upload of the logs before the limit of the job.
+        timeout-minutes: 300
+        if: ${{ !cancelled() && steps.build.outcome == 'success' && matrix.part == 'streaming' }}
         run: scripts/selective_barriers/ci_validate.sh streaming
 
       - name: Batch SLT, selective barriers on
         id: batch
-        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.build.outcome == 'success' && matrix.part == 'main' }}
         run: scripts/selective_barriers/ci_validate.sh batch
 
       - name: User-defined functions and their volatility (SLT)
         id: udf
-        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.build.outcome == 'success' && matrix.part == 'main' }}
         run: scripts/selective_barriers/ci_validate.sh udf
 
       - name: Summary
@@ -267,7 +277,7 @@ jobs:
         if: ${{ always() }}
         uses: actions/upload-artifact@v4
         with:
-          name: fork-validation
+          name: fork-validation${{ matrix.part == 'streaming' && '-streaming' || '' }}
           path: selbar-out/
           if-no-files-found: warn
           retention-days: 14
