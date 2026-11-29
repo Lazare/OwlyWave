@@ -7,3 +7,5 @@ batchunnest batch/plan_reduction_unnest 60
 # Rule `KeyStarJoinRule`.
 starjoinstream streaming/group_key_star_joins 60
 starjoinbatch batch/group_key_star_joins 60
+# State benchmark (reports bytes, never fails on them).
+statebench streaming/plan_reduction_state_bench 180
