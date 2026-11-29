@@ -227,8 +227,7 @@ impl<S: StateStore> SnapshotBackfillExecutor<S> {
                         "consume_upstream",
                     ]);
 
-                let mut upstream_buffer = if let Some((first_upstream_barrier, upstream)) = upstream
-                {
+                let upstream_buffer = if let Some((first_upstream_barrier, upstream)) = upstream {
                     SnapshotBackfillUpstream::Buffer(UpstreamBuffer::new(
                         upstream,
                         first_upstream_barrier,
@@ -248,6 +247,9 @@ impl<S: StateStore> SnapshotBackfillExecutor<S> {
                         barrier_epoch = ?first_recv_barrier_epoch,
                         "start consuming snapshot"
                     );
+                    // While the snapshot is consumed, a separate task drains the upstream, see
+                    // `SnapshotPhaseUpstreamDrain`.
+                    let mut upstream_drain = upstream_buffer.start_draining();
                     {
                         let consuming_snapshot_row_count = self
                             .metrics
@@ -273,7 +275,7 @@ impl<S: StateStore> SnapshotBackfillExecutor<S> {
 
                         pin_mut!(snapshot_stream);
 
-                        while let Some(message) = upstream_buffer
+                        while let Some(message) = upstream_drain
                             .run_future(snapshot_stream.try_next())
                             .await?
                         {
@@ -290,6 +292,7 @@ impl<S: StateStore> SnapshotBackfillExecutor<S> {
                     let post_commit = backfill_state.commit(recv_barrier.epoch).await?;
                     yield Message::Barrier(recv_barrier);
                     post_commit.post_yield_barrier(None).await?;
+                    let upstream_buffer = upstream_drain.stop_draining().await?;
                     (
                         recv_barrier_epoch,
                         upstream_buffer.start_consuming_log_store(snapshot_epoch),
@@ -685,6 +688,15 @@ impl<S> SnapshotBackfillUpstream<S> {
 }
 
 impl SnapshotBackfillUpstream<ConsumingSnapshot> {
+    fn start_draining(self) -> SnapshotPhaseUpstream {
+        match self {
+            SnapshotBackfillUpstream::Empty => SnapshotPhaseUpstream::Empty,
+            SnapshotBackfillUpstream::Buffer(buffer) => {
+                SnapshotPhaseUpstream::Draining(SnapshotPhaseUpstreamDrain::spawn(buffer))
+            }
+        }
+    }
+
     fn start_consuming_log_store(
         self,
         consumed_epoch: u64,
@@ -697,6 +709,142 @@ impl SnapshotBackfillUpstream<ConsumingSnapshot> {
                     Either::Right(input) => Either::Right(input),
                 }
             }
+        }
+    }
+}
+
+/// The upstream of the executor while the snapshot is consumed.
+enum SnapshotPhaseUpstream {
+    Empty,
+    Draining(SnapshotPhaseUpstreamDrain),
+}
+
+impl SnapshotPhaseUpstream {
+    async fn run_future<T, E: Into<StreamExecutorError>>(
+        &mut self,
+        future: impl Future<Output = Result<T, E>>,
+    ) -> StreamExecutorResult<T> {
+        match self {
+            SnapshotPhaseUpstream::Empty => future.await.map_err(Into::into),
+            SnapshotPhaseUpstream::Draining(drain) => drain.run_future(future).await,
+        }
+    }
+
+    async fn stop_draining(
+        self,
+    ) -> StreamExecutorResult<SnapshotBackfillUpstream<ConsumingSnapshot>> {
+        match self {
+            SnapshotPhaseUpstream::Empty => Ok(SnapshotBackfillUpstream::Empty),
+            SnapshotPhaseUpstream::Draining(drain) => {
+                Ok(SnapshotBackfillUpstream::Buffer(drain.stop().await?))
+            }
+        }
+    }
+}
+
+/// Drains the upstream in a separate task while the snapshot is consumed.
+///
+/// The executor runs in the task of its actor, which only polls it when the downstream asks for
+/// the next message, and which also runs the operators that follow it in the actor. While these
+/// operators process the snapshot (for example a join or an aggregation in the same actor), or
+/// while the output of the actor is back-pressured, the executor is not polled at all. Polling the
+/// upstream only from the executor then leaves the upstream actor blocked on its dispatcher, and
+/// the upstream, which is part of the graph of the database, holds the barriers of the whole
+/// database for as long as the job being created is busy.
+///
+/// The data received from the upstream during this phase is discarded anyway (it is read from the
+/// log store afterwards), and the received barriers are only buffered without limit, so a task
+/// that only does that keeps the upstream independent of the progress of the job, as intended for
+/// this phase.
+struct SnapshotPhaseUpstreamDrain {
+    stop_tx: Option<tokio::sync::oneshot::Sender<()>>,
+    handle:
+        Option<tokio::task::JoinHandle<StreamExecutorResult<UpstreamBuffer<ConsumingSnapshot>>>>,
+}
+
+impl SnapshotPhaseUpstreamDrain {
+    fn spawn(buffer: UpstreamBuffer<ConsumingSnapshot>) -> Self {
+        let (stop_tx, stop_rx) = tokio::sync::oneshot::channel();
+        let handle = tokio::spawn(Self::drain(buffer, stop_rx));
+        Self {
+            stop_tx: Some(stop_tx),
+            handle: Some(handle),
+        }
+    }
+
+    async fn drain(
+        mut buffer: UpstreamBuffer<ConsumingSnapshot>,
+        mut stop_rx: tokio::sync::oneshot::Receiver<()>,
+    ) -> StreamExecutorResult<UpstreamBuffer<ConsumingSnapshot>> {
+        loop {
+            // Stopping drops the pending poll of the upstream, which does not lose any message:
+            // the buffer is updated as soon as a message is received.
+            select! {
+                biased;
+                _ = &mut stop_rx => {
+                    break;
+                }
+                result = buffer.consume_until_next_barrier() => {
+                    result?;
+                }
+            }
+        }
+        Ok(buffer)
+    }
+
+    /// Runs the future, and fails as soon as draining the upstream fails.
+    async fn run_future<T, E: Into<StreamExecutorError>>(
+        &mut self,
+        future: impl Future<Output = Result<T, E>>,
+    ) -> StreamExecutorResult<T> {
+        let handle = self
+            .handle
+            .as_mut()
+            .expect("the drain task runs until it is stopped");
+        select! {
+            biased;
+            result = handle => {
+                // The task only ends by itself on error. It is not polled again: the error ends
+                // the executor.
+                Err(Self::exit_error(result))
+            }
+            result = future => {
+                result.map_err(Into::into)
+            }
+        }
+    }
+
+    fn exit_error(
+        result: Result<
+            StreamExecutorResult<UpstreamBuffer<ConsumingSnapshot>>,
+            tokio::task::JoinError,
+        >,
+    ) -> StreamExecutorError {
+        match result {
+            Ok(Ok(_)) => anyhow!("snapshot backfill upstream drain stopped unexpectedly").into(),
+            Ok(Err(e)) => e,
+            Err(e) => anyhow!("snapshot backfill upstream drain failed: {}", e).into(),
+        }
+    }
+
+    /// Stops draining and returns the buffer with the barriers received so far.
+    async fn stop(mut self) -> StreamExecutorResult<UpstreamBuffer<ConsumingSnapshot>> {
+        let stop_tx = self.stop_tx.take().expect("stopped only once");
+        let handle = self.handle.take().expect("stopped only once");
+        // The task has ended by itself on error when the receiver is dropped.
+        let _ = stop_tx.send(());
+        match handle.await {
+            Ok(result) => result,
+            Err(e) => Err(anyhow!("snapshot backfill upstream drain failed: {}", e).into()),
+        }
+    }
+}
+
+impl Drop for SnapshotPhaseUpstreamDrain {
+    fn drop(&mut self) {
+        // The executor is dropped without stopping the drain (error or actor stopped).
+        if let Some(handle) = self.handle.take() {
+            handle.abort();
         }
     }
 }
@@ -1207,7 +1355,9 @@ mod tests {
     };
     use crate::common::table::test_utils::gen_pbtable_with_value_indices;
     use crate::executor::exchange::input::{Input, LocalInput};
-    use crate::executor::exchange::permit::channel_for_test;
+    use crate::executor::exchange::permit::{
+        ChannelMetrics, channel_for_test, channel_with_metrics,
+    };
     use crate::executor::{
         ActorContext, BarrierKind, DispatcherMessage, ExecutorInfo, MergeExecutorUpstream,
     };
@@ -1599,6 +1749,159 @@ mod tests {
         .unwrap();
         assert!(is_finished);
         let _upstream = buffer.start_consuming_upstream();
+    }
+
+    /// While the snapshot is consumed, the upstream must be drained even when the executor is not
+    /// polled, i.e. when the downstream of the scan is busy or back-pressured. Otherwise the
+    /// upstream actor blocks on its dispatcher and holds the barriers of the database graph.
+    #[tokio::test]
+    async fn test_upstream_drained_while_snapshot_output_is_back_pressured() {
+        let source_env = prepare_hummock_test_env().await;
+        source_env.register_table(source_table_pb()).await;
+        let progress_env = prepare_hummock_test_env().await;
+        progress_env.register_table(progress_table_pb()).await;
+
+        let mut source_state_table = source_state_table(source_env.storage.clone()).await;
+        let source_table = source_batch_table(source_env.storage.clone());
+        let progress_state_table = progress_state_table(progress_env.storage.clone()).await;
+
+        let mut epoch = EpochPair::new_test_epoch(test_epoch(1));
+        source_env
+            .storage
+            .start_epoch(epoch.curr, HashSet::from_iter([SOURCE_TABLE_ID]));
+        source_state_table.init_epoch(epoch).await.unwrap();
+        // Rows 1 and 2 are in the snapshot (epoch 3). Epochs 4 to 6 are committed without data
+        // so that the change log can be read up to epoch 6.
+        for values in [&[1][..], &[2], &[], &[], &[], &[]] {
+            commit_insert_epoch(
+                &source_env,
+                &mut source_state_table,
+                &mut epoch,
+                HashSet::from_iter([SOURCE_TABLE_ID]),
+                values,
+            )
+            .await;
+        }
+        start_progress_epochs(&progress_env, 7);
+
+        let barrier_manager = LocalBarrierManager::for_test();
+        let progress = CreateMviewProgressReporter::for_test(barrier_manager.clone());
+        let actor_ctx = ActorContext::for_test(1236);
+        let (barrier_tx, barrier_rx) = unbounded_channel();
+        // Like a real exchange channel, the upstream can only send one barrier ahead of the
+        // receiver.
+        let (upstream_tx, upstream_rx) = channel_with_metrics(
+            crate::executor::exchange::permit::for_test::INITIAL_PERMITS,
+            crate::executor::exchange::permit::for_test::BATCHED_PERMITS,
+            1,
+            ChannelMetrics::for_test(),
+        );
+
+        upstream_tx
+            .send(
+                DispatcherMessage::Barrier(
+                    Barrier::new_test_barrier(test_epoch(5)).into_dispatcher(),
+                )
+                .into(),
+            )
+            .await
+            .unwrap();
+        barrier_tx
+            .send(Barrier::new_test_barrier(test_epoch(1)))
+            .unwrap();
+
+        let mut executor = SnapshotBackfillExecutor::new(
+            source_table,
+            progress_state_table,
+            Some(make_upstream_input(
+                barrier_manager,
+                actor_ctx.clone(),
+                upstream_rx,
+            )),
+            None,
+            vec![0],
+            vec![0],
+            actor_ctx,
+            progress,
+            1024,
+            RateLimit::Disabled,
+            barrier_rx,
+            Arc::new(StreamingMetrics::unused()),
+            Some(test_epoch(3)),
+        )
+        .expect("snapshot backfill executor should be created")
+        .boxed()
+        .execute();
+
+        assert_eq!(
+            expect_barrier_with_timeout(&mut executor, "initial injected barrier")
+                .await
+                .epoch,
+            Barrier::new_test_barrier(test_epoch(1)).epoch
+        );
+        // The executor is suspended on its snapshot chunk: from now on, the downstream does not
+        // poll it.
+        assert_eq!(
+            expect_chunk_with_timeout(&mut executor, "snapshot chunk").await,
+            StreamChunk::from_pretty(
+                " I
+                + 1
+                + 2"
+            )
+        );
+
+        // The upstream keeps emitting data and barriers.
+        for epoch in [6, 7] {
+            timeout(
+                Duration::from_secs(10),
+                upstream_tx
+                    .send(DispatcherMessage::Chunk(StreamChunk::from_pretty(" I\n + 9")).into()),
+            )
+            .await
+            .unwrap_or_else(|_| panic!("upstream chunk before epoch {epoch} not drained"))
+            .unwrap();
+            timeout(
+                Duration::from_secs(10),
+                upstream_tx.send(
+                    DispatcherMessage::Barrier(
+                        Barrier::new_test_barrier(test_epoch(epoch)).into_dispatcher(),
+                    )
+                    .into(),
+                ),
+            )
+            .await
+            .unwrap_or_else(|_| panic!("upstream barrier of epoch {epoch} not drained"))
+            .unwrap();
+        }
+
+        // The snapshot goes on, and the drained upstream barriers are kept for the log store.
+        expect_pending_with_timeout(&mut executor, "snapshot finish barrier 2").await;
+        // Barrier 2 reports the end of the snapshot, barrier 3 ends at the snapshot epoch, and
+        // barrier 4 starts the log store at the snapshot epoch.
+        for epoch in 2..=4 {
+            barrier_tx
+                .send(Barrier::new_test_barrier(test_epoch(epoch)))
+                .unwrap();
+            assert_eq!(
+                expect_barrier_with_timeout(&mut executor, "snapshot barrier")
+                    .await
+                    .epoch,
+                Barrier::new_test_barrier(test_epoch(epoch)).epoch
+            );
+        }
+        // Epochs 5 to 7 are consumed from the log store with the upstream barriers received while
+        // the executor was not polled: the upstream does not need to send anything more.
+        for epoch in 5..=7 {
+            barrier_tx
+                .send(Barrier::new_test_barrier(test_epoch(epoch)))
+                .unwrap();
+            assert_eq!(
+                expect_barrier_with_timeout(&mut executor, "log store barrier")
+                    .await
+                    .epoch,
+                Barrier::new_test_barrier(test_epoch(epoch)).epoch
+            );
+        }
     }
 
     #[tokio::test]
