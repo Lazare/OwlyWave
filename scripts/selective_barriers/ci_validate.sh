@@ -23,6 +23,8 @@
 #   KAFKA_BROKER, KAFKA_CONTAINER      Kafka API and the docker container that has `rpk`
 #   MYSQL_HOST, MYSQL_CONTAINER, MYSQL_PASSWORD   MySQL with row binlog and its container
 #   ROUNDS, SEED          chaos rounds (default 8) and seed (default 4242)
+#   SLT_STALL_MINUTES     an SLT run whose output stays unchanged this long is stopped, with
+#                         the state of the cluster saved in $OUT/stall-<step> (default 40)
 set -uo pipefail
 cd "$(dirname "$0")/../.."
 OUT=${OUT:-$PWD/selbar-out}
@@ -31,6 +33,7 @@ export CARGO_INCREMENTAL=0
 PORT=4577
 ROUNDS=${ROUNDS:-8}
 SEED=${SEED:-4242}
+SLT_STALL_MINUTES=${SLT_STALL_MINUTES:-40}
 
 # Streaming SLT files that fail for reasons unrelated to selective barriers: one needs the `zx`
 # command, the others run after a failed file and find its objects. Any other failure fails the
@@ -76,6 +79,58 @@ fresh() {
 save_logs() {
   mkdir -p "$OUT/logs-$1"
   cp .risingwave/log/*.log "$OUT/logs-$1/" 2>/dev/null || true
+}
+
+# What the cluster is doing: running statements, backfills, and the await trees of the actors
+# and of the barriers in flight.
+dump_state() {
+  local dir="$OUT/stall-$1" q
+  mkdir -p "$dir"
+  for q in 'show processlist' 'select * from rw_catalog.rw_ddl_progress'; do
+    echo "== $q"
+    timeout 30 psql -h localhost -p $PORT -d dev -U root -X -c "$q" 2>&1
+  done >"$dir/state.txt"
+  (
+    set -a
+    . .risingwave/config/risedev-env
+    timeout 120 .risingwave/bin/risingwave/risectl await-tree dump --actor-traces-format text
+  ) >"$dir/await-tree.txt" 2>&1
+  echo "state of the cluster saved in $dir"
+  cut -c1-300 "$dir/state.txt" | head -40
+}
+
+# `./risedev slt <args>` with its output in <log>. A run that writes nothing for
+# SLT_STALL_MINUTES is stopped after saving the state of the cluster: the last line of <log>
+# names the file (or the part of a file) that stalled. Returns the exit code of the run, or 124.
+run_slt() {
+  local name=$1 log=$2 pid size=-1 cur idle=0
+  shift 2
+  # A session of its own, so that the whole process group (cargo make, sqllogictest) can be
+  # stopped.
+  setsid ./risedev slt "$@" >"$log" 2>&1 &
+  pid=$!
+  while kill -0 "$pid" 2>/dev/null; do
+    sleep 20
+    cur=$(stat -c %s "$log" 2>/dev/null || echo 0)
+    if [[ "$cur" != "$size" ]]; then
+      size=$cur
+      idle=0
+      continue
+    fi
+    idle=$((idle + 20))
+    if ((idle >= SLT_STALL_MINUTES * 60)); then
+      echo "FAILED: no SLT progress for $SLT_STALL_MINUTES minutes, stalled at:"
+      sed 's/\x1b\[[0-9;]*m//g' "$log" | tail -2 | cut -c1-300
+      dump_state "$name"
+      kill -TERM -- "-$pid" 2>/dev/null
+      sleep 10
+      kill -KILL -- "-$pid" 2>/dev/null
+      wait "$pid" 2>/dev/null
+      echo "stopped after $SLT_STALL_MINUTES minutes without progress" >>"$log"
+      return 124
+    fi
+  done
+  wait "$pid"
 }
 
 # Fails if a process of the cluster panicked.
@@ -153,8 +208,14 @@ step_after_upgrade() {
 step_streaming() {
   local rc=0 log="$OUT/slt-streaming.log"
   fresh selbar-on || return 1
-  ./risedev slt -p $PORT -d dev './e2e_test/streaming/**/*.slt' >"$log" 2>&1
-  echo "slt exit=$? ok=$(grep -a -c '\[OK\]' "$log") failed=$(grep -a -c '\[FAILED\]' "$log")"
+  run_slt streaming "$log" -p $PORT -d dev './e2e_test/streaming/**/*.slt'
+  local slt_rc=$?
+  echo "slt exit=$slt_rc ok=$(grep -a -c '\[OK\]' "$log") failed=$(grep -a -c '\[FAILED\]' "$log")"
+  [[ $slt_rc -eq 124 ]] && rc=1
+  echo "slowest files:"
+  sed 's/\x1b\[[0-9;]*m//g' "$log" | grep -a -E '^(\[END\] )?e2e_test.* in [0-9]+ ms' \
+    | sed -E 's/^\[END\] //; s/^([^ ]+) .* in ([0-9]+) ms.*/\2 \1/' | sort -rn | head -10 \
+    | awk '{printf "  %5d s  %s\n", $1 / 1000, $2}'
   local failed unexpected=""
   failed=$(sed 's/\x1b\[[0-9;]*m//g' "$log" | grep -a '^failed to run' | sed "s/^failed to run \`\(.*\)\`.*/\1/" | sort -u)
   for file in $failed; do
@@ -184,7 +245,7 @@ step_streaming() {
 step_batch() {
   local rc=0 log="$OUT/slt-batch.log"
   fresh selbar-on || return 1
-  ./risedev slt -p $PORT -d dev './e2e_test/batch/**/*.slt' >"$log" 2>&1 || rc=1
+  run_slt batch "$log" -p $PORT -d dev './e2e_test/batch/**/*.slt' || rc=1
   echo "ok=$(grep -a -c '\[OK\]' "$log") failed=$(grep -a -c '\[FAILED\]' "$log")"
   [[ $rc -eq 0 ]] || sed 's/\x1b\[[0-9;]*m//g' "$log" | grep -a -A25 '^failed to run' | cut -c1-300 | head -80
   save_logs batch
@@ -195,12 +256,12 @@ step_batch() {
 step_udf() {
   local rc=0 log="$OUT/slt-udf.log"
   fresh selbar-on || return 1
-  ./risedev slt -p $PORT -d dev \
+  run_slt udf "$log" -p $PORT -d dev \
     './e2e_test/streaming/impure_expr_materialize.slt' \
     './e2e_test/udf/tests/scalar/javascript.slt' \
     './e2e_test/udf/tests/scalar/python.slt' \
     './e2e_test/udf/tests/scalar/wasm.slt' \
-    './e2e_test/udf/tests/scalar/wasm_volatility.slt' >"$log" 2>&1 || rc=1
+    './e2e_test/udf/tests/scalar/wasm_volatility.slt' || rc=1
   echo "ok=$(grep -a -c '\[OK\]' "$log") failed=$(grep -a -c '\[FAILED\]' "$log")"
   [[ $rc -eq 0 ]] || sed 's/\x1b\[[0-9;]*m//g' "$log" | grep -a -A25 '^failed to run' | cut -c1-300 | head -100
   save_logs udf
@@ -211,7 +272,7 @@ step_udf() {
 step_sink_into_table() {
   local rc=0 log="$OUT/slt-sink-into-table.log"
   fresh selbar-on || return 1
-  ./risedev slt -p $PORT -d dev './e2e_test/sink/sink_into_table/*.slt' >"$log" 2>&1 || rc=1
+  run_slt sink-into-table "$log" -p $PORT -d dev './e2e_test/sink/sink_into_table/*.slt' || rc=1
   echo "ok=$(grep -a -c '\[OK\]' "$log") failed=$(grep -a -c '\[FAILED\]' "$log")"
   [[ $rc -eq 0 ]] || sed 's/\x1b\[[0-9;]*m//g' "$log" | grep -a -A25 '^failed to run' | cut -c1-300 | head -60
   save_logs sink-into-table
