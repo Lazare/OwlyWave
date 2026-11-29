@@ -1,0 +1,6 @@
+# Differential tests run by `proto-streaming-prune-check.yml`: <name> <path under e2e_test, e.g. streaming/x or batch/x> <minutes> [<node config file>].
+# The new rule, and the tests of the rule whose code it extends (`SelfAggregateJoinRule`).
+foldkeystream streaming/fold_key_self_join 60
+foldkeybatch batch/fold_key_self_join 60
+lateral streaming/unnest_lateral_functions 60
+batchunnest batch/plan_reduction_unnest 60
