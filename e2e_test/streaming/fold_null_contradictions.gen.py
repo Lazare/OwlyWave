@@ -16,6 +16,17 @@ P = 'sfnc'
 # (name, columns of the result, query)
 CASES = [
     # Rewritten by the rule.
+    # Never-NULL expressions: `e IS NULL` alone.
+    ('never_null_coalesce', 'id',
+     f"select id from {T} where coalesce(a, 'c') is null"),
+    ('never_null_composition', 'id',
+     f"select id from {T} where concat(b, greatest(substr(coalesce(a, 'c'), 2, 3), b)) is null"),
+    ('never_null_strict', 'id',
+     f"select id from {T} where upper(substr(coalesce(a, 'c'), 2)) || md5(coalesce(b, 'd')) is null"),
+    ('never_null_greatest', 'id',
+     f"select id from {T} where greatest(c, 1) is null"),
+    ('never_null_key', 'x',
+     f"select x from {S} where lower(id) is null"),
     ('coalesce_regexp', 'id',
      f"select id from {T} where coalesce(a, b) is null and coalesce(a, b) ~ '^[a-z]+$'"),
     ('null_key', 'x',

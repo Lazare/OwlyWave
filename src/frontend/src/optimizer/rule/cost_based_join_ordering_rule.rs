@@ -100,6 +100,11 @@ pub(crate) const SEMI_JOIN_FRACTION: f64 = 0.5;
 /// Rows returned by a join on columns that are not a key of either side, per row of the larger
 /// side.
 pub(crate) const NON_KEY_JOIN_FANOUT: f64 = 2.0;
+/// Rows returned by the set-returning functions of a `ProjectSet` per input row.
+const SET_FUNCTION_FANOUT: f64 = 10.0;
+/// Rows returned by a table function in `FROM` (the default of PostgreSQL for a set-returning
+/// function).
+const TABLE_FUNCTION_ROWS: f64 = 1000.0;
 /// Cost of a byte of the left (probe) side of a hash join.
 const PROBE_COST: f64 = 1.0;
 /// Cost of a byte of the right (build) side of a hash join, held in memory.
@@ -706,6 +711,36 @@ impl Estimator<'_> {
         }
         if let Some(join) = plan.as_logical_join() {
             return self.join_estimate(plan, join);
+        }
+        // The nodes that change the number of rows by a factor: the reads are those of the input.
+        let scaled = |input: PlanRef, factor: f64| {
+            let input = self.estimate(&input)?;
+            Some(Estimate {
+                read: input.read,
+                ..Estimate::of_rows_hi(input.rows * factor, input.hi * factor)
+            })
+        };
+        if let Some(project_set) = plan.as_logical_project_set() {
+            // Set-returning functions (`unnest`, `jsonb_array_elements`...): a fixed guess of the
+            // rows per input row.
+            return scaled(project_set.input(), SET_FUNCTION_FANOUT);
+        }
+        if let Some(expand) = plan.as_logical_expand() {
+            // One copy of each row per grouping set.
+            let copies = expand.column_subsets().len().max(1) as f64;
+            return scaled(expand.input(), copies);
+        }
+        if let Some(hop) = plan.as_logical_hop_window() {
+            // One copy of each row per window that holds it: size / slide.
+            let (input, _, slide, size, _, _) = hop.clone().into_parts();
+            let windows = size
+                .exact_div(&slide)
+                .filter(|&n| n > 0)
+                .map_or(1.0, |n| n as f64);
+            return scaled(input, windows);
+        }
+        if plan.as_logical_table_function().is_some() {
+            return Some(Estimate::of_rows(TABLE_FUNCTION_ROWS));
         }
         if let Some(multi_join) = plan.as_logical_multi_join() {
             let graph = self.graph(multi_join, None)?;

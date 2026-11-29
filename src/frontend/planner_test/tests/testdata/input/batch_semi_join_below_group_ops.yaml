@@ -29,6 +29,10 @@
       where att.rid < 1000;
     create view vmix as select distinct on (k) * from
       (select * from va union all select k, doc, ts from eb) s order by k, ts desc;
+    create view vplain as select distinct on (k) * from
+      (select k, ts from ea union all select k, ts from eb) s order by k, ts desc;
+    create view vps as select distinct on (k) k, ts from
+      (select k, ts, jsonb_array_elements(doc) as el from ea) s order by k, ts desc;
     create table ec (id int primary key, k int, ts bigint, doc jsonb, g int);
     create view vc as select k, last_value(doc order by ts) as doc, max(ts) as ts from ec group by k;
     create view vu3 as select distinct on (k) * from
@@ -142,10 +146,43 @@
     select selr.sid, vu3.ts from vu3 join selr on vu3.k = selr.id;
   expected_outputs:
   - batch_plan
-- name: a top-n over a union where one branch only reaches an aggregation - one copy on the union
+- name: a top-n over a union where one branch only reaches an aggregation - a copy below that aggregation only
   before: [tables, setup]
   sql: |
     select selr.sid, vmix.ts from vmix join selr on vmix.k = selr.id;
+  expected_outputs:
+  - batch_plan
+- name: a top-n over a union where no branch reaches a per-group operator - one copy on the union
+  before: [tables, setup]
+  sql: |
+    select selr.sid, vplain.ts from vplain join selr on vplain.k = selr.id;
+  expected_outputs:
+  - batch_plan
+- name: without estimates of the join, statistics of the other side only - a side that reads few rows gets the copy
+  before: [tables, setup]
+  sql: |
+    select selr.sid, vt.ts from vt join selr on vt.k = selr.id;
+  table_row_counts:
+    att: 5000
+    tk: 100
+  expected_outputs:
+  - batch_plan
+- name: without estimates of the join, statistics of the other side only - no copy when it reads many rows
+  before: [tables, setup]
+  sql: |
+    select selr.sid, vt.ts from vt join selr on vt.k = selr.id;
+  table_row_counts:
+    att: 100000
+    tk: 100
+  expected_outputs:
+  - batch_plan
+- name: with estimates through a set-returning function - a side that keeps most rows, no copy
+  before: [tables, setup]
+  sql: |
+    select d.w, vps.ts from vps join d on vps.k = d.u where d.state <> 'x';
+  table_row_counts:
+    ea: 1000000
+    d: 3000000
   expected_outputs:
   - batch_plan
 - name: with estimates - a selective side unique on the key gets the copy

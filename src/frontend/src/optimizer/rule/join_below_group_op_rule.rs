@@ -139,6 +139,7 @@ use risingwave_expr::aggregate::{AggType, PbAggKind};
 use risingwave_expr::window_function::{FrameBounds, WindowFuncKind};
 use risingwave_pb::plan_common::JoinType;
 
+use super::constant_key_join_rule::{SMALL_BROADCAST_ROWS, is_provably_small};
 use super::cost_based_join_ordering_rule::{
     equi_join_columns, estimated_read_rows, estimated_rows, is_read_by_key,
 };
@@ -515,19 +516,27 @@ impl Push {
                 return None;
             }
             if self.copy {
-                // Every branch reaches a per-group operator: one copy below each of them, which
-                // reduces the operators of every branch (a top-n over a union of aggregations on
-                // the key: the aggregations). The copies are identical (the same `T` compared on
-                // the same columns), so that `batch_share_identical_subplans` may compute `T`
-                // once for those in the same stage. Otherwise (some branches only), one semi join
-                // on the union, right below the operator above it (the caller puts it there):
-                // one evaluation of `T` that reduces every branch for that operator.
+                // A copy below the per-group operator of each branch that reaches one and passes
+                // its own test (estimates or bound on the reads): it reduces the operators of that
+                // branch (a top-n over a union of aggregations on the key: the aggregations). A
+                // copy is only a reduction, so the other branches are left as they are. The
+                // copies are identical (the same `T` compared on the same columns), so that
+                // `batch_share_identical_subplans` may compute `T` once for those in the same
+                // stage. When no branch takes one, the caller puts one semi join on the union,
+                // right below the operator above it, if that passes its own test.
                 let inputs = union.inputs();
-                let sunk = inputs
+                let mut sunk_any = false;
+                let branches = inputs
                     .iter()
-                    .map(|branch| self.sink(branch, on))
-                    .collect::<Option<Vec<_>>>()?;
-                return Some(LogicalUnion::create(true, sunk));
+                    .map(|branch| match self.sink(branch, on) {
+                        Some(sunk) => {
+                            sunk_any = true;
+                            sunk
+                        }
+                        None => branch.clone(),
+                    })
+                    .collect();
+                return sunk_any.then(|| LogicalUnion::create(true, branches));
             }
             // The join is put on every branch: each one evaluates the right side.
             if !self.right_stable {
@@ -583,12 +592,21 @@ impl Push {
         let input = op.input.clone();
         let input_len = input.schema().len();
         let on = self.remap(on, left_len, input_len, |c| op.input_of(c).unwrap());
-        if !self.worth_pushing(&input, &on, full_key) {
-            return None;
-        }
-        let below = self
-            .sink(&input, &on)
-            .unwrap_or_else(|| self.plain_join(&input, &on));
+        let below = if self.copy {
+            // A copy: a lower placement (below the operators of the branches of a union, each
+            // with its own test) first, else right below this operator if that passes its test.
+            match self.sink(&input, &on) {
+                Some(below) => below,
+                None if self.worth_pushing(&input, &on, full_key) => self.plain_join(&input, &on),
+                None => return None,
+            }
+        } else {
+            if !self.worth_pushing(&input, &on, full_key) {
+                return None;
+            }
+            self.sink(&input, &on)
+                .unwrap_or_else(|| self.plain_join(&input, &on))
+        };
         let right_len = self.right_len();
 
         if let Some(agg) = left.as_logical_agg() {
@@ -651,6 +669,20 @@ impl Push {
         Some(new_op)
     }
 
+    /// The bound of a copy without estimates of the join (`T` cheap by its shape): when the tables
+    /// of `T` have statistics, `T` must read at most [`SELECTIVE_JOIN_RATIO`] of the rows that the
+    /// input of the operator reads, or be provably small (at most `SMALL_BROADCAST_ROWS` rows, as
+    /// for the broadcast of a cross join). Without statistics of `T`, its shape decides.
+    fn reads_little_without_estimates(&self, input: &PlanRef) -> bool {
+        let Some(read) = estimated_read_rows(&self.right) else {
+            return true;
+        };
+        read <= SMALL_BROADCAST_ROWS as f64
+            || is_provably_small(&self.right)
+            || estimated_read_rows(input)
+                .is_some_and(|input_read| read <= SELECTIVE_JOIN_RATIO * input_read)
+    }
+
     /// Whether the join is worth computing below a per-group operator of input `input`.
     fn worth_pushing(&self, input: &PlanRef, on: &Condition, full_key: bool) -> bool {
         // A semi join keeps at most the rows that the inner join outputs: its estimate is that of
@@ -671,7 +703,9 @@ impl Push {
                         || estimated_read_rows(&self.right)
                             .is_some_and(|read| read <= rows - joined_rows))
             }
-            _ if self.copy => self.right_cheap && full_key,
+            _ if self.copy => {
+                self.right_cheap && full_key && self.reads_little_without_estimates(input)
+            }
             _ => self.right_restricted && full_key,
         }
     }

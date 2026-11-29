@@ -5,3 +5,5 @@ bcjbatch batch/broadcast_cross_join 45
 narrowgroupops streaming/narrow_value_group_ops 60
 tfbatch batch/topn_followups 75
 tfstream streaming/topn_followups 60
+fncbatch batch/fold_null_contradictions 60
+fncstream streaming/fold_null_contradictions 60
