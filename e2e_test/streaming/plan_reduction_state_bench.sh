@@ -8,8 +8,10 @@
 # (uploaded with the logs of the job) and to the summary of the job. It never fails on the numbers.
 set -euo pipefail
 
-N=${STATE_BENCH_ROWS:-200000}
-NF=${STATE_BENCH_FOLD_ROWS:-100000}
+# The debug build of the job backfills about 60 rows of 1.3 KB per second through four joins:
+# 200k rows took an hour per view. The state is linear in the rows, so the sizes are scaled down.
+N=${STATE_BENCH_ROWS:-20000}
+NF=${STATE_BENCH_FOLD_ROWS:-20000}
 OUT_DIR=${RUNNER_TEMP:-/tmp}/e2e
 mkdir -p "$OUT_DIR"
 OUT=$OUT_DIR/state_bench.txt
@@ -31,7 +33,7 @@ sql "create table sb_a (aid int primary key, rid int, x varchar)"
 sql "create table sb_b (bid int primary key, rid int, y varchar)"
 sql "create table sb_c (cid int primary key, rid int, z int)"
 sql "create table sb_d (did int primary key, rid int, w int)"
-step=50000
+step=10000
 for ((lo = 1; lo <= N; lo += step)); do
   hi=$((lo + step - 1)); [ $hi -gt $N ] && hi=$N
   sql "insert into sb_r select i, md5(i::varchar), md5((i + 1)::varchar), md5((i + 2)::varchar),
@@ -71,70 +73,53 @@ fold() { # $1: array column, $2: carried columns
 }
 
 OFF="set streaming_group_key_star_joins = false; set streaming_unnest_lateral_functions = false; set streaming_fold_key_self_join = false"
+# One line per materialized view, written as soon as it is measured (a run that hits its time
+# limit keeps the lines of the views done before), and the view dropped after.
+log "mv | seconds to create | internal tables | internal bytes | mv table bytes | mv rows | joins | full joins"
 mv() { # $1: name, $2: settings, $3: query
   sql "$OFF; $2; explain create materialized view $1 as $3" > "$OUT_DIR/plan_$1.txt"
   local start=$(date +%s)
   sql "$OFF; $2; create materialized view $1 as $3"
-  log "created $1 in $(( $(date +%s) - start )) s"
+  local took=$(( $(date +%s) - start ))
+  sql "flush"
+  # The statistics follow the committed versions: wait until they stop changing.
+  local q="select count(it.id), coalesce(sum(s.total_key_size + s.total_value_size), 0),
+      (select coalesce(sum(t.total_key_size + t.total_value_size), 0) from rw_table_stats t where t.id = m.id)
+    from rw_materialized_views m left join rw_internal_tables it on it.job_id = m.id
+    left join rw_table_stats s on s.id = it.id where m.name = '$1' group by m.id"
+  local prev=x cur
+  for _ in $(seq 1 12); do
+    sleep 5
+    cur=$(sql "$q")
+    [ "$cur" = "$prev" ] && break
+    prev=$cur
+  done
+  sql "select it.name, coalesce(s.total_key_count, 0), coalesce(s.total_key_size + s.total_value_size, 0)
+    from rw_materialized_views m join rw_internal_tables it on it.job_id = m.id
+    left join rw_table_stats s on s.id = it.id where m.name = '$1' order by it.name" > "$OUT_DIR/tables_$1.txt"
+  local rows=$(sql "select count(*) from $1")
+  local joins=$(grep -c 'Join' "$OUT_DIR/plan_$1.txt" || true)
+  local full=$(grep -c 'FullOuter' "$OUT_DIR/plan_$1.txt" || true)
+  log "$1 | $took | $cur | $rows | $joins | $full"
+  sql "drop materialized view $1"
 }
 
 mv sb_star_wide_off "select 1" "$STAR_WIDE"
 mv sb_star_wide_on "set streaming_group_key_star_joins = true" "$STAR_WIDE"
-mv sb_star_wide_noarr_off "select 1" "$STAR_WIDE_NOARR"
-mv sb_star_wide_noarr_on "set streaming_group_key_star_joins = true" "$STAR_WIDE_NOARR"
 mv sb_star_narrow_off "select 1" "$STAR_NARROW"
 mv sb_star_narrow_on "set streaming_group_key_star_joins = true" "$STAR_NARROW"
 for e in 1 3; do
   mv sb_fold_wide_e${e}_unfolded "select 1" "$(fold arr$e 't.s, t.doc')"
   mv sb_fold_wide_e${e}_first "set streaming_unnest_lateral_functions = true" "$(fold arr$e 't.s, t.doc')"
-  mv sb_fold_wide_e${e}_extended "set streaming_fold_key_self_join = true" "$(fold arr$e 't.s, t.doc')"
   mv sb_fold_narrow_e${e}_unfolded "select 1" "$(fold arr$e 't.s')"
   mv sb_fold_narrow_e${e}_extended "set streaming_fold_key_self_join = true" "$(fold arr$e 't.s')"
 done
-sql "flush"
-
-# The statistics follow the committed versions: wait until they stop changing.
-STATS="select coalesce(sum(total_key_size + total_value_size), 0) from rw_table_stats"
-prev=-1
-for _ in $(seq 1 30); do
-  sleep 10
-  cur=$(sql "$STATS")
-  [ "$cur" = "$prev" ] && break
-  prev=$cur
-done
-
-log ""
-log "## State per materialized view (bytes of keys and values from rw_table_stats)"
-log "mv | internal tables | internal bytes | mv table bytes | joins in plan"
-sql "select m.name, count(it.id),
-       coalesce(sum(s.total_key_size + s.total_value_size), 0),
-       (select coalesce(sum(t.total_key_size + t.total_value_size), 0) from rw_table_stats t where t.id = m.id)
-     from rw_materialized_views m
-     left join rw_internal_tables it on it.job_id = m.id
-     left join rw_table_stats s on s.id = it.id
-     where m.name like 'sb_%' group by m.name, m.id order by m.name" | while read -r line; do
-  name=${line%% |*}
-  joins=$(grep -c 'Join' "$OUT_DIR/plan_$name.txt" || true)
-  log "$line | $joins"
-done
-log ""
-log "## Internal tables of each materialized view"
-sql "select m.name, it.name, coalesce(s.total_key_count, 0), coalesce(s.total_key_size + s.total_value_size, 0)
-     from rw_materialized_views m join rw_internal_tables it on it.job_id = m.id
-     left join rw_table_stats s on s.id = it.id
-     where m.name like 'sb_%' order by m.name, it.name" | tee -a "$OUT"
-log ""
-log "## Rows of each materialized view"
-for name in $(sql "select name from rw_materialized_views where name like 'sb_%' order by name"); do
-  log "$name | $(sql "select count(*) from $name")"
-done
+mv sb_star_wide_noarr_off "select 1" "$STAR_WIDE_NOARR"
+mv sb_star_wide_noarr_on "set streaming_group_key_star_joins = true" "$STAR_WIDE_NOARR"
 
 if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
   { echo '## State benchmark'; echo '```'; cat "$OUT"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
 fi
 
-for name in $(sql "select name from rw_materialized_views where name like 'sb_%'"); do
-  sql "drop materialized view $name"
-done
 for t in sb_t sb_items sb_d sb_c sb_b sb_a sb_n sb_r; do sql "drop table $t"; done
 echo "state benchmark done"
