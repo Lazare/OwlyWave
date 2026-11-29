@@ -413,6 +413,8 @@ pub(crate) fn gen_create_mv_graph(
             || config.streaming_merge_stacked_aggregations()
             || config.streaming_share_identical_subplans()
             || config.streaming_unnest_lateral_functions()
+            // Rule `SelfAggregateJoinRule`, extended form.
+            || config.streaming_fold_key_self_join()
             // Rule `UnionScanShareRule`.
             || config.streaming_share_union_scans()
             // Rule `StatusLadderCaseRule`.

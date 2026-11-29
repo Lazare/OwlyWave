@@ -373,6 +373,14 @@ pub struct SessionConfig {
     #[parameter(default = false, flags = "SESSION_INIT")]
     batch_unnest_lateral_functions: bool,
 
+    /// In a batch query, compute on each row of a relation (a table, or a shared sub-plan with a
+    /// proven unique key) an aggregation of rows derived from it, grouped by its key, that the
+    /// relation is joined back with on that key: the relation is read once and the join is
+    /// removed, also through two stacked aggregations and with `DISTINCT` aggregates. Defaults to
+    /// false.
+    #[parameter(default = false, flags = "SESSION_INIT")]
+    batch_fold_key_self_join: bool,
+
     /// In a batch query, join once, above a `UNION ALL`, the relation that several of its branches
     /// join on the same columns: the relation is read once. Defaults to false.
     #[parameter(default = false, flags = "SESSION_INIT")]
@@ -435,6 +443,14 @@ pub struct SessionConfig {
     /// re-reading the outer side to build the set of its distinct values. Defaults to false.
     #[parameter(default = false, flags = "SESSION_INIT")]
     streaming_unnest_lateral_functions: bool,
+
+    /// In the plan of a new streaming job, compute on each row of a relation (a table, or a shared
+    /// sub-plan with a proven unique key) an aggregation of rows derived from it, grouped by its
+    /// key, that the relation is joined back with on that key: the relation is read once and the
+    /// join, which kept both copies of the rows in its state, is removed, also through two stacked
+    /// aggregations and with `DISTINCT` aggregates. Defaults to false.
+    #[parameter(default = false, flags = "SESSION_INIT")]
+    streaming_fold_key_self_join: bool,
 
     /// In the plan of a new streaming job, read once, in a shared scan, a table that several
     /// branches of a union scan below a join, a table function or anything else: each branch

@@ -405,6 +405,16 @@ static BATCH_SELF_AGGREGATE_JOIN: LazyLock<OptimizationStage> = LazyLock::new(||
     )
 });
 
+// `batch_fold_key_self_join`: the extended form of `SelfAggregateJoinRule`, see
+// `STREAM_FOLD_KEY_SELF_JOIN`.
+static BATCH_FOLD_KEY_SELF_JOIN: LazyLock<OptimizationStage> = LazyLock::new(|| {
+    OptimizationStage::new(
+        "Batch Fold Key Self Join",
+        vec![SelfAggregateJoinRule::create_folding_for_batch()],
+        ApplyOrder::BottomUp,
+    )
+});
+
 // `batch_factor_union_join`: rule `CommonJoinOverUnionRule`.
 static BATCH_FACTOR_UNION_JOIN: LazyLock<OptimizationStage> = LazyLock::new(|| {
     OptimizationStage::new(
@@ -508,6 +518,17 @@ static STREAM_SELF_AGGREGATE_JOIN: LazyLock<OptimizationStage> = LazyLock::new(|
     OptimizationStage::new(
         "Stream Self Aggregate Join",
         vec![SelfAggregateJoinRule::create()],
+        ApplyOrder::BottomUp,
+    )
+});
+
+// `streaming_fold_key_self_join`: the extended form of `SelfAggregateJoinRule` (a shared relation
+// with a proven unique key, two stacked aggregations, `DISTINCT` aggregates), in place of
+// `STREAM_SELF_AGGREGATE_JOIN` when both variables are set.
+static STREAM_FOLD_KEY_SELF_JOIN: LazyLock<OptimizationStage> = LazyLock::new(|| {
+    OptimizationStage::new(
+        "Stream Fold Key Self Join",
+        vec![SelfAggregateJoinRule::create_folding()],
         ApplyOrder::BottomUp,
     )
 });
@@ -1837,15 +1858,23 @@ impl LogicalOptimizer {
 
         // A table joined back on its key with an aggregation, grouped by that key, of rows derived
         // from itself (`streaming_unnest_lateral_functions`): the aggregation is evaluated on each
-        // row of the table, which is read once.
-        if ctx
-            .session_ctx()
-            .config()
-            .streaming_unnest_lateral_functions()
+        // row of the table, which is read once. With `streaming_fold_key_self_join`, the extended
+        // form of the rule instead: a shared relation with a proven unique key, two stacked
+        // aggregations, `DISTINCT` aggregates.
+        let fold_key_self_join = ctx.session_ctx().config().streaming_fold_key_self_join();
+        if (fold_key_self_join
+            || ctx
+                .session_ctx()
+                .config()
+                .streaming_unnest_lateral_functions())
             && !ctx.is_stream_prune_baseline()
         {
             let applied_before = ctx.total_rule_applied();
-            plan = plan.optimize_by_rules(&STREAM_SELF_AGGREGATE_JOIN)?;
+            plan = plan.optimize_by_rules(if fold_key_self_join {
+                &STREAM_FOLD_KEY_SELF_JOIN
+            } else {
+                &STREAM_SELF_AGGREGATE_JOIN
+            })?;
             let applied = ctx.total_rule_applied() - applied_before;
             if applied > 0 {
                 ctx.add_stream_prune_rule_applied(applied);
@@ -2365,7 +2394,9 @@ impl LogicalOptimizer {
         //   on the same columns is joined once above the union (`CommonJoinOverUnionRule`).
         // - `batch_unnest_lateral_functions`: a table joined back on its key with an aggregation
         //   of rows derived from itself computes the aggregation on its own rows
-        //   (`SelfAggregateJoinRule`).
+        //   (`SelfAggregateJoinRule`); `batch_fold_key_self_join`: its extended form, in place of
+        //   it when both variables are set (a shared relation with a proven unique key, two
+        //   stacked aggregations, `DISTINCT` aggregates).
         // - `batch_merge_union_scans`: the table that several branches of a `UNION ALL` read,
         //   each with its own filter and projection, is read once (`UnionScanMergeRule`).
         for (enabled, stage) in [
@@ -2374,7 +2405,12 @@ impl LogicalOptimizer {
                 &BATCH_FACTOR_UNION_JOIN,
             ),
             (
-                ctx.session_ctx().config().batch_unnest_lateral_functions(),
+                ctx.session_ctx().config().batch_fold_key_self_join(),
+                &BATCH_FOLD_KEY_SELF_JOIN,
+            ),
+            (
+                ctx.session_ctx().config().batch_unnest_lateral_functions()
+                    && !ctx.session_ctx().config().batch_fold_key_self_join(),
                 &BATCH_SELF_AGGREGATE_JOIN,
             ),
             (
