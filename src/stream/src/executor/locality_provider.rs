@@ -201,11 +201,12 @@ pub struct LocalityProviderExecutor<S: StateStore> {
     ///
     /// The upstream chunks received during the backfill are buffered in memory, and applied at the
     /// barrier: the rows that the snapshot has passed already are forwarded, and all of them are
-    /// written to the state table, where the snapshot reads the other ones. Between two barriers,
-    /// the upstream of a job being created can send a very large amount of data (the replay of the
-    /// change log of a whole checkpoint interval by a snapshot backfill, or the data of a source
-    /// while the barriers of the database are delayed), which the memory of the buffer must not
-    /// depend on.
+    /// written to the state table, where the snapshot reads the other ones. When live data reaches
+    /// the locality provider during its backfill (the scans of a job created with arrangement
+    /// backfill forward the upstream once they are done), the buffer holds everything the
+    /// upstream sends between two barriers, without limit while the barriers of the database are
+    /// delayed. With snapshot backfill, the backfill of the locality provider runs before the
+    /// replay of the change log, and the buffer stays empty.
     ///
     /// Applying the buffer before the barrier is the same as at the barrier, except that the
     /// state table is flushed within the epoch so that the new snapshot stream reads the written
