@@ -1695,6 +1695,15 @@ pub(crate) fn estimated_rows(plan: &PlanRef) -> Option<f64> {
     })
 }
 
+/// The rows read to produce `plan` (the rows of the tables it scans, before their filters, when it
+/// does not read them by key), or `None` without estimates (`batch_semi_join_below_group_ops`: the
+/// cost of evaluating a relation once more).
+pub(crate) fn estimated_read_rows(plan: &PlanRef) -> Option<f64> {
+    with_estimator(&plan.ctx(), |estimator| {
+        estimator.input_estimate(plan).map(|estimate| estimate.read)
+    })
+}
+
 /// The rows of the table that `scan` reads, by the statistics, or `None` without statistics
 /// (`batch_broadcast_cross_join`: a table known to be small).
 pub(crate) fn table_rows(scan: &LogicalScan) -> Option<f64> {

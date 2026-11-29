@@ -92,6 +92,7 @@ impl PredicatePushdown for LogicalDedup {
                 predicate,
                 self.dedup_cols(),
                 self.schema(),
+                false,
             );
             return gen_filter_and_pushdown(self, kept, pushed, ctx);
         }

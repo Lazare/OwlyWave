@@ -39,3 +39,5 @@ without conflicts. Each file gives:
 | [hash-agg-spill-reload-memory.md](hash-agg-spill-reload-memory.md) | spilled aggregation states reloaded beyond the memory limit | upstream |
 | [mv-selection-hidden-columns.md](mv-selection-hidden-columns.md) | materialized view selection read a hidden column (panic in debug builds) | upstream |
 | [last-seen-value-reordering.md](last-seen-value-reordering.md) | a column determined by the group key kept a stale value when the changes of an update reached the aggregation through different actors | upstream |
+| [semi-join-copy-nondeterministic-side.md](semi-join-copy-nondeterministic-side.md) | semi join copy below a per-group operator of a side that two evaluations may compute differently (`LIMIT` without order, `random()`, unordered `DISTINCT ON`) | fork |
+| [group-key-filter-below-offset.md](group-key-filter-below-offset.md) | conjunct that may fail pushed below a top-n per group with an offset (error on a valid query) | fork |

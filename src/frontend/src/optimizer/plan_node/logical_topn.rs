@@ -294,10 +294,14 @@ impl PredicatePushdown for LogicalTopN {
         // `batch_push_filters_below_group_topn`, `streaming_push_filters_below_group_topn`: the
         // conjuncts that read only group columns keep or remove whole groups.
         if self.ctx().filters_below_group_topn() {
+            // With an offset (or no row at all), a group may output nothing: only the conjuncts
+            // that cannot fail move below.
+            let may_skip_groups = self.offset() > 0 || self.limit_attr().limit() == 0;
             let (kept, pushed) = crate::optimizer::rule::split_group_key_conjuncts(
                 predicate,
                 self.group_key(),
                 self.schema(),
+                may_skip_groups,
             );
             return gen_filter_and_pushdown(self, kept, pushed, ctx);
         }

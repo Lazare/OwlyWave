@@ -62,10 +62,14 @@
 //! of the rows. With estimates of both (statistics and, with
 //! `batch_cardinality_feedback_learning`, the learned ratios), the join is pushed when its
 //! estimated output is at most [`SELECTIVE_JOIN_RATIO`] of the input of the operator. Without
-//! them, only when `T` is restricted (a filter, a scan predicate, a semi join or a limit somewhere
-//! in it) and the condition equates every column of `G` with a column of `T`. An aggregation is
-//! never pushed below an inner join with a whole table without filter, where
+//! them, only when `T` is restricted (a filter, a scan predicate or a semi join somewhere in it,
+//! see [`is_restricted`]: a conjunct `IS NOT NULL`, which the planner derives on join keys, and a
+//! limit do not count) and the condition equates every column of `G` with a column of `T`. An
+//! aggregation is never pushed below an inner join with a whole table without filter, where
 //! `AggJoinTransposeRule` (`batch_push_agg_below_join`) does the opposite.
+//!
+//! Through a `UNION ALL`, the join is put on every branch, which then evaluates `T` once each:
+//! only when every column of `T` is the same in every evaluation (see [`unstable_columns`]).
 //!
 //! Batch only. In a streaming job the join below the operator would keep every input row of the
 //! operator in its state, instead of one row (or one aggregated value) per group: not a reduction
@@ -95,23 +99,48 @@
 //! above matches with some row `r` (`on(l, r)`) belongs to a group whose rows satisfy `c` with the
 //! same `r` (`c` reads only group columns of `l`): its group is kept. A group that the copy drops
 //! has no row `r` with `c`, hence none with `on`: the join above drops its rows anyway. The join
-//! above sees the same rows that it keeps, and outputs the same result. `T` is read twice (the
-//! copy and the join); the copy is pushed under the same conditions of selectivity as the join.
+//! above sees the same rows that it keeps, and outputs the same result.
+//!
+//! `T` is evaluated twice (the copy and the join), and the argument above needs, for every row `r`
+//! of the evaluation that the join reads, a row of the copy's evaluation equal to `r` on the
+//! columns that `c` compares. So the copy is only made when `T` is deterministic on those columns
+//! ([`unstable_columns`]): no impure expression anywhere in `T`, no limit or top-n of the whole
+//! input, no top-n per group, deduplication or window function without a total order whose
+//! arbitrary columns are read in `T` or compared, no order-sensitive aggregate (`first_value`,
+//! `string_agg`, a sum of floats...) read in the same way, and only table scans (one snapshot per
+//! query), constant rows and the usual relational operators. Otherwise two evaluations may differ
+//! (`LIMIT` without `ORDER BY`, `random()`, an unordered `DISTINCT ON`), and the copy may drop a
+//! group that the join above matches: a result that no single evaluation of `T` gives.
+//!
+//! Cost. The copy is one more evaluation of `T`; it pays when it removes more rows from the input
+//! of the operator than `T` reads. With estimates: the estimated output of the copy is at most
+//! [`SELECTIVE_JOIN_RATIO`] of the input of the operator, and the rows that `T` reads are at most
+//! the rows that the copy removes (`input - joined`). Without estimates, `T` must be cheap by its
+//! shape ([`is_cheap`]): at most two scans, no aggregation, top-n, window or union (so no copy
+//! inside it), each scan restricted itself or reached by an equi-join from a restricted one.
+//! One copy per join and `T`: when the descent would put a copy on several branches of a
+//! `UNION ALL`, one semi join goes on the union instead (right below the operator above it); a
+//! copy already made (found by the tables that its `T` scans, which survive the column pruning
+//! and the predicate pushdown) is not made again.
 
-use std::collections::BTreeSet;
+use std::cell::RefCell;
+use std::collections::{BTreeSet, HashSet};
+use std::sync::Mutex;
 
+use fixedbitset::FixedBitSet;
 use risingwave_common::types::DataType;
-use risingwave_expr::aggregate::PbAggKind;
+use risingwave_expr::aggregate::{AggType, PbAggKind};
+use risingwave_expr::window_function::{FrameBounds, WindowFuncKind};
 use risingwave_pb::plan_common::JoinType;
 
-use super::cost_based_join_ordering_rule::estimated_rows;
+use super::cost_based_join_ordering_rule::{estimated_read_rows, estimated_rows};
 use super::never_true_predicate_rule::is_simple_type;
 use super::prelude::{PlanRef, *};
-use super::unique_key_simplify_rule::is_unique_on_compared_columns;
-use crate::expr::{Expr, ExprImpl, ExprRewriter, InputRef};
+use super::unique_key_simplify_rule::{is_unique_on_compared_columns, unique_keys_of};
+use crate::expr::{Expr, ExprImpl, ExprRewriter, ExprType, InputRef};
 use crate::optimizer::plan_node::generic::{GenericPlanRef, PlanAggCall};
 use crate::optimizer::plan_node::{
-    LogicalAgg, LogicalFilter, LogicalJoin, LogicalProject, LogicalUnion, PlanTreeNode,
+    LogicalAgg, LogicalFilter, LogicalJoin, LogicalProject, LogicalUnion, PlanNodeId, PlanTreeNode,
     PlanTreeNodeBinary, PlanTreeNodeUnary,
 };
 use crate::utils::Condition;
@@ -129,6 +158,9 @@ pub struct JoinBelowGroupOpRule {
     /// `batch_semi_join_below_group_ops`: a semi join copy of an inner join goes below the
     /// operator, when the join itself does not.
     copy_semi_join: bool,
+    /// The semi join copies made by this rule (one rule per stage): the join rule does not push
+    /// them further down, into the branches of a union for example (one copy per join and `T`).
+    copies: Mutex<HashSet<PlanNodeId>>,
 }
 
 impl JoinBelowGroupOpRule {
@@ -136,6 +168,7 @@ impl JoinBelowGroupOpRule {
         Box::new(JoinBelowGroupOpRule {
             push_join,
             copy_semi_join,
+            copies: Mutex::new(HashSet::new()),
         })
     }
 }
@@ -149,16 +182,21 @@ impl Rule<Logical> for JoinBelowGroupOpRule {
         let pushed = if self.push_join {
             match join.join_type() {
                 JoinType::Inner => push_left(join).or_else(|| push_left(&swap(join))),
-                JoinType::LeftSemi => push_left(join),
+                JoinType::LeftSemi if !self.copies.lock().unwrap().contains(&plan.id()) => {
+                    push_left(join)
+                }
                 _ => None,
             }
         } else {
             None
         };
         pushed.or_else(|| {
-            (self.copy_semi_join && join.join_type() == JoinType::Inner)
-                .then(|| copy_semi_left(join).or_else(|| copy_semi_left(&swap(join))))
-                .flatten()
+            if !self.copy_semi_join || join.join_type() != JoinType::Inner {
+                return None;
+            }
+            let (copied, copies) = copy_semi_left(join).or_else(|| copy_semi_left(&swap(join)))?;
+            self.copies.lock().unwrap().extend(copies);
+            Some(copied)
         })
     }
 }
@@ -195,10 +233,14 @@ fn push_left(join: &LogicalJoin) -> Option<PlanRef> {
     let inner = join.join_type() == JoinType::Inner;
     let push = Push {
         join_type: join.join_type(),
+        copy: false,
         right_types: right.schema().data_types(),
         right_restricted: is_restricted(&right),
+        right_cheap: false,
+        right_stable: unstable_columns(&right).is_some_and(|unstable| unstable.is_clear()),
         right_whole_table: reads_whole_table(&right),
         right,
+        made: RefCell::new(vec![]),
     };
     // A group meets at most one row of the other side.
     if inner && !is_unique_on_compared_columns(join).1 {
@@ -216,11 +258,15 @@ fn push_left(join: &LogicalJoin) -> Option<PlanRef> {
 
 /// `batch_semi_join_below_group_ops`: the inner join with, below the per-group operators of its
 /// left side, a left semi join with its right side on the equalities of its condition between a
-/// column of each side (all of them, or else one alone). See the module documentation.
-fn copy_semi_left(join: &LogicalJoin) -> Option<PlanRef> {
+/// column of each side (all of them, or else one alone), and the semi joins made. See the module
+/// documentation.
+fn copy_semi_left(join: &LogicalJoin) -> Option<(PlanRef, Vec<PlanNodeId>)> {
     let left = join.left();
     let right = join.right();
     let left_len = left.schema().len();
+    // `T` is evaluated twice: the columns that the copy compares must be the same in both
+    // evaluations.
+    let unstable = unstable_columns(&right)?;
     let equalities: Vec<ExprImpl> = join
         .on()
         .conjunctions
@@ -228,19 +274,27 @@ fn copy_semi_left(join: &LogicalJoin) -> Option<PlanRef> {
         .filter(|expr| {
             expr.as_eq_cond()
                 .or_else(|| expr.as_is_not_distinct_from_cond())
-                .is_some_and(|(a, b)| a.index() < left_len && b.index() >= left_len)
+                .is_some_and(|(a, b)| {
+                    a.index() < left_len
+                        && b.index() >= left_len
+                        && !unstable.contains(b.index() - left_len)
+                })
         })
         .cloned()
         .collect();
-    if equalities.is_empty() || has_semi_copy(&left, &right) {
+    if equalities.is_empty() || has_semi_copy(&left, &scanned_tables(&right)) {
         return None;
     }
     let push = Push {
         join_type: JoinType::LeftSemi,
+        copy: true,
         right_types: right.schema().data_types(),
         right_restricted: is_restricted(&right),
+        right_cheap: is_cheap(&right),
+        right_stable: unstable.is_clear(),
         right_whole_table: reads_whole_table(&right),
         right: right.clone(),
+        made: RefCell::new(vec![]),
     };
     let mut candidates = vec![equalities.clone()];
     if equalities.len() > 1 {
@@ -250,23 +304,25 @@ fn copy_semi_left(join: &LogicalJoin) -> Option<PlanRef> {
     let sunk = candidates
         .into_iter()
         .find_map(|conjunctions| push.sink(&left, &Condition { conjunctions }))?;
-    Some(
-        LogicalJoin::with_output_indices(
-            sunk,
-            right,
-            JoinType::Inner,
-            join.on().clone(),
-            join.output_indices().clone(),
-        )
-        .into(),
+    let copied = LogicalJoin::with_output_indices(
+        sunk,
+        right,
+        JoinType::Inner,
+        join.on().clone(),
+        join.output_indices().clone(),
     )
+    .into();
+    Some((copied, push.made.into_inner()))
 }
 
-/// Whether `plan` already holds, through projections, filters, unions and per-group operators, a
-/// left semi join with `right`: a copy made before, not made again.
-fn has_semi_copy(plan: &PlanRef, right: &PlanRef) -> bool {
+/// Whether `plan` already holds, through projections, filters, unions, per-group operators and
+/// other semi joins, a left semi join whose right side scans the tables `tables`: a copy made
+/// before, not made again. The tables that a relation scans are its fingerprint: the column
+/// pruning and the predicate pushdown change the copy after it is made, not the tables it reads.
+fn has_semi_copy(plan: &PlanRef, tables: &[u32]) -> bool {
     if let Some(join) = plan.as_logical_join() {
-        return join.join_type() == JoinType::LeftSemi && join.right() == *right;
+        return join.join_type() == JoinType::LeftSemi
+            && (scanned_tables(&join.right()) == tables || has_semi_copy(&join.left(), tables));
     }
     if plan.as_logical_project().is_some()
         || plan.as_logical_filter().is_some()
@@ -276,22 +332,48 @@ fn has_semi_copy(plan: &PlanRef, right: &PlanRef) -> bool {
         return plan
             .inputs()
             .iter()
-            .any(|input| has_semi_copy(input, right));
+            .any(|input| has_semi_copy(input, tables));
     }
     false
+}
+
+/// The ids of the tables that `plan` scans, sorted, with repetitions.
+fn scanned_tables(plan: &PlanRef) -> Vec<u32> {
+    fn collect(plan: &PlanRef, tables: &mut Vec<u32>) {
+        if let Some(scan) = plan.as_logical_scan() {
+            tables.push(scan.table().id.as_raw_id());
+        }
+        for input in plan.inputs() {
+            collect(&input, tables);
+        }
+    }
+    let mut tables = vec![];
+    collect(plan, &mut tables);
+    tables.sort_unstable();
+    tables
 }
 
 /// What stays the same while the join goes down its left side.
 struct Push {
     /// `Inner` or `LeftSemi`.
     join_type: JoinType,
+    /// Whether the join is a semi join copy of an inner join that stays above
+    /// (`batch_semi_join_below_group_ops`).
+    copy: bool,
     /// The right side.
     right: PlanRef,
     right_types: Vec<DataType>,
     /// Whether the right side is restricted (see [`is_restricted`]).
     right_restricted: bool,
+    /// Whether the right side is cheap to evaluate once more (see [`is_cheap`]), for a copy.
+    right_cheap: bool,
+    /// Whether every column of the right side is the same in every evaluation of it (see
+    /// [`unstable_columns`]): the join may then be put on every branch of a union.
+    right_stable: bool,
     /// Whether the right side reads a whole table without filter.
     right_whole_table: bool,
+    /// The joins made by [`Self::plain_join`].
+    made: RefCell<Vec<PlanNodeId>>,
 }
 
 /// A per-group operator: its input, and the columns it groups by, as pairs (output column, input
@@ -388,7 +470,10 @@ impl Push {
 
     /// The join of `left` with the right side as it is, with all the columns of both sides.
     fn plain_join(&self, left: &PlanRef, on: &Condition) -> PlanRef {
-        LogicalJoin::new(left.clone(), self.right.clone(), self.join_type, on.clone()).into()
+        let join: PlanRef =
+            LogicalJoin::new(left.clone(), self.right.clone(), self.join_type, on.clone()).into();
+        self.made.borrow_mut().push(join.id());
+        join
     }
 
     /// The join of `left` with the right side on `on` (over the columns of `left`, then of the
@@ -419,6 +504,29 @@ impl Push {
         }
         if let Some(union) = left.as_logical_union() {
             if !union.all() || union.source_col().is_some() {
+                return None;
+            }
+            if self.copy {
+                // A copy is only a reduction: a branch where it does not go below a per-group
+                // operator is left as it is (the groups that it keeps and the join above drops
+                // change nothing). One copy at most: when several branches would take one, the
+                // semi join goes on the union instead (the caller puts it there).
+                let inputs = union.inputs();
+                let mut sunk: Vec<(usize, PlanRef)> = inputs
+                    .iter()
+                    .enumerate()
+                    .filter_map(|(i, branch)| self.sink(branch, on).map(|s| (i, s)))
+                    .collect();
+                if sunk.len() != 1 {
+                    return None;
+                }
+                let (index, sunk) = sunk.pop().unwrap();
+                let mut branches = inputs.to_vec();
+                branches[index] = sunk;
+                return Some(LogicalUnion::create(true, branches));
+            }
+            // The join is put on every branch: each one evaluates the right side.
+            if !self.right_stable {
                 return None;
             }
             let mut pushed = false;
@@ -551,26 +659,49 @@ impl Push {
         )
         .into();
         match (estimated_rows(input), estimated_rows(&joined)) {
-            (Some(rows), Some(joined_rows)) => joined_rows <= SELECTIVE_JOIN_RATIO * rows,
+            (Some(rows), Some(joined_rows)) => {
+                joined_rows <= SELECTIVE_JOIN_RATIO * rows
+                    // A copy evaluates the right side once more (one copy per join): the rows
+                    // that it reads must not exceed the rows that the copy removes.
+                    && (!self.copy
+                        || estimated_read_rows(&self.right)
+                            .is_some_and(|read| read <= rows - joined_rows))
+            }
+            _ if self.copy => self.right_cheap && full_key,
             _ => self.right_restricted && full_key,
         }
     }
 }
 
-/// Whether `plan` holds a restriction of the rows it reads: a filter, a scan predicate, constant
-/// rows, a limit or a semi or anti join, possibly below projections and inner joins.
+/// Whether `condition` restricts the rows: a conjunct other than `IS NOT NULL` (which the planner
+/// derives on the keys of joins, and which removes few rows in general).
+fn restricts(condition: &Condition) -> bool {
+    condition.conjunctions.iter().any(|expr| {
+        !expr
+            .as_function_call()
+            .is_some_and(|call| call.func_type() == ExprType::IsNotNull)
+    })
+}
+
+/// Whether `plan` holds a restriction of the rows it reads: a filter or a scan predicate (see
+/// [`restricts`]), constant rows, or a semi or anti join, possibly below projections, limits and
+/// inner joins. A limit is not a restriction: it does not make a relation selective on the keys
+/// that a join compares, and a limit without order is not deterministic.
 fn is_restricted(plan: &PlanRef) -> bool {
-    if plan.as_logical_filter().is_some()
-        || plan.as_logical_values().is_some()
-        || plan.as_logical_limit().is_some()
-    {
+    if plan.as_logical_values().is_some() {
         return true;
     }
+    if let Some(filter) = plan.as_logical_filter() {
+        return restricts(filter.predicate()) || is_restricted(&filter.input());
+    }
     if let Some(scan) = plan.as_logical_scan() {
-        return !scan.predicate().always_true();
+        return restricts(scan.predicate());
     }
     if let Some(project) = plan.as_logical_project() {
         return is_restricted(&project.input());
+    }
+    if let Some(limit) = plan.as_logical_limit() {
+        return is_restricted(&limit.input());
     }
     if let Some(join) = plan.as_logical_join() {
         return match join.join_type() {
@@ -592,4 +723,296 @@ fn reads_whole_table(plan: &PlanRef) -> bool {
     }
     node.as_logical_scan()
         .is_some_and(|scan| scan.predicate().always_true() && scan.as_of().is_none())
+}
+
+/// The largest number of scans of a relation that a semi join copy evaluates once more without
+/// estimates (see [`is_cheap`]).
+const CHEAP_SCANS: usize = 2;
+
+/// The shape of a relation, for [`is_cheap`]: the number of tables it scans, and whether its rows
+/// are restricted (every scan restricted itself or reached by an equi-join from a restricted one).
+struct Shape {
+    scans: usize,
+    restricted: bool,
+}
+
+/// Without estimates: whether evaluating `plan` once more is cheap by its shape. At most
+/// [`CHEAP_SCANS`] scans, through projections, filters and inner or semi joins only (no
+/// aggregation, top-n, deduplication, window, union, and so no semi join copy made by this rule,
+/// which goes below one of them), and every scan restricted itself (see [`restricts`]) or reached
+/// by an equi-join from a restricted relation.
+fn is_cheap(plan: &PlanRef) -> bool {
+    fn shape(plan: &PlanRef) -> Option<Shape> {
+        if let Some(scan) = plan.as_logical_scan() {
+            return Some(Shape {
+                scans: 1,
+                restricted: restricts(scan.predicate()),
+            });
+        }
+        if plan.as_logical_values().is_some() {
+            return Some(Shape {
+                scans: 0,
+                restricted: true,
+            });
+        }
+        if let Some(project) = plan.as_logical_project() {
+            return shape(&project.input());
+        }
+        if let Some(filter) = plan.as_logical_filter() {
+            let mut input = shape(&filter.input())?;
+            input.restricted |= restricts(filter.predicate());
+            return Some(input);
+        }
+        let join = plan.as_logical_join()?;
+        if !matches!(
+            join.join_type(),
+            JoinType::Inner | JoinType::LeftSemi | JoinType::RightSemi
+        ) {
+            return None;
+        }
+        let left = shape(&join.left())?;
+        let right = shape(&join.right())?;
+        let left_len = join.left().schema().len();
+        let equi = join.on().conjunctions.iter().any(|expr| {
+            expr.as_eq_cond()
+                .is_some_and(|(a, b)| (a.index() < left_len) != (b.index() < left_len))
+        });
+        // Both sides restricted, or one side reached from the other, restricted, by an equi-join.
+        let restricted = (left.restricted && right.restricted)
+            || (equi && (left.restricted || right.restricted));
+        restricted.then_some(Shape {
+            scans: left.scans + right.scans,
+            restricted,
+        })
+    }
+    shape(plan).is_some_and(|shape| shape.restricted && shape.scans <= CHEAP_SCANS)
+}
+
+/// Whether one of the expressions holds an impure function.
+fn any_impure<'a>(exprs: impl IntoIterator<Item = &'a ExprImpl>) -> bool {
+    exprs.into_iter().any(|expr| expr.is_impure())
+}
+
+/// Whether an expression reads one of the columns `columns`.
+fn reads_any(expr: &ExprImpl, columns: &FixedBitSet) -> bool {
+    expr.collect_input_refs(columns.len())
+        .intersection(columns)
+        .next()
+        .is_some()
+}
+
+/// Whether the aggregate gives the same result whatever the order of its input rows: the order
+/// of the rows of a group may differ between two evaluations. Not `first_value`, `string_agg`,
+/// `array_agg`..., nor a sum or an average of floats (rounded in the order of the rows).
+fn is_order_insensitive(agg_type: &AggType, input_types: &[DataType]) -> bool {
+    let AggType::Builtin(kind) = agg_type else {
+        return false;
+    };
+    match kind {
+        PbAggKind::Count
+        | PbAggKind::Min
+        | PbAggKind::Max
+        | PbAggKind::BoolAnd
+        | PbAggKind::BoolOr
+        | PbAggKind::BitAnd
+        | PbAggKind::BitOr
+        | PbAggKind::BitXor => true,
+        PbAggKind::Sum | PbAggKind::Sum0 | PbAggKind::Avg => input_types
+            .iter()
+            .all(|t| !matches!(t, DataType::Float32 | DataType::Float64)),
+        _ => false,
+    }
+}
+
+/// Whether `columns` (with the group columns of the operator) order the rows of `input` totally:
+/// they hold a unique key of `input`.
+fn orders_totally(input: &PlanRef, columns: &BTreeSet<usize>) -> bool {
+    unique_keys_of(input)
+        .iter()
+        .any(|key| key.is_subset(columns))
+}
+
+/// The output columns of `plan` whose values may differ between two evaluations of `plan` in the
+/// same query, the projection of its rows on the other columns being the same in both. `None`
+/// when two evaluations may differ in another way: an impure expression, a limit or a top-n of
+/// the whole input, a filter, a join condition or a group key that reads a column that may differ,
+/// or an operator that this analysis does not know (a source, a system table, a table function...).
+///
+/// The columns that may differ: those of a top-n per group without a total order (or `WITH
+/// TIES`) and of a deduplication without a key, but their group columns; a window function that
+/// depends on the order of the rows of its partition when that order is not total; an
+/// order-sensitive aggregate (see [`is_order_insensitive`]); and every expression that reads one of
+/// them. A table scan reads the snapshot of the query, the same in both evaluations.
+pub(super) fn unstable_columns(plan: &PlanRef) -> Option<FixedBitSet> {
+    let len = plan.schema().len();
+    let mut out = FixedBitSet::with_capacity(len);
+    if let Some(scan) = plan.as_logical_scan() {
+        return (!any_impure(&scan.predicate().conjunctions)).then_some(out);
+    }
+    if let Some(values) = plan.as_logical_values() {
+        return (!any_impure(values.rows().iter().flatten())).then_some(out);
+    }
+    let inputs = plan
+        .inputs()
+        .iter()
+        .map(unstable_columns)
+        .collect::<Option<Vec<_>>>()?;
+
+    if let Some(project) = plan.as_logical_project() {
+        if any_impure(project.exprs()) {
+            return None;
+        }
+        for (i, expr) in project.exprs().iter().enumerate() {
+            if reads_any(expr, &inputs[0]) {
+                out.insert(i);
+            }
+        }
+        return Some(out);
+    }
+    if let Some(filter) = plan.as_logical_filter() {
+        let predicate = &filter.predicate().conjunctions;
+        if any_impure(predicate) || predicate.iter().any(|e| reads_any(e, &inputs[0])) {
+            return None;
+        }
+        return Some(inputs[0].clone());
+    }
+    if let Some(join) = plan.as_logical_join() {
+        let left_len = join.left().schema().len();
+        let mut internal = FixedBitSet::with_capacity(left_len + join.right().schema().len());
+        inputs[0].ones().for_each(|c| internal.insert(c));
+        inputs[1].ones().for_each(|c| internal.insert(left_len + c));
+        let on = &join.on().conjunctions;
+        if any_impure(on) || on.iter().any(|e| reads_any(e, &internal)) {
+            return None;
+        }
+        for (o, &i) in join.output_indices().iter().enumerate() {
+            if internal.contains(i) {
+                out.insert(o);
+            }
+        }
+        return Some(out);
+    }
+    if let Some(agg) = plan.as_logical_agg() {
+        let input = &inputs[0];
+        let group_len = agg.group_key().len();
+        if !agg.grouping_sets().is_empty()
+            || len != group_len + agg.agg_calls().len()
+            || agg.group_key().indices().any(|c| input.contains(c))
+            || agg
+                .agg_calls()
+                .iter()
+                .any(|call| any_impure(&call.filter.conjunctions))
+        {
+            return None;
+        }
+        let input_types = agg.input().schema().data_types();
+        for (j, call) in agg.agg_calls().iter().enumerate() {
+            let types: Vec<DataType> = call
+                .inputs
+                .iter()
+                .map(|i| input_types[i.index()].clone())
+                .collect();
+            let unstable = call.inputs.iter().any(|i| input.contains(i.index()))
+                || call.order_by.iter().any(|o| input.contains(o.column_index))
+                || call.filter.conjunctions.iter().any(|e| reads_any(e, input))
+                || !is_order_insensitive(&call.agg_type, &types);
+            if unstable {
+                out.insert(group_len + j);
+            }
+        }
+        return Some(out);
+    }
+    if let Some(top_n) = plan.as_logical_top_n() {
+        let input = &inputs[0];
+        // A top-n of the whole input, as a limit: excluded.
+        if top_n.group_key().is_empty() {
+            return None;
+        }
+        let ordered: BTreeSet<usize> = top_n
+            .group_key()
+            .iter()
+            .copied()
+            .chain(
+                top_n
+                    .topn_order()
+                    .column_orders
+                    .iter()
+                    .map(|o| o.column_index),
+            )
+            .collect();
+        if ordered.iter().any(|&c| input.contains(c)) {
+            return None;
+        }
+        out.union_with(input);
+        // `WITH TIES` keeps all the rows of the last rank: the same rows in any order.
+        if !top_n.limit_attr().with_ties() && !orders_totally(&top_n.input(), &ordered) {
+            (0..len)
+                .filter(|c| !top_n.group_key().contains(c))
+                .for_each(|c| out.insert(c));
+        }
+        return Some(out);
+    }
+    if let Some(dedup) = plan.as_logical_dedup() {
+        let input = &inputs[0];
+        let cols: BTreeSet<usize> = dedup.dedup_cols().iter().copied().collect();
+        if cols.iter().any(|&c| input.contains(c)) {
+            return None;
+        }
+        out.union_with(input);
+        if !orders_totally(&dedup.input(), &cols) {
+            (0..len)
+                .filter(|c| !cols.contains(c))
+                .for_each(|c| out.insert(c));
+        }
+        return Some(out);
+    }
+    if let Some(over_window) = plan.as_logical_over_window() {
+        let input = &inputs[0];
+        let input_len = over_window.input().schema().len();
+        let input_types = over_window.input().schema().data_types();
+        out.union_with(input);
+        for (j, function) in over_window.window_functions().iter().enumerate() {
+            let keyed: BTreeSet<usize> = function
+                .partition_by
+                .iter()
+                .map(|c| c.index())
+                .chain(function.order_by.iter().map(|o| o.column_index))
+                .collect();
+            let total = orders_totally(&over_window.input(), &keyed);
+            let stable = !keyed.iter().any(|&c| input.contains(c))
+                && !function.args.iter().any(|a| input.contains(a.index()))
+                && match &function.kind {
+                    // Equal ranks to the rows that tie.
+                    WindowFuncKind::Rank | WindowFuncKind::DenseRank => true,
+                    WindowFuncKind::RowNumber | WindowFuncKind::Lag | WindowFuncKind::Lead => total,
+                    // A `RANGE` frame holds all the rows that tie with its bounds.
+                    WindowFuncKind::Aggregate(agg_type) => {
+                        let types: Vec<DataType> = function
+                            .args
+                            .iter()
+                            .map(|a| input_types[a.index()].clone())
+                            .collect();
+                        total
+                            || (is_order_insensitive(agg_type, &types)
+                                && matches!(function.frame.bounds, FrameBounds::Range(_)))
+                    }
+                };
+            if !stable {
+                out.insert(input_len + j);
+            }
+        }
+        return Some(out);
+    }
+    if let Some(union) = plan.as_logical_union() {
+        if union.source_col().is_some() {
+            return None;
+        }
+        inputs.iter().for_each(|input| out.union_with(input));
+        // A union without `ALL` removes the duplicates on all the columns.
+        if !union.all() && !out.is_clear() {
+            return None;
+        }
+        return Some(out);
+    }
+    None
 }

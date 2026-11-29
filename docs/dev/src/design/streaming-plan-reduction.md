@@ -79,9 +79,9 @@ default.
 | RK | Unique key of the partition columns of a `row_number() = n` filter over a window (the empty key without `PARTITION BY`), for the rules of 1 and 2 (`streaming_simplify_on_unique_key`, `batch_simplify_on_unique_key`) | done (prototype, branch `proto/plan-reduction-fix-cast-rownum`, see "RK" below) |
 | GO | Batch: inner or semi join on the group columns of a top-n per group, a deduplication, a window or an aggregation computed below the operator, through `UNION ALL` into the operators below (`batch_push_join_below_group_ops`) | done for batch (prototype, branch `proto/plan-reduction-group-pushdown`, see "GO" below); streaming not done (no general reduction of the state) |
 | NV2 | Narrow values through a top-n (per group or not), a deduplication, a window and a filter right above one of them (`batch_narrow_value_aggregates`, `streaming_narrow_value_aggregates`, a generalisation of NV) | done (prototype, branch `proto/plan-reduction-group-pushdown`, see "GO" below) |
-| TF1 | Batch: semi join copy of an inner join below a top-n per group, a deduplication, a window or an aggregation when the other side is not unique on the group columns (`batch_semi_join_below_group_ops`) | done for batch (prototype, branch `proto/plan-reduction-topn-followups`, see "TF" below); streaming not done (the semi join keeps every input row in its state) |
-| TF2 | Filters on group columns pushed below a top-n per group or a deduplication (`batch_push_filters_below_group_topn`, `streaming_push_filters_below_group_topn`) | done (prototype, branch `proto/plan-reduction-topn-followups`, see "TF" below) |
-| TF3 | Narrow values through a filter right above a top-n, a deduplication or a window that reads the value (`batch_narrow_values_through_filters`, `streaming_narrow_values_through_filters`, a generalisation of NV2) | done (prototype, branch `proto/plan-reduction-topn-followups`, see "TF" below); non-equi join conditions not done |
+| TF1 | Batch: semi join copy of an inner join below a top-n per group, a deduplication, a window or an aggregation when the other side is not unique on the group columns (`batch_semi_join_below_group_ops`) | done for batch (prototype, branch `proto/plan-reduction-topn-followups`, see "TF" below); determinism of the other side (correction) and cost guards: branch `proto/plan-reduction-tf-guards`; streaming not done (the semi join keeps every input row in its state) |
+| TF2 | Filters on group columns pushed below a top-n per group or a deduplication (`batch_push_filters_below_group_topn`, `streaming_push_filters_below_group_topn`) | done (prototype, branch `proto/plan-reduction-topn-followups`, see "TF" below); only infallible conjuncts below a top-n with an offset (correction, branch `proto/plan-reduction-tf-guards`) |
+| TF3 | Narrow values through a filter right above a top-n, a deduplication or a window that reads the value (`batch_narrow_values_through_filters`, `streaming_narrow_values_through_filters`, a generalisation of NV2) | done (prototype, branch `proto/plan-reduction-topn-followups`, see "TF" below); narrowing down to the projection that computes a fallible cast: branch `proto/plan-reduction-tf-guards`; `CASE WHEN s IS JSON THEN s::jsonb END` as infallible rejected (not exact); non-equi join conditions not done |
 | TF4 | `batch_broadcast_cross_join` without estimates: only a provably small side is copied to every task | done (fix of BC, branch `proto/plan-reduction-topn-followups`, see "TF" below) |
 | TF5 | Batch: skip the big side of an outer join when the preserved side is empty at runtime | design only (see "TF" below) |
 | X | Sharing sub-plans or state between materialized views | **not for now** (see below) |
@@ -3285,8 +3285,7 @@ keyed by another column, a key of the operator may meet several rows of `T`. The
 stays where it is, and a left semi join with `T`, on the equalities of the condition between a
 column of each side (all of them, or else one of them alone), goes below the operator, with the
 same descent as GO (filters, projections, `UNION ALL` branches, the operators below on the same
-columns) and the same selectivity test (estimates, or without them `T` restricted and the copy
-comparing every group column):
+columns), under the guards below:
 
 ```text
 Join(Inner, x.k = t.u)                 Join(Inner, x.k = t.u)
@@ -3306,6 +3305,38 @@ kept. `T` is read twice (batch: two scans of a small selection). With GO on, a u
 takes the join itself below the operator; the copy is only made when GO does not apply. Not for
 streaming: the semi join would keep every input row of the operator in its state.
 
+Guards (branch `proto/plan-reduction-tf-guards`):
+- *Determinism of `T` (correction, see `docs/fork/corrections/semi-join-copy-nondeterministic-side.md`).*
+  The proof needs, for every row of the evaluation of `T` read by the join above, a row with the
+  same compared values in the copy's evaluation. `unstable_columns(T)` gives the columns whose
+  values may differ between two evaluations, or refuses `T`: an impure expression anywhere, a
+  limit or a top-n of the whole input, a filter, join condition or group key reading an unstable
+  column, an unknown operator (source, system table, table function). Unstable: the non-group
+  columns of a top-n per group without a total order (a unique key of its input among its group
+  and order columns; `WITH TIES` is fine) or of a deduplication without a key, a window function
+  depending on an order that is not total (`row_number`, `lag`, an aggregate over a `ROWS` frame;
+  not `rank`, nor an order-insensitive aggregate over a `RANGE` frame), an order-sensitive
+  aggregate (all but `count`, `min`, `max`, the boolean and bit aggregates, and `sum` / `avg` of
+  exact types), and what reads them. The copy compares stable columns only. `LIMIT` no longer
+  counts as a restriction. The same analysis keeps GO from putting the join on every branch of a
+  `UNION ALL` (one evaluation of `T` per branch) unless `T` is stable on all its columns.
+- *Cost.* `T` is computed once more, which the first version never counted, and its fallback
+  without estimates (`T` restricted and the copy comparing every group column) was almost always
+  true: the `IS NOT NULL` that the planner derives on join keys counted as a restriction. Now
+  `is_restricted` ignores `IS NOT NULL` conjuncts (for GO too). Without estimates, `T` must be
+  cheap by its shape (`is_cheap`): at most two scans, through projections, filters and inner or
+  semi joins only (no aggregation, top-n, deduplication, window, union, hence no copy inside it),
+  each scan restricted itself or reached by an equi-join from a restricted relation. With
+  estimates, on top of the 25 % ratio, the rows that `T` reads (`Estimate::read`) must not exceed
+  the rows that the copy removes from the input of the operator (`input - joined`; one copy).
+- *One copy per join and `T`.* The union descent put an unshared copy on every branch, and the
+  copies multiplied. A copy is only a reduction, so a branch where it does not reach a per-group
+  operator is now left as it is; when several branches would take one, a single semi join goes on
+  the union, right below the operator. The copies that the rule made are not pushed further by GO
+  in the same stage, and a copy already present is found by the tables that its `T` scans (a
+  fingerprint that survives the column pruning and the predicate pushdown), not by plan
+  equality.
+
 **TF2. Filters on group columns below a top-n per group or a deduplication
 (`batch_push_filters_below_group_topn`, `streaming_push_filters_below_group_topn`).** Upstream,
 `LogicalTopN` and `LogicalDedup` keep every conjunct above them (a window and an aggregation already
@@ -3318,7 +3349,12 @@ for the groups it keeps. The variable is read by every predicate pushdown of the
 optimizer context set when the batch or streaming pipeline starts, not for the streaming plan
 without the reductions), so a filter that a later stage derives on the key (transitive predicates,
 `IS NOT NULL` of join keys) goes down too. In a streaming job the filter becomes stateless and the
-top-n keeps the state of the kept groups only.
+top-n keeps the state of the kept groups only. Errors (correction of branch
+`proto/plan-reduction-tf-guards`, see `docs/fork/corrections/group-key-filter-below-offset.md`): a
+top-n without offset and a deduplication output a row of every group, so a conjunct raises the
+same errors below and above; a top-n with an offset (or a limit of 0) outputs nothing for small
+groups, so only the conjuncts that cannot fail (comparisons, `IN`, null tests, boolean
+connectives, `CASE`, `COALESCE`, casts that cannot fail) go below it.
 
 **TF3. Narrow values through filters (`batch_narrow_values_through_filters`,
 `streaming_narrow_values_through_filters`, with `*_narrow_value_aggregates`).** NV2 moves the
@@ -3336,8 +3372,18 @@ lower; the operator does not read `x`; the functions are those of NV (determinis
 infallible: evaluated on every input row of the operator). Only values that come from a value
 aggregate below (as NV2), so that the next rounds narrow the aggregation itself. A fallible
 function between the aggregate and the path (a cast from `varchar` to `jsonb`) stops the narrowing
-above it, as in NV. Not done: a non-equi join condition reading the value (an equi-join key is
-already computed below the join by `PUSH_CALC_OF_JOIN`).
+above it, as in NV: it is not moved into the aggregation, where it would be evaluated on every row
+of a group. Since branch `proto/plan-reduction-tf-guards`, with the TF3 variables, the narrowing
+still goes down to the projection that computes that function (`from_value_agg` passes a
+projection computing a pure function of one value column): the narrowing functions are computed
+there, on the rows where the cast is already computed, so the top-n, the union and the filter above
+carry the narrow value instead of the `jsonb`. Exact: a unit is made of infallible narrowing
+functions only, so the function that may fail stays where it is, evaluated on the same rows.
+`CASE WHEN s IS JSON THEN s::jsonb END` is *not* treated as infallible: `IS JSON` only checks the
+syntax (`serde_json` with `IgnoredAny`), while the cast builds the value and fails on numbers out
+of the range of a float, `'1e400' IS JSON` being true and `'1e400'::jsonb` an error; it gets the
+narrowing down to its projection like the plain cast. Not done: a non-equi join condition reading
+the value (an equi-join key is already computed below the join by `PUSH_CALC_OF_JOIN`).
 
 **TF4. Broadcast of cross joins without estimates (`batch_broadcast_cross_join`, fix of BC).** BC
 put the smaller side of a cross join on the left (copied to every task) only when the estimates
@@ -3368,14 +3414,19 @@ simple: left for later.
 - Tests: planner tests `batch_semi_join_below_group_ops.yaml` (a top-n over a union of aggregations
   joined with a join not unique on the key, the operator on the right side, an aggregation, a
   deduplication, a window, an equality on a non-group column, a non-equi condition, two group
-  columns, with GO on; kept: a unique side with GO on, `T` not restricted without estimates, left
-  join, a non-group column, `numeric` key, part of the group key), `push_filters_below_group_topn.yaml`
+  columns, with GO on, a cheap restricted `T`, one copy on a union of three aggregations; kept: a
+  unique side with GO on, `T` not restricted without estimates, left join, a non-group column,
+  `numeric` key, part of the group key, a `LIMIT` without order in `T`, an unordered `DISTINCT ON`
+  read through a non-key column, `random()` in `T`, a whole table restricted by `IS NOT NULL`
+  only, a `T` of three scans), `push_filters_below_group_topn.yaml`
   (batch and streaming: a `LIKE` on the key into the scan, a top-n over a union of aggregations,
   mixed conjuncts, `IS NULL`, `row_number()` per partition, two group columns, a deduplication, a
-  filter put on the key by a join; kept: another column, `numeric`, impure, a top-n without group,
-  `now()` in streaming), `narrow_values_through_filters.yaml` (batch and streaming: a filter above
+  filter put on the key by a join, a cast of the key below a top-n without offset; kept: another
+  column, `numeric`, impure, a top-n without group, `now()` in streaming, a cast of the key above a
+  top-n with an offset), `narrow_values_through_filters.yaml` (batch and streaming: a filter above
   a top-n over a union of aggregations, filter and projection, below a join, a field read above the
-  join, a deduplication, a window, a fallible cast; kept: the whole value read above, a fallible
+  join, a deduplication, a window, a fallible cast narrowed down to its projection, the same in each
+  branch of a union, a cast guarded by `IS JSON`; kept: the whole value read above, a fallible
   function in the filter, a top-n ordered by the value, a value not from an aggregate),
   `batch_broadcast_cross_join.yaml` (provably small sides: `VALUES`, an aggregation without group
   key, a limit, a constant key; a right join turned into a left join kept; the former cases

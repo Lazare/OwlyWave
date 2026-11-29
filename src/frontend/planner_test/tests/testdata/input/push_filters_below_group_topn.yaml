@@ -93,6 +93,22 @@
   - stream_plan
 
 # Kept.
+- name: a conjunct that may fail goes below a top-n without offset
+  before: [tables, setup]
+  sql: |
+    select k, ts from (select k, ts from (select k, ts, row_number() over (partition by k
+      order by ts desc) as rn from ev) s where rn <= 2) s2 where k::int > 5;
+  expected_outputs:
+  - batch_plan
+  - stream_plan
+- name: kept - with an offset, a conjunct that may fail stays above (the others go below)
+  before: [tables, setup]
+  sql: |
+    select k, ts from (select k, ts from (select k, ts, row_number() over (partition by k
+      order by ts desc) as rn from ev) s where rn between 2 and 3) s2 where k::int > 5 and k > 'a';
+  expected_outputs:
+  - batch_plan
+  - stream_plan
 - name: kept - a conjunct on a column that is not in the group key
   before: [tables, setup]
   sql: |

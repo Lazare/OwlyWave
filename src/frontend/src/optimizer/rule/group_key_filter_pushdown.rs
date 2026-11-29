@@ -40,27 +40,39 @@
 //! other, and `p` is `NULL` (not `TRUE`) on all of its rows alike. The output columns of a top-n
 //! and of a deduplication are those of their input, at the same index.
 //!
+//! Errors. Below the operator, `p` is evaluated on every row of the groups, above it on the rows
+//! that the operator outputs. A top-n without offset (and with a positive limit) and a
+//! deduplication output at least one row of every group, and `p` has the same value, or raises the
+//! same error, on all the rows of a group: no new error. A top-n with an offset outputs nothing for
+//! a group of at most `offset` rows, where `p` could raise an error that the query does not raise
+//! (a cast of the key that fails, for example): then only the conjuncts that cannot fail move
+//! (see [`is_infallible`]).
+//!
 //! In a streaming job the filter becomes stateless and the top-n (or deduplication) keeps the
 //! state of the kept groups only: a reduction of the state, data independent.
 
 use risingwave_common::catalog::Schema;
+use risingwave_common::types::DataType;
 
 use super::never_true_predicate_rule::is_simple_type;
-use crate::expr::ExprImpl;
+use crate::expr::{Expr, ExprImpl, ExprType};
 use crate::utils::Condition;
 
 /// Splits `predicate`, above a top-n per group or a deduplication grouped by the columns `group`
 /// (`schema` being the output of the operator, which is also its input), into the conjuncts that
-/// stay above it and those that may move below it. See the module documentation.
+/// stay above it and those that may move below it. `infallible_only` when the operator may output
+/// no row for a group that has rows (a top-n with an offset). See the module documentation.
 pub fn split_group_key_conjuncts(
     predicate: Condition,
     group: &[usize],
     schema: &Schema,
+    infallible_only: bool,
 ) -> (Condition, Condition) {
-    let (pushed, kept): (Vec<ExprImpl>, Vec<ExprImpl>) = predicate
-        .conjunctions
-        .into_iter()
-        .partition(|expr| reads_only_group_columns(expr, group, schema));
+    let (pushed, kept): (Vec<ExprImpl>, Vec<ExprImpl>) =
+        predicate.conjunctions.into_iter().partition(|expr| {
+            reads_only_group_columns(expr, group, schema)
+                && (!infallible_only || is_infallible(expr))
+        });
     (
         Condition { conjunctions: kept },
         Condition {
@@ -77,4 +89,69 @@ fn reads_only_group_columns(expr: &ExprImpl, group: &[usize], schema: &Schema) -
             .all(|c| group.contains(&c) && is_simple_type(&schema.fields()[c].data_type))
         && !expr.is_impure()
         && expr.count_nows() == 0
+}
+
+/// Whether `expr` cannot raise an error: columns, literals, comparisons, `IN` lists, null and
+/// boolean tests, `AND`, `OR`, `NOT`, `CASE`, `COALESCE`, and the casts that cannot fail (to
+/// `varchar` from a type whose text form does not depend on the session, between integers to a
+/// wider one). Conservative: other functions may fail.
+fn is_infallible(expr: &ExprImpl) -> bool {
+    match expr {
+        ExprImpl::InputRef(_) | ExprImpl::Literal(_) => true,
+        ExprImpl::FunctionCall(call) => {
+            let known = match call.func_type() {
+                ExprType::Equal
+                | ExprType::NotEqual
+                | ExprType::LessThan
+                | ExprType::LessThanOrEqual
+                | ExprType::GreaterThan
+                | ExprType::GreaterThanOrEqual
+                | ExprType::IsDistinctFrom
+                | ExprType::IsNotDistinctFrom
+                | ExprType::In
+                | ExprType::IsNull
+                | ExprType::IsNotNull
+                | ExprType::IsTrue
+                | ExprType::IsNotTrue
+                | ExprType::IsFalse
+                | ExprType::IsNotFalse
+                | ExprType::And
+                | ExprType::Or
+                | ExprType::Not
+                | ExprType::Case
+                | ExprType::Coalesce => true,
+                ExprType::Cast => {
+                    is_infallible_cast(&call.inputs()[0].return_type(), &call.return_type())
+                }
+                _ => false,
+            };
+            known && call.inputs().iter().all(is_infallible)
+        }
+        _ => false,
+    }
+}
+
+fn is_infallible_cast(source: &DataType, target: &DataType) -> bool {
+    fn int_rank(data_type: &DataType) -> Option<usize> {
+        match data_type {
+            DataType::Int16 => Some(0),
+            DataType::Int32 => Some(1),
+            DataType::Int64 => Some(2),
+            _ => None,
+        }
+    }
+    if *target == DataType::Varchar {
+        return matches!(
+            source,
+            DataType::Boolean
+                | DataType::Int16
+                | DataType::Int32
+                | DataType::Int64
+                | DataType::Date
+                | DataType::Time
+                | DataType::Timestamp
+                | DataType::Varchar
+        );
+    }
+    matches!((int_rank(source), int_rank(target)), (Some(s), Some(t)) if s <= t)
 }

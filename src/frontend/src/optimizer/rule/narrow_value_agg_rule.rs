@@ -689,9 +689,12 @@ impl Rule<Logical> for NarrowValuePushRule {
                         .contains(col)
                 })
             };
-            let new_input = Self::push(project, &|col| {
-                feeds_value(col) || from_value_agg(&project.input(), col)
-            })?;
+            let past_fallible = self.through_filters;
+            let new_input = Self::push(
+                project,
+                &|col| feeds_value(col) || from_value_agg(&project.input(), col, past_fallible),
+                past_fallible,
+            )?;
             let mut core = agg.core().clone();
             core.input = new_input;
             Some(LogicalAgg::from(core).into())
@@ -700,7 +703,13 @@ impl Rule<Logical> for NarrowValuePushRule {
             // outputs.
             let project = plan.as_logical_project()?;
             let input = project.input();
-            Self::push(project, &|col| from_value_agg(&input, col)).or_else(|| {
+            let past_fallible = self.through_filters;
+            Self::push(
+                project,
+                &|col| from_value_agg(&input, col, past_fallible),
+                past_fallible,
+            )
+            .or_else(|| {
                 if self.through_filters {
                     push_below_filtered_row_operator(project)
                 } else {
@@ -725,7 +734,15 @@ fn is_value_call(call: &PlanAggCall) -> bool {
 /// Whether column `col` of `plan` is the result of a value aggregate below, passed through
 /// filters, limits, top-n, deduplications, windows, projections (as it is or through narrowing
 /// functions), unions (from one of the branches) and joins.
-fn from_value_agg(plan: &PlanRef, col: usize) -> bool {
+///
+/// `past_fallible` (`*_narrow_values_through_filters`): also through a projection that computes
+/// another pure function of one such column, a cast from `varchar` to `jsonb` that may fail for
+/// example. The narrowing functions above then stop at that projection: they are computed there,
+/// on the rows where it already computes the function, and never moved into the aggregation (a
+/// unit is made of narrowing functions only, so a function that may fail ends the units below
+/// it). The union, the top-n... between that projection and the reader still carry the narrow
+/// value only.
+fn from_value_agg(plan: &PlanRef, col: usize, past_fallible: bool) -> bool {
     if let Some(agg) = plan.as_logical_agg() {
         let group_len = agg.group_key().len();
         col >= group_len && is_value_call(&agg.agg_calls()[col - group_len])
@@ -734,11 +751,11 @@ fn from_value_agg(plan: &PlanRef, col: usize) -> bool {
         || plan.as_logical_top_n().is_some()
         || plan.as_logical_dedup().is_some()
     {
-        from_value_agg(&plan.inputs()[0], col)
+        from_value_agg(&plan.inputs()[0], col, past_fallible)
     } else if let Some(over_window) = plan.as_logical_over_window() {
         // The columns of the input come first.
         let input = over_window.input();
-        col < input.schema().len() && from_value_agg(&input, col)
+        col < input.schema().len() && from_value_agg(&input, col, past_fallible)
     } else if let Some(project) = plan.as_logical_project() {
         // A column passed through, or narrowing functions of one column (a `CASE` over the value,
         // for example): what they read is still narrowed by the functions above.
@@ -748,26 +765,27 @@ fn from_value_agg(plan: &PlanRef, col: usize) -> bool {
         let read = expr.collect_input_refs(col_num);
         read.count_ones(..) == 1 && {
             let input_col = read.ones().next().unwrap();
-            Narrowing {
+            (Narrowing {
                 col: input_col,
                 col_num,
                 null_on_null: false,
             }
             .only_narrowing(expr)
-                && from_value_agg(&input, input_col)
+                || (past_fallible && !expr.is_impure()))
+                && from_value_agg(&input, input_col, past_fallible)
         }
     } else if let Some(union) = plan.as_logical_union() {
         union
             .inputs()
             .iter()
-            .any(|branch| from_value_agg(branch, col))
+            .any(|branch| from_value_agg(branch, col, past_fallible))
     } else if let Some(join) = plan.as_logical_join() {
         let internal = join.output_indices()[col];
         let left_len = join.left().schema().len();
         if internal < left_len {
-            from_value_agg(&join.left(), internal)
+            from_value_agg(&join.left(), internal, past_fallible)
         } else {
-            from_value_agg(&join.right(), internal - left_len)
+            from_value_agg(&join.right(), internal - left_len, past_fallible)
         }
     } else {
         false
@@ -777,7 +795,11 @@ fn from_value_agg(plan: &PlanRef, col: usize) -> bool {
 impl NarrowValuePushRule {
     /// Pushes the narrowing functions that `project` applies to the eligible columns of its input,
     /// a union or a join.
-    fn push(project: &LogicalProject, eligible: &dyn Fn(usize) -> bool) -> Option<PlanRef> {
+    fn push(
+        project: &LogicalProject,
+        eligible: &dyn Fn(usize) -> bool,
+        past_fallible: bool,
+    ) -> Option<PlanRef> {
         let input = project.input();
         if let Some(union) = input.as_logical_union() {
             Self::push_into_union(project, union, eligible)
@@ -785,14 +807,14 @@ impl NarrowValuePushRule {
             Self::push_into_join(project, join, eligible)
         } else {
             Self::push_below_row_operator(project, eligible)
-                .or_else(|| Self::push_through_selection(project))
+                .or_else(|| Self::push_through_selection(project, past_fallible))
         }
     }
 
     /// The same as [`Self::push_below_row_operator`] through projections that only select columns
     /// of the operator (the column pruning of a top-n leaves one above it when the order key is
     /// not read above): the projections are merged.
-    fn push_through_selection(project: &LogicalProject) -> Option<PlanRef> {
+    fn push_through_selection(project: &LogicalProject, past_fallible: bool) -> Option<PlanRef> {
         let mut exprs = project.exprs().clone();
         let mut node = project.input();
         let mut merged_any = false;
@@ -808,7 +830,7 @@ impl NarrowValuePushRule {
         }
         row_operator_reads(&node)?;
         let merged = LogicalProject::new(node.clone(), exprs);
-        Self::push_below_row_operator(&merged, &|col| from_value_agg(&node, col))
+        Self::push_below_row_operator(&merged, &|col| from_value_agg(&node, col, past_fallible))
     }
 
     /// Moves the narrowing functions below a top-n, a deduplication, a window, or a filter right
@@ -1089,7 +1111,9 @@ fn narrow_below_operator(
     let col_num = types.len();
     let mut units = vec![];
     for (col, data_type) in types.iter().enumerate().take(input_len) {
-        if !is_wide(data_type) || read.contains(col) || skip(col) || !from_value_agg(op, col) {
+        // Only for `*_narrow_values_through_filters`: past a function that may fail too.
+        if !is_wide(data_type) || read.contains(col) || skip(col) || !from_value_agg(op, col, true)
+        {
             continue;
         }
         let narrowing = Narrowing {

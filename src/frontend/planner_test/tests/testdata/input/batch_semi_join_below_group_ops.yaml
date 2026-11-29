@@ -3,8 +3,9 @@
 # other side is not unique on the compared columns stays where it is, and a semi join with the other
 # side on the same equalities goes below the operator (through filters, projections and the branches
 # of a `UNION ALL`, into the operators below on the same columns). The planner tests have no table
-# statistics: the rule decides without estimates (the other side is restricted and the copy
-# compares all the group columns).
+# statistics: the rule decides without estimates (the other side is cheap, see `is_cheap`, and the
+# copy compares all the group columns). The other side must be deterministic on the compared
+# columns: it is evaluated twice.
 - id: tables
   sql: |
     create table ea (id int primary key, k int, ts bigint, doc jsonb, g int);
@@ -24,6 +25,15 @@
     create view vn as select distinct on (k) k, ts, doc from en order by k, ts desc;
     create view sel as select att.rid, att.id, tk.sid from att join tk on att.tid = tk.tid
       where tk.kind in ('a', 'b');
+    create table ec (id int primary key, k int, ts bigint, doc jsonb, g int);
+    create view vc as select k, last_value(doc order by ts) as doc, max(ts) as ts from ec group by k;
+    create view vu3 as select distinct on (k) * from
+      (select * from va union all select * from vb union all select * from vc) s order by k, ts desc;
+    create table e (id varchar primary key, k varchar, ts timestamptz, v int);
+    create table t (id varchar primary key, u varchar, kind varchar);
+    create table t2 (id varchar primary key, g varchar, u varchar, kind varchar);
+    create view latest as select distinct on (k) k, v, ts from e order by k, ts desc;
+    create view tt as select distinct on (g) g, u, kind from t2;
   expected_outputs: []
 - id: setup
   sql: |
@@ -109,7 +119,52 @@
   expected_outputs:
   - batch_plan
 
+- name: a cheap restricted other side (one restricted scan) gets the copy
+  before: [tables, setup]
+  sql: |
+    select l.k, l.v from latest l join (select u from t where kind = 'x') s on l.k = s.u;
+  expected_outputs:
+  - batch_plan
+- name: a top-n over a union of three aggregations - one copy on the union instead of one per branch
+  before: [tables, setup]
+  sql: |
+    select sel.sid, vu3.ts from vu3 join sel on vu3.k = sel.id;
+  expected_outputs:
+  - batch_plan
+
 # Kept.
+- name: kept - the other side has a limit without order (two evaluations may differ)
+  before: [tables, setup]
+  sql: |
+    select l.k, l.v from latest l join (select u from t where kind = 'x' limit 5) s on l.k = s.u;
+  expected_outputs:
+  - batch_plan
+- name: kept - the other side reads an unordered DISTINCT ON through a column that is not its key
+  before: [tables, setup]
+  sql: |
+    select l.k, l.v from latest l join (select u from tt where kind = 'x') s on l.k = s.u;
+  expected_outputs:
+  - batch_plan
+- name: kept - the other side holds random() (two evaluations differ)
+  before: [tables, setup]
+  sql: |
+    select l.k, l.v from latest l join (select u from t where kind = 'x' and random() < 0.5) s
+      on l.k = s.u;
+  expected_outputs:
+  - batch_plan
+- name: kept - the other side is a whole table restricted by IS NOT NULL only (no estimates)
+  before: [tables, setup]
+  sql: |
+    select att.rid, vu.ts from vu join att on vu.k = att.id where att.id is not null;
+  expected_outputs:
+  - batch_plan
+- name: kept - the other side scans three tables (no estimates)
+  before: [tables, setup]
+  sql: |
+    select s.rid, vu.ts from vu join (select att.rid, att.id from att join tk on att.tid = tk.tid
+      join d on tk.sid = d.u where tk.kind = 'a') s on vu.k = s.id;
+  expected_outputs:
+  - batch_plan
 - name: kept - with the join rule too, a unique side takes the join itself below the operator
   before: [tables, setup_both]
   sql: |
