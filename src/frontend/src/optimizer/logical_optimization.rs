@@ -410,7 +410,17 @@ static BATCH_SELF_AGGREGATE_JOIN: LazyLock<OptimizationStage> = LazyLock::new(||
 static BATCH_FOLD_KEY_SELF_JOIN: LazyLock<OptimizationStage> = LazyLock::new(|| {
     OptimizationStage::new(
         "Batch Fold Key Self Join",
-        vec![SelfAggregateJoinRule::create_folding_for_batch()],
+        vec![SelfAggregateJoinRule::create_folding_for_batch(false)],
+        ApplyOrder::BottomUp,
+    )
+});
+
+// Both `batch_fold_key_self_join` and `batch_unnest_lateral_functions`: the extended form, and the
+// first form where the extended one refuses.
+static BATCH_FOLD_KEY_SELF_JOIN_WITH_FALLBACK: LazyLock<OptimizationStage> = LazyLock::new(|| {
+    OptimizationStage::new(
+        "Batch Fold Key Self Join",
+        vec![SelfAggregateJoinRule::create_folding_for_batch(true)],
         ApplyOrder::BottomUp,
     )
 });
@@ -539,7 +549,18 @@ static GROUP_KEY_STAR_JOINS: LazyLock<OptimizationStage> = LazyLock::new(|| {
 static STREAM_FOLD_KEY_SELF_JOIN: LazyLock<OptimizationStage> = LazyLock::new(|| {
     OptimizationStage::new(
         "Stream Fold Key Self Join",
-        vec![SelfAggregateJoinRule::create_folding()],
+        vec![SelfAggregateJoinRule::create_folding(false)],
+        ApplyOrder::BottomUp,
+    )
+});
+
+// Both `streaming_fold_key_self_join` and `streaming_unnest_lateral_functions`: the extended
+// form, and the first form where the extended one refuses (its conditions or its cost guard), so
+// that the extended form never undoes what the first form folds.
+static STREAM_FOLD_KEY_SELF_JOIN_WITH_FALLBACK: LazyLock<OptimizationStage> = LazyLock::new(|| {
+    OptimizationStage::new(
+        "Stream Fold Key Self Join",
+        vec![SelfAggregateJoinRule::create_folding(true)],
         ApplyOrder::BottomUp,
     )
 });
@@ -1873,18 +1894,16 @@ impl LogicalOptimizer {
         // form of the rule instead: a shared relation with a proven unique key, two stacked
         // aggregations, `DISTINCT` aggregates.
         let fold_key_self_join = ctx.session_ctx().config().streaming_fold_key_self_join();
-        if (fold_key_self_join
-            || ctx
-                .session_ctx()
-                .config()
-                .streaming_unnest_lateral_functions())
-            && !ctx.is_stream_prune_baseline()
-        {
+        let first_form = ctx
+            .session_ctx()
+            .config()
+            .streaming_unnest_lateral_functions();
+        if (fold_key_self_join || first_form) && !ctx.is_stream_prune_baseline() {
             let applied_before = ctx.total_rule_applied();
-            plan = plan.optimize_by_rules(if fold_key_self_join {
-                &STREAM_FOLD_KEY_SELF_JOIN
-            } else {
-                &STREAM_SELF_AGGREGATE_JOIN
+            plan = plan.optimize_by_rules(match (fold_key_self_join, first_form) {
+                (true, true) => &STREAM_FOLD_KEY_SELF_JOIN_WITH_FALLBACK,
+                (true, false) => &STREAM_FOLD_KEY_SELF_JOIN,
+                _ => &STREAM_SELF_AGGREGATE_JOIN,
             })?;
             let applied = ctx.total_rule_applied() - applied_before;
             if applied > 0 {
@@ -2443,7 +2462,11 @@ impl LogicalOptimizer {
             ),
             (
                 ctx.session_ctx().config().batch_fold_key_self_join(),
-                &BATCH_FOLD_KEY_SELF_JOIN,
+                if ctx.session_ctx().config().batch_unnest_lateral_functions() {
+                    &BATCH_FOLD_KEY_SELF_JOIN_WITH_FALLBACK
+                } else {
+                    &BATCH_FOLD_KEY_SELF_JOIN
+                },
             ),
             (
                 ctx.session_ctx().config().batch_unnest_lateral_functions()

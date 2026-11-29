@@ -82,6 +82,10 @@ use crate::utils::{Condition, IndexSet};
 pub struct SelfAggregateJoinRule {
     for_batch: bool,
     extended: bool,
+    /// Extended form only: when it refuses a join (its conditions or its cost guard), the first
+    /// form is tried, exactly as its own stage would (set when the variable of the first form is
+    /// set too, so that the extended form never undoes what the first form folds).
+    fallback: bool,
 }
 
 /// What a rewrite may do, see [`SelfAggregateJoinRule`].
@@ -112,19 +116,36 @@ impl Rule<Logical> for SelfAggregateJoinRule {
             extended: self.extended,
             for_batch: self.for_batch,
         };
-        match join.join_type() {
-            JoinType::LeftOuter | JoinType::Inner => {
-                if let Some(result) = rewrite(join, opts) {
-                    return Some(result);
-                }
-                if join.join_type() == JoinType::Inner {
-                    return rewrite(&swap(join, JoinType::Inner), opts);
-                }
-                None
-            }
-            JoinType::RightOuter => rewrite(&swap(join, JoinType::LeftOuter), opts),
-            _ => None,
+        if let Some(result) = apply_with(join, opts) {
+            return Some(result);
         }
+        if self.extended && self.fallback {
+            return apply_with(
+                join,
+                Opts {
+                    extended: false,
+                    ..opts
+                },
+            );
+        }
+        None
+    }
+}
+
+/// The rewrite of the join in the given form, trying both sides of an inner join.
+fn apply_with(join: &LogicalJoin, opts: Opts) -> Option<PlanRef> {
+    match join.join_type() {
+        JoinType::LeftOuter | JoinType::Inner => {
+            if let Some(result) = rewrite(join, opts) {
+                return Some(result);
+            }
+            if join.join_type() == JoinType::Inner {
+                return rewrite(&swap(join, JoinType::Inner), opts);
+            }
+            None
+        }
+        JoinType::RightOuter => rewrite(&swap(join, JoinType::LeftOuter), opts),
+        _ => None,
     }
 }
 
@@ -133,6 +154,7 @@ impl SelfAggregateJoinRule {
         Box::new(SelfAggregateJoinRule {
             for_batch: false,
             extended: false,
+            fallback: false,
         })
     }
 
@@ -141,22 +163,27 @@ impl SelfAggregateJoinRule {
         Box::new(SelfAggregateJoinRule {
             for_batch: true,
             extended: false,
+            fallback: false,
         })
     }
 
-    /// The extended form for streaming plans (`streaming_fold_key_self_join`), see the rule.
-    pub fn create_folding() -> BoxedRule {
+    /// The extended form for streaming plans (`streaming_fold_key_self_join`), see the rule;
+    /// `fallback`: the first form where the extended one refuses.
+    pub fn create_folding(fallback: bool) -> BoxedRule {
         Box::new(SelfAggregateJoinRule {
             for_batch: false,
             extended: true,
+            fallback,
         })
     }
 
-    /// The extended form for batch plans (`batch_fold_key_self_join`), see the rule.
-    pub fn create_folding_for_batch() -> BoxedRule {
+    /// The extended form for batch plans (`batch_fold_key_self_join`), see the rule;
+    /// `fallback`: the first form where the extended one refuses.
+    pub fn create_folding_for_batch(fallback: bool) -> BoxedRule {
         Box::new(SelfAggregateJoinRule {
             for_batch: true,
             extended: true,
+            fallback,
         })
     }
 }

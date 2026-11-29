@@ -22,6 +22,11 @@
     set streaming_fold_key_self_join = true;
     set batch_fold_key_self_join = true;
   expected_outputs: []
+- id: setup_first_form
+  sql: |
+    set streaming_unnest_lateral_functions = true;
+    set batch_unnest_lateral_functions = true;
+  expected_outputs: []
 - id: setup_unnesting
   sql: |
     set streaming_simplify_subquery_unnesting = true;
@@ -126,6 +131,24 @@
     select t.id, t.s, t.arr, per_t.cnt from t left join per_t on per_t.id = t.id;
   expected_outputs:
   - stream_plan
+
+- name: first form only - a wide column carried through unnest and a join, folded by the first form
+  before: [tables, setup_first_form]
+  sql: |
+    with per_t as (select t.id, string_agg(i.name, ',' order by i.name) as names from t cross join jsonb_array_elements_text(t.arr) e(v) left join items i on i.id = e.v group by t.id)
+    select t.id, t.s, t.arr, c.w, per_t.names from t left join c on c.tid = t.id left join per_t on per_t.id = t.id;
+  expected_outputs:
+  - stream_plan
+  - batch_plan
+
+- name: both forms - the same join, refused by the cost guard of the extended form, folded by the first form as above
+  before: [tables, setup_first_form, setup]
+  sql: |
+    with per_t as (select t.id, string_agg(i.name, ',' order by i.name) as names from t cross join jsonb_array_elements_text(t.arr) e(v) left join items i on i.id = e.v group by t.id)
+    select t.id, t.s, t.arr, c.w, per_t.names from t left join c on c.tid = t.id left join per_t on per_t.id = t.id;
+  expected_outputs:
+  - stream_plan
+  - batch_plan
 
 # Kept.
 
