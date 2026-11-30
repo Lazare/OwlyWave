@@ -22,14 +22,15 @@
 //!
 //! The order of a scan is unused when every path from the root of the plan to the scan goes
 //! through an operator that does not depend on the order of its input (hash join, union, hash or
-//! simple aggregation without `ORDER BY` in its calls, sort, top-n), with only projections,
-//! filters and exchanges that do not merge sorted inputs in between: they pass on the need of
-//! their parent. Every other operator is assumed to use the order of its input (limit, sort
+//! simple aggregation whose calls do not depend on the order of their rows, sort, top-n, exchange
+//! that shuffles or broadcasts without merging sorted inputs), with only projections, filters and
+//! gathering exchanges that do not merge sorted inputs in between: they pass on the need of their
+//! parent. Every other operator is assumed to use the order of its input (limit, sort
 //! aggregation, merging exchange, window functions, group top-n, lookup join, spool...).
 //!
-//! A non-merging exchange passes on the need of its parent rather than ending it: its output is
-//! the concatenation of the outputs of its tasks, each in the order of its scan, so a plain
-//! `SELECT` of a table, or a `LIMIT` without `ORDER BY` (which reads its rows through a
+//! A non-merging exchange into a single task passes on the need of its parent rather than ending
+//! it: its output is the concatenation of the outputs of its tasks, each in the order of its scan,
+//! so a plain `SELECT` of a table, or a `LIMIT` without `ORDER BY` (which reads its rows through a
 //! sequential exchange), keeps returning each partition in the order of the key, as before. SQL
 //! does not guarantee it, but nothing changes there for the users who rely on it. The order
 //! between rows that compare equal under a sort or a top-n, and the order of the output of hash
@@ -40,7 +41,8 @@ use risingwave_expr::aggregate::{AggType, PbAggKind};
 
 use crate::optimizer::plan_node::BatchPlanRef as PlanRef;
 use crate::optimizer::plan_node::batch::BatchPlanNodeMetadata;
-use crate::optimizer::plan_node::generic::PlanAggCall;
+use crate::optimizer::plan_node::generic::{PhysicalPlanRef, PlanAggCall};
+use crate::optimizer::property::Distribution;
 
 /// Marks the table scans of `plan` whose order no operator uses.
 pub fn mark_scans_with_unused_order(plan: PlanRef) -> PlanRef {
@@ -73,10 +75,14 @@ fn rewrite(node: &PlanRef, order_used: bool) -> (PlanRef, bool) {
 
 /// Whether `node` may use the order of its inputs, given whether its parent uses its own order.
 fn input_order_used(node: &PlanRef, order_used: bool) -> bool {
-    // A merging exchange uses the order of its inputs; one without an order concatenates them,
-    // each in its own order: it needs that order as much as its parent.
+    // A merging exchange uses the order of its inputs. One that gathers into a single task
+    // concatenates them, each in its own order: it needs that order as much as its parent. One
+    // that shuffles or broadcasts interleaves the chunks of all its producers: no order passes.
     if node.as_batch_exchange().is_some() {
-        return !node.order().is_any() || order_used;
+        if !node.order().is_any() {
+            return true;
+        }
+        return matches!(node.distribution(), Distribution::Single) && order_used;
     }
     // They do not depend on the order of their inputs, and their output has no order (a union),
     // or one of its own (a sort, a top-n).
