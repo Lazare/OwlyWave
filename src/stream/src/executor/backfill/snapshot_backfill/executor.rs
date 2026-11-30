@@ -385,6 +385,13 @@ impl<S: StateStore> SnapshotBackfillExecutor<S> {
                 first_recv_barrier_epoch
             }
         };
+        // An executor that starts with its upstream already connected skips the backfill: either
+        // the job was created before, or it was being created and had caught up with its upstream
+        // when the database recovered, in which case the meta node recovers it in the database
+        // graph and waits for its backfill actors to report that they are done. Report it on the
+        // first barrier, as before the delayed runtime edges (a report for a created job is
+        // ignored).
+        let mut need_report_finish = should_snapshot_backfill.is_none();
         let mut epoch_row_count = 0;
         // Phase 3: consume upstream
         while let Some(msg) = upstream.try_next().await? {
@@ -405,6 +412,10 @@ impl<S: StateStore> SnapshotBackfillExecutor<S> {
                     epoch_row_count = 0;
                     let update_vnode_bitmap = barrier.as_update_vnode_bitmap(self.actor_ctx.id);
                     barrier_epoch = barrier.epoch;
+                    if need_report_finish {
+                        need_report_finish = false;
+                        self.progress.finish(barrier_epoch, 0);
+                    }
                     let post_commit = backfill_state.commit(barrier.epoch).await?;
                     yield Message::Barrier(barrier);
                     if let Some(new_vnode_bitmap) =
