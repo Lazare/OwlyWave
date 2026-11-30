@@ -55,8 +55,22 @@ checkpoint barrier. `UpstreamBuffer` and the drain no longer exist.
 What remains by design: the upstream is no longer slowed down for the job, so a job that
 processes the changes of its upstream more slowly than they arrive never catches up and is not
 created until the write rate drops; and when the edges are installed the job may still be up to
-`snapshot_backfill_finish_max_lagged_barriers` barriers (100 by default) behind, which the
-upstream waits for once.
+`snapshot_backfill_finish_max_lagged_barriers` barriers behind, which the upstream waits for
+once.
+
+The fork lowers the default of `snapshot_backfill_finish_max_lagged_barriers` from 100 (upstream)
+to 5 (branch `fork/fix-snapshot-backfill`, commit `121d72b51d`, fork builds from rc11 of
+integration `v3.1.2`). Since #26776 the database graph waits at the hand-off barrier until the job
+has replayed the barriers it still lags behind, so this limit bounds that stall rather than only
+the moment of the merge. Measured on GitHub Actions (debug build, 1 s barriers,
+`checkpoint_frequency` 10, a job slower than its upstream): the longest `FLUSH` during the
+hand-off was 15.9 seconds with 100, 7.8 seconds with 20 and 0.7 second with 5, and a heavier job
+delayed its upstream by 16 minutes with 100. Completed non-checkpoint barriers are not counted, so
+a limit below `checkpoint_frequency` still lets a job be handed off; the price is that a job whose
+upstream is busy may wait longer before it is handed off. The limit is unrelated to the check of
+#27828, which applies to `in_flight_barrier_nums` times
+`snapshot_backfill_barrier_amplification_factor` (at least 2). `src/config/ci.toml` keeps its own
+value of 200 for the upstream CI.
 
 ## Tests
 

@@ -38,6 +38,7 @@ without conflicts. Each file gives:
 | [locality-provider-unbounded-upstream-buffer.md](locality-provider-unbounded-upstream-buffer.md) | unbounded, uncounted memory of the upstream buffer of a locality provider during its backfill | upstream |
 | [snapshot-backfill-upstream-blocked-during-snapshot.md](snapshot-backfill-upstream-blocked-during-snapshot.md) | a busy snapshot backfill blocked its upstream, and the barriers of the database, during its snapshot | upstream |
 | [snapshot-backfill-upstream-blocked-during-log-store.md](snapshot-backfill-upstream-blocked-during-log-store.md) | a busy snapshot backfill blocked its upstream beyond the allowed lag while replaying the change log | upstream |
+| [snapshot-backfill-recovered-job-never-done.md](snapshot-backfill-recovered-job-never-done.md) | a job created with snapshot backfill and recovered after catching up with its upstream was never created (backport of upstream #26776) | upstream |
 | [hash-agg-spill-ordered-aggregates.md](hash-agg-spill-ordered-aggregates.md) | spill of a batch hash aggregation: error with ordered aggregates, groups emitted twice | upstream |
 | [hash-agg-spill-reload-memory.md](hash-agg-spill-reload-memory.md) | spilled aggregation states reloaded beyond the memory limit | upstream |
 | [hash-agg-spill-unencodable-states.md](hash-agg-spill-unencodable-states.md) | spill of a batch hash aggregation: "cannot encode state" with `DISTINCT`, `array_agg`, `jsonb_agg`, `approx_count_distinct`, ... and the fork's `internal_last_seen_value` | upstream code, exposed by the fork |
