@@ -3880,13 +3880,13 @@ select count(*) from per_nn_is_null_on;
 ----
 0
 
-# The filtered sum of a row that does not pass the filter any more: the streaming aggregation
-# keeps `0`, the projection that replaces it returns `NULL` as the query does.
+# The filtered sum of a row that does not pass the filter any more: `NULL`, as the query
+# returns, from the streaming aggregation and from the projection that replaces it.
 
 query II
 select cnt, total from per_key_agg_filter_off where id = 15;
 ----
-0 0
+0 NULL
 
 query II
 select cnt, total from per_key_agg_filter_on where id = 15;

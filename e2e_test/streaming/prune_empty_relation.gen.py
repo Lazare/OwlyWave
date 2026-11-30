@@ -237,9 +237,11 @@ DOWNSTREAM = [
 # Queries whose materialized view with pruning is compared with the batch execution of the query
 # rather than with the materialized view without pruning.
 #
-# A streaming `sum` keeps `0` once all its inputs are retracted while its group still holds rows,
-# where the query returns `NULL`: the aggregation on a key, replaced with a projection, returns
-# the result of the query.
+# Before the fix of the streaming `sum` (upstream #27429, `fork/fix-streaming-sum-null`), it kept
+# `0` once all its inputs were retracted while its group still held rows, where the query returns
+# `NULL`: the aggregation on a key, replaced with a projection, returned the result of the query
+# and could not be compared with the plan without pruning. Both now return `NULL`; the comparison
+# with the query is kept.
 EXACT = {'key_agg_filter'}
 
 out = []
@@ -380,9 +382,9 @@ query('I', "select count(*) from per_eq_eq_on", ["0"])
 query('I', "select count(*) from per_limit0_on", ["0"])
 query('II', "select c, m from per_agg_join_on", ["0 NULL"])
 query('I', "select count(*) from per_nn_is_null_on", ["0"])
-out.append("# The filtered sum of a row that does not pass the filter any more: the streaming aggregation\n"
-           "# keeps `0`, the projection that replaces it returns `NULL` as the query does.\n")
-query('II', "select cnt, total from per_key_agg_filter_off where id = 15", ["0 0"])
+out.append("# The filtered sum of a row that does not pass the filter any more: `NULL`, as the query\n"
+           "# returns, from the streaming aggregation and from the projection that replaces it.\n")
+query('II', "select cnt, total from per_key_agg_filter_off where id = 15", ["0 NULL"])
 query('II', "select cnt, total from per_key_agg_filter_on where id = 15", ["0 NULL"])
 query('II', f"select count(*) filter (where amt > 5), sum(amt) filter (where dim_id is not null) from {F} where id = 15", ["0 NULL"])
 
