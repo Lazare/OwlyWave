@@ -422,6 +422,42 @@ mod tests {
     }
 
     #[test]
+    fn test_adaptive_vnode_iterators_follow_the_memory_of_the_query() {
+        let query = context(100);
+        let adaptive = ScanReadMemory::new(
+            MemoryContext::new(
+                Some(query.clone()),
+                LabelGuardedIntGauge::test_int_gauge::<4>(),
+            ),
+            ScanReadSettings {
+                adaptive_vnode_iterators: true,
+                ..Default::default()
+            },
+        );
+        let fixed = ScanReadMemory::new(
+            MemoryContext::new(
+                Some(query.clone()),
+                LabelGuardedIntGauge::test_int_gauge::<4>(),
+            ),
+            ScanReadSettings::default(),
+        );
+        assert!(adaptive.may_open_vnode_iterator());
+        // The last chunk of the scan takes the query beyond its limit: no more vnode iterators
+        // for the adaptive scan, until the chunk is released.
+        let mut output = adaptive.output_charge();
+        output.set(150);
+        assert_eq!(query.get_bytes_used(), 150);
+        // Not part of the blocks held by the scan.
+        assert_eq!(adaptive.held_bytes(), 0);
+        assert!(!adaptive.may_open_vnode_iterator());
+        assert!(fixed.may_open_vnode_iterator());
+        output.set(40);
+        assert!(adaptive.may_open_vnode_iterator());
+        drop(output);
+        assert_eq!(query.get_bytes_used(), 0);
+    }
+
+    #[test]
     fn test_charge_is_forced_beyond_the_limit() {
         let ctx = context(10);
         let memory = ScanReadMemory::new(ctx.clone(), ScanReadSettings::default());
