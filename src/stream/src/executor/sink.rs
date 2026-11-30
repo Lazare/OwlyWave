@@ -747,10 +747,13 @@ impl<F: LogStoreFactory> SinkExecutor<F> {
                         let chunks = mem::take(&mut chunk_buffer).into_inner();
                         sink_chunk_buffer_size_metrics.set(0);
 
-                        let compacted = StreamChunkCompactor::new(stream_key.clone(), chunks)
-                            .into_compacted_chunks_inline::<{ output_kind::RETRACT }>(
-                                input_compact_ib,
-                            );
+                        // Upsert input keeps the final operation of each stream key, which
+                        // never reports an inconsistency.
+                        let compacted =
+                            StreamChunkCompactor::new(stream_key.clone(), chunks, input_kind)
+                                .into_compacted_chunks_inline::<{ output_kind::RETRACT }>(
+                                    InconsistencyBehavior::Panic,
+                                );
                         for c in compacted {
                             let c = force_append_only(c);
                             if c.cardinality() > 0 {
@@ -2072,6 +2075,7 @@ mod test {
                         pk_specified_and_matched: true,
                         force_compaction,
                     }),
+                    false,
                     metrics.sink_chunk_buffer_size,
                     false,
                     false,
