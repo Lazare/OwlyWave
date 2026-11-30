@@ -14,6 +14,7 @@
 #                         (needs a build with ENABLE_UDF=true and the WASM test module)
 #   sink-into-table       SLT of sinks into tables with selective barriers on
 #   sink-chaos            crash/restart test of decoupled sinks
+#   sink-final-delete     SLT of the final delete of a Postgres upsert sink that lags or recovers
 #   suite                 SLT and chaos tests with the feature off, on, and on with
 #                         checkpoint_frequency = 30 (run_tests.sh)
 #
@@ -292,6 +293,22 @@ step_sink_chaos() {
   return $rc
 }
 
+# Rows updated then deleted in one epoch while a Postgres upsert sink reads its log store back
+# from the storage (upstream #27756): the sink lags, or the cluster recovers.
+step_sink_final_delete() {
+  local rc=0 log="$OUT/slt-sink-final-delete.log"
+  [[ -n "${PGHOST:-}" ]] || { echo "skipped: no Postgres"; return 0; }
+  fresh selbar-on || return 1
+  run_slt sink-final-delete "$log" -p $PORT -d dev \
+    './e2e_test/sink/bug_fixes/upsert_final_delete_lagging.slt' \
+    './e2e_test/sink/bug_fixes/upsert_final_delete_recovery.slt.serial' || rc=1
+  echo "ok=$(grep -a -c '\[OK\]' "$log") failed=$(grep -a -c '\[FAILED\]' "$log")"
+  [[ $rc -eq 0 ]] || sed 's/\x1b\[[0-9;]*m//g' "$log" | grep -a -A25 '^failed to run' | cut -c1-300 | head -60
+  save_logs sink-final-delete
+  no_panic || rc=1
+  return $rc
+}
+
 step_suite() {
   local rc=0
   drop_slots
@@ -313,6 +330,7 @@ case "$step" in
   after-upgrade) step_after_upgrade "${1:?profile}" ;;
   sink-into-table) step_sink_into_table ;;
   sink-chaos) step_sink_chaos ;;
+  sink-final-delete) step_sink_final_delete ;;
   suite) step_suite ;;
   *) sed -n '2,20p' "$0"; exit 2 ;;
 esac

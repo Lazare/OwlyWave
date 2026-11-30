@@ -26,6 +26,7 @@ BRANCHES=(
   fix-batch-outer-join-null-rows
   fix-last-seen-value-null
   fix-webhook-unready-worker
+  upstream-sink-fixes
   optimizer
   selective-barriers
   pg-cdc-native-engine
