@@ -53,7 +53,8 @@ CREATE SINK s_marker FROM marker WITH (
 - Connection type `postgres` with `host`, `port`, `user`, `password`, `database`, `ssl_mode`,
   `ssl.root.cert`, `tcp.keepalive.*`, `pool.max_size` (default 4).
 - Sink option `connection = <name>`; the frontend adds the reserved option `sink_group`.
-- Sink option `sink_order = 'last'`, which requires a connection.
+- Sink option `sink_order = 'last'`, which requires a connection and a decoupled sink
+  (`sink_decouple`, the default).
 - A sink without connection keeps its behavior, with a private pool of one connection.
 
 ## Correctness / safety argument
@@ -61,6 +62,11 @@ CREATE SINK s_marker FROM marker WITH (
 The ordering is at-least-once: when a `last` sink writes epoch `E`, every other sink of the group
 has committed `E` at least once. Members are registered when the actors are spawned, before any of
 them reads its log, so a `last` sink also waits for sinks that replay their log after a recovery.
+A sink being created is registered as a *joining* member and ignored by the `last` sinks until it
+has caught up with the group (its frontier reaches its registration time and the highest frontier
+of the members in the ordering); before this rule, a sink created with snapshot backfill stopped
+the `last` sinks of its group for its whole creation. A `last` sink must be decoupled, so that its
+wait never holds the barriers of the graph.
 See the design note, sections "Ordering", "Membership" and "Guarantee and limitations".
 
 ## Status and versions
@@ -74,15 +80,19 @@ Integrated in `integration/v3.1.2`; present in rc4 to rc8.
 - `scripts/sink_group/sink_group_test.py`: end-to-end test with a Postgres target (connections,
   placement, ordering under kills of the compute node, delay of a `last` sink, no writes without
   traffic; `--no-last` as a control run).
+- `e2e_test/streaming/sink_group/creating_member.slt`: a `last` sink keeps writing while a new
+  member of its group is created with a slow snapshot backfill.
 
 ## Limits and risks
 
 - After a recovery a sink may replay epochs the `last` sink has already written: a strict order
   would need one transaction across all sinks of the group.
 - All sinks of a group run on one compute node: the write throughput of the group is that node's.
-- Members are compared by epoch: same database, and no sink of the group created with snapshot
-  backfill.
-- A slow or late sink holds back the `last` sinks of its group (a warning is logged every 30 s).
+- Members are compared by epoch: same database. The table of a sink being created is not covered
+  by the ordering until the sink has caught up.
+- A slow or late sink that is not being created (slow or failing target, rate limit 0) holds back
+  the `last` sinks of its group, and only them (a warning is logged after 30 s without progress in
+  the group).
 - Sinks created before the feature keep their placement until recreated; altering a connection
   does not move its sinks to another group.
 
