@@ -283,9 +283,13 @@ step_sink_into_table() {
   return $rc
 }
 
-# SLT files of Postgres CDC that need an upstream Postgres with wal_level = logical.
+# SLT files of Postgres CDC that need an upstream Postgres with wal_level = logical. Not listed:
+# `postgres_native_engine_extensions.slt` needs pgvector and PostGIS in the upstream database,
+# `postgres_native_engine_recovery.slt.serial` (`recover` statements) has not been run here yet.
 CDC_POSTGRES_SLT=(
   ./e2e_test/source_inline/cdc/postgres/postgres_primary_key_include.slt
+  ./e2e_test/source_inline/cdc/postgres/postgres_native_engine.slt
+  ./e2e_test/source_inline/cdc/postgres/postgres_native_engine_validate.slt
   ./e2e_test/source_inline/cdc/postgres/postgres_native_engine_primary_key_include.slt
 )
 
