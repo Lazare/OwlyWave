@@ -116,6 +116,7 @@ impl InnerSideExecutorBuilder {
             prefetch_within_query_limit: false,
             release_prefetch_after_ms: 0,
             max_open_vnode_iterators: 0,
+            adaptive_vnode_iterators: false,
         });
 
         Ok(row_seq_scan_node)

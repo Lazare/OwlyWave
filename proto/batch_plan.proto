@@ -43,6 +43,10 @@ message RowSeqScanNode {
   // `batch_scan_max_open_vnode_iterators`: an unordered scan keeps at most this many vnode
   // iterators open at once. 0: all at once.
   uint32 max_open_vnode_iterators = 11;
+  // `batch_scan_adaptive_vnode_iterators`: an unordered scan opens its vnode iterators one after
+  // another, the next one only while the memory of the query and of the node are under their
+  // limits (always at least one open).
+  bool adaptive_vnode_iterators = 12;
 }
 
 message SysRowSeqScanNode {

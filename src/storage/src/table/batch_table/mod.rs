@@ -16,6 +16,7 @@ use std::future::Future;
 use std::ops::Bound::{self, Excluded, Included, Unbounded};
 use std::ops::RangeBounds;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
 use await_tree::{InstrumentAwait, SpanExt};
@@ -548,7 +549,8 @@ impl<S: StateStore> BatchTableInner<S, EitherSerde> {
 impl<S: StateStore, SD: ValueRowSerde> BatchTableInner<S, SD> {
     /// The reads of the table are those of a batch scan: the blocks that its storage iterators
     /// hold are charged to `memory`, which also decides whether they may prefetch, and an
-    /// unordered scan keeps at most `max_open_vnode_iterators` vnode iterators open at once.
+    /// unordered scan keeps at most `max_open_vnode_iterators` vnode iterators open at once, and
+    /// opens more than one only while the memory allows it (`adaptive_vnode_iterators`).
     pub fn with_scan_memory(mut self, memory: ScanReadMemory) -> Self {
         self.scan_memory = Some(memory);
         self
@@ -821,6 +823,25 @@ mod merge_vnode_stream {
 
 use merge_vnode_stream::*;
 
+/// How often a scan that waits for memory before opening a vnode iterator checks it again.
+const OPEN_VNODE_ITERATOR_RECHECK: Duration = Duration::from_millis(10);
+
+/// Counts one open vnode iterator of a scan until dropped.
+struct OpenVnodeIterator(Arc<AtomicUsize>);
+
+impl OpenVnodeIterator {
+    fn new(open: Arc<AtomicUsize>) -> Self {
+        open.fetch_add(1, Ordering::Relaxed);
+        Self(open)
+    }
+}
+
+impl Drop for OpenVnodeIterator {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::Relaxed);
+    }
+}
+
 async fn build_vnode_stream<
     R: Send,
     RowSt: Stream<Item = StorageResult<((), R)>> + Send,
@@ -882,11 +903,22 @@ impl<S: StateStore, SD: ValueRowSerde> BatchTableInner<S, SD> {
 
         let read_snapshot = self.read_snapshot(wait_epoch).await?;
 
-        // A scan that does not keep the order may read the vnodes a few at a time.
-        let max_open = self.scan_memory.as_ref().map_or(0, |memory| {
-            memory.settings().max_open_vnode_iterators as usize
+        // A scan that does not keep the order may read the vnodes a few at a time: at most
+        // `max_open_vnode_iterators`, and, when adaptive, more than one only while the memory of
+        // the query and of the node are under their limits.
+        let (max_open, adaptive) = self.scan_memory.as_ref().map_or((0, false), |memory| {
+            let settings = memory.settings();
+            (
+                settings.max_open_vnode_iterators as usize,
+                settings.adaptive_vnode_iterators,
+            )
         });
-        if !ordered && max_open > 0 && vnodes.len() > max_open {
+        if !ordered && vnodes.len() > 1 && (adaptive || (max_open > 0 && vnodes.len() > max_open)) {
+            let max_open = if max_open == 0 {
+                vnodes.len()
+            } else {
+                max_open
+            };
             return Ok(self
                 .bounded_vnode_stream(
                     read_snapshot,
@@ -927,6 +959,11 @@ impl<S: StateStore, SD: ValueRowSerde> BatchTableInner<S, SD> {
 
     /// Reads `vnodes` in any order, with at most `max_open` vnode iterators open at once: each
     /// iterator is opened when a previous one is exhausted, and holds its blocks only while open.
+    ///
+    /// The iterators are opened one after another (each open reads the first blocks of its SSTs,
+    /// which are then charged to the scan). With `adaptive_vnode_iterators`, a scan that has an
+    /// iterator open waits, before it opens another, until the memory of its query and of the node
+    /// are under their limits: over the limits, it reads with one open iterator.
     fn bounded_vnode_stream(
         &self,
         read_snapshot: S::ReadSnapshot,
@@ -956,14 +993,34 @@ impl<S: StateStore, SD: ValueRowSerde> BatchTableInner<S, SD> {
             value_output_indices: self.value_output_indices.clone(),
             output_row_in_key_indices: self.output_row_in_key_indices.clone(),
         });
+        let memory = self.scan_memory.clone();
+        let open = Arc::new(AtomicUsize::new(0));
         futures::stream::iter(read_contexts)
             .then(move |(table_key_range, read_options, pk_serializer)| {
                 let read_snapshot = read_snapshot.clone();
                 let rows = rows.clone();
+                let memory = memory.clone();
+                let open = open.clone();
                 async move {
+                    if let Some(memory) = &memory {
+                        let mut waited = false;
+                        while open.load(Ordering::Relaxed) > 0 && !memory.may_open_vnode_iterator()
+                        {
+                            waited = true;
+                            tokio::time::sleep(OPEN_VNODE_ITERATOR_RECHECK).await;
+                        }
+                        if waited {
+                            memory.record_open_wait();
+                        }
+                    }
+                    let guard = OpenVnodeIterator::new(open);
                     let iter = read_snapshot.iter(table_key_range, read_options).await?;
                     let stream = rows.row_stream::<(), _>(iter, pk_serializer);
-                    StorageResult::Ok(Box::pin(stream.map_ok(|(_, row)| row)))
+                    // The guard lives as long as the stream of the vnode.
+                    StorageResult::Ok(Box::pin(stream.map_ok(move |(_, row)| {
+                        let _ = &guard;
+                        row
+                    })))
                 }
             })
             .try_flatten_unordered(max_open)

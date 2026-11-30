@@ -264,6 +264,7 @@ impl TryToBatchPb for BatchSeqScan {
             prefetch_within_query_limit: config.batch_scan_prefetch_within_query_limit(),
             release_prefetch_after_ms: config.batch_scan_release_prefetch_after_ms(),
             max_open_vnode_iterators: config.batch_scan_max_open_vnode_iterators(),
+            adaptive_vnode_iterators: config.batch_scan_adaptive_vnode_iterators(),
         }))
     }
 }

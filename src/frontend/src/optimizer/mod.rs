@@ -27,7 +27,8 @@ pub mod property;
 
 // Batch spool (`batch_share_identical_subplans`).
 mod batch_share_subplans;
-// Batch scans whose order no operator uses (`batch_scan_max_open_vnode_iterators`).
+// Batch scans whose order no operator uses (`batch_scan_max_open_vnode_iterators`,
+// `batch_scan_adaptive_vnode_iterators`).
 mod batch_scan_order;
 mod delta_join_solver;
 mod heuristic_optimizer;
@@ -620,15 +621,15 @@ impl BatchPlanRoot {
             plan
         };
 
-        // `batch_scan_max_open_vnode_iterators`: the scans whose order no operator uses may read
-        // their vnodes in any order, a few at a time.
-        let plan = if plan
-            .ctx()
-            .session_ctx()
-            .config()
-            .batch_scan_max_open_vnode_iterators()
-            > 0
-        {
+        // `batch_scan_max_open_vnode_iterators`, `batch_scan_adaptive_vnode_iterators`: the scans
+        // whose order no operator uses may read their vnodes in any order, a few at a time.
+        let read_vnodes_unordered = {
+            let ctx = plan.ctx();
+            let config = ctx.session_ctx().config();
+            config.batch_scan_max_open_vnode_iterators() > 0
+                || config.batch_scan_adaptive_vnode_iterators()
+        };
+        let plan = if read_vnodes_unordered {
             batch_scan_order::mark_scans_with_unused_order(plan)
         } else {
             plan
@@ -687,15 +688,15 @@ impl BatchPlanRoot {
             plan
         };
 
-        // `batch_scan_max_open_vnode_iterators`: the scans whose order no operator uses may read
-        // their vnodes in any order, a few at a time.
-        let plan = if plan
-            .ctx()
-            .session_ctx()
-            .config()
-            .batch_scan_max_open_vnode_iterators()
-            > 0
-        {
+        // `batch_scan_max_open_vnode_iterators`, `batch_scan_adaptive_vnode_iterators`: the scans
+        // whose order no operator uses may read their vnodes in any order, a few at a time.
+        let read_vnodes_unordered = {
+            let ctx = plan.ctx();
+            let config = ctx.session_ctx().config();
+            config.batch_scan_max_open_vnode_iterators() > 0
+                || config.batch_scan_adaptive_vnode_iterators()
+        };
+        let plan = if read_vnodes_unordered {
             batch_scan_order::mark_scans_with_unused_order(plan)
         } else {
             plan

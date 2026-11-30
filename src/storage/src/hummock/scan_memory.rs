@@ -52,6 +52,10 @@ pub struct ScanReadSettings {
     /// `batch_scan_max_open_vnode_iterators`: a scan that does not need to keep the order of the
     /// table keeps at most this many vnode iterators open at once. 0: all at once.
     pub max_open_vnode_iterators: u32,
+    /// `batch_scan_adaptive_vnode_iterators`: a scan that does not need to keep the order of the
+    /// table opens its vnode iterators one after another, the next one only while the memory of
+    /// the query and of the node are under their limits (always at least one open).
+    pub adaptive_vnode_iterators: bool,
 }
 
 /// The memory of the blocks held by the iterators of one scan. Cheap to clone.
@@ -74,6 +78,8 @@ struct ScanReadInner {
     prefetch_fallbacks: AtomicU64,
     /// Prefetched bytes dropped while the output was held back.
     released_bytes: AtomicU64,
+    /// Times the scan waited before opening a vnode iterator because of the memory.
+    open_waits: AtomicU64,
     /// The prefetch slots of the iterators, when prefetched blocks are released on hold back.
     slots: Mutex<SlotList>,
 }
@@ -96,6 +102,7 @@ impl ScanReadMemory {
                 held_back: AtomicBool::new(false),
                 prefetch_fallbacks: AtomicU64::new(0),
                 released_bytes: AtomicU64::new(0),
+                open_waits: AtomicU64::new(0),
                 slots: Mutex::new(SlotList::default()),
             }),
         }
@@ -146,6 +153,23 @@ impl ScanReadMemory {
             return false;
         }
         true
+    }
+
+    /// Whether the scan may open one more vnode iterator now, when it has some open already:
+    /// with `adaptive_vnode_iterators`, only while the memory of the query and the batch memory
+    /// of the node are under their limits.
+    pub fn may_open_vnode_iterator(&self) -> bool {
+        !self.inner.settings.adaptive_vnode_iterators || self.inner.context.check_memory_usage()
+    }
+
+    /// Records that the scan waited before opening a vnode iterator because of the memory.
+    pub fn record_open_wait(&self) {
+        self.inner.open_waits.fetch_add(1, Ordering::Relaxed);
+    }
+
+    /// How many times the scan waited before opening a vnode iterator because of the memory.
+    pub fn open_waits(&self) -> u64 {
+        self.inner.open_waits.load(Ordering::Relaxed)
     }
 
     /// Records that an iterator gave up a prefetch, or dropped its prefetched blocks, because

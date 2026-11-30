@@ -558,6 +558,14 @@ pub struct SessionConfig {
     #[parameter(default = 0u32, flags = "SESSION_INIT")]
     batch_scan_max_open_vnode_iterators: u32,
 
+    /// In a batch query, a table scan that does not need the order of the table opens its vnode
+    /// iterators one after another, and opens the next one only while the memory of the query and
+    /// the batch memory of the node are under their limits (always at least one open). Over the
+    /// limits, the blocks held by the scan shrink as its open iterators finish, instead of growing
+    /// with the number of its vnodes. Defaults to true.
+    #[parameter(default = true, flags = "SESSION_INIT")]
+    batch_scan_adaptive_vnode_iterators: bool,
+
     // Batch spool (`share_identical_batch_subplans`).
     /// In a batch query, compute once per task the identical sub-plans of a stage that aggregate
     /// or join, keep their rows in memory (spilled to disk when the memory of the query is
