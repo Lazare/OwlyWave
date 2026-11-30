@@ -895,8 +895,8 @@ mod tests {
             JoinType::RightAnti,
             JoinType::FullOuter,
         ] {
-            // An equality, which is NULL for the hidden rows, and a condition that is true for
-            // every row, hidden or not.
+            // An equality, which is also evaluated for the hidden rows (vectorized comparison),
+            // and a condition that is true for every row, hidden or not.
             for cond in ["(equal:boolean $0:int4 $2:int4)", "true:boolean"] {
                 let join = |compact: bool| -> BoxedExecutor {
                     let output_indices = match join_type {
