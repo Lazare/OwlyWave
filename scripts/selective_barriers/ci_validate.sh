@@ -13,6 +13,9 @@
 #   udf                   SLT of embedded user-defined functions and of their volatility
 #                         (needs a build with ENABLE_UDF=true and the WASM test module)
 #   sink-into-table       SLT of sinks into tables with selective barriers on
+#   cdc-postgres [file..] SLT of Postgres CDC against the Postgres of PGHOST, with the Debezium
+#                         based engine and the native one (default: the files of
+#                         CDC_POSTGRES_SLT below)
 #   sink-chaos            crash/restart test of decoupled sinks
 #   suite                 SLT and chaos tests with the feature off, on, and on with
 #                         checkpoint_frequency = 30 (run_tests.sh)
@@ -280,6 +283,25 @@ step_sink_into_table() {
   return $rc
 }
 
+# SLT files of Postgres CDC that need an upstream Postgres with wal_level = logical.
+CDC_POSTGRES_SLT=(
+  ./e2e_test/source_inline/cdc/postgres/postgres_primary_key_include.slt
+  ./e2e_test/source_inline/cdc/postgres/postgres_native_engine_primary_key_include.slt
+)
+
+step_cdc_postgres() {
+  local rc=0 log="$OUT/slt-cdc-postgres.log"
+  [[ -n "${PGHOST:-}" ]] || { echo "skipped: no Postgres"; return 0; }
+  [[ $# -gt 0 ]] || set -- "${CDC_POSTGRES_SLT[@]}"
+  fresh selbar-on || return 1
+  run_slt cdc-postgres "$log" -p $PORT -d dev "$@" || rc=1
+  echo "ok=$(grep -a -c '\[OK\]' "$log") failed=$(grep -a -c '\[FAILED\]' "$log")"
+  [[ $rc -eq 0 ]] || sed 's/\x1b\[[0-9;]*m//g' "$log" | grep -a -A25 '^failed to run' | cut -c1-300 | head -60
+  save_logs cdc-postgres
+  no_panic || rc=1
+  return $rc
+}
+
 step_sink_chaos() {
   local rc=0
   [[ -n "${PGHOST:-}" ]] || { echo "skipped: no Postgres"; return 0; }
@@ -312,9 +334,10 @@ case "$step" in
   udf) step_udf ;;
   after-upgrade) step_after_upgrade "${1:?profile}" ;;
   sink-into-table) step_sink_into_table ;;
+  cdc-postgres) step_cdc_postgres "$@" ;;
   sink-chaos) step_sink_chaos ;;
   suite) step_suite ;;
-  *) sed -n '2,20p' "$0"; exit 2 ;;
+  *) sed -n '2,23p' "$0"; exit 2 ;;
 esac
 rc=$?
 ./risedev k >/dev/null 2>&1 || true
