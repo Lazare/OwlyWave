@@ -66,8 +66,9 @@ pub struct BatchConfig {
     pub enable_spill: bool,
 
     /// The share of the batch memory limit of a node that batch queries may really use. The rest
-    /// is a safety margin: the accounted memory is lower than the allocated one, and the batch
-    /// shares the process with other components.
+    /// is a safety margin: the accounted memory is lower than the allocated one (arrays being
+    /// built, expression temporaries, allocator slack: up to about a third of the limit measured
+    /// under concurrent heavy queries), and the batch shares the process with other components.
     #[serde(default = "default::batch::memory_usable_ratio")]
     pub memory_usable_ratio: f64,
 
@@ -156,7 +157,7 @@ pub mod default {
         }
 
         pub fn memory_usable_ratio() -> f64 {
-            0.9
+            0.6
         }
 
         pub fn query_memory_ratio() -> f64 {
