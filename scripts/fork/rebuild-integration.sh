@@ -23,6 +23,7 @@ BRANCHES=(
   fix-batch-hash-agg-spill
   fix-streaming-sum-null
   fix-locality-provider-buffer
+  fix-batch-outer-join-null-rows
   fix-last-seen-value-null
   fix-webhook-unready-worker
   optimizer
