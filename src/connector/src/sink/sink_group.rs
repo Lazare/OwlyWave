@@ -23,6 +23,11 @@
 //! from the log store, so a sink without data advances at every barrier without writing anything
 //! and never delays the `last` sinks.
 //!
+//! A sink being created does not hold back the `last` sinks: its actors are registered as
+//! *joining* members, ignored by the `last` sinks until they have caught up with the group (see
+//! [`MemberStart`]). Without this, a sink created with snapshot backfill, whose epochs stay behind
+//! the group for the whole backfill, would stop the `last` sinks until its creation finishes.
+//!
 //! The registry is local to the process: ordering is only guaranteed between sink actors running
 //! on the same compute node. The guarantee is also at-least-once: after a recovery, a sink may
 //! replay epochs that a `last` sink has already written.
@@ -33,6 +38,7 @@ use std::time::Duration;
 
 use parking_lot::Mutex;
 use risingwave_common::hash::ActorId;
+use risingwave_common::util::epoch::Epoch;
 use tokio::sync::watch;
 
 use crate::sink::catalog::SinkId;
@@ -47,6 +53,25 @@ const WAIT_WARN_INTERVAL: Duration = Duration::from_secs(30);
 
 type MemberKey = (SinkId, ActorId);
 
+/// How a sink actor enters its group.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MemberStart {
+    /// The actor of an existing sink, rebuilt by a recovery or a reschedule. It may replay a
+    /// backlog of its log store, so the `last` sinks wait for it at once.
+    Existing,
+    /// An actor of a sink being created. Its epochs can stay behind the group for the whole
+    /// backfill (with snapshot backfill, they are even not the epochs of the group until the job
+    /// joins the upstream graph), and it may only progress once the epochs of the group are
+    /// committed. It is ignored by the `last` sinks until it has caught up: its frontier reaches
+    /// both `floor` and the highest frontier of the members already in the ordering.
+    ///
+    /// `floor` is an epoch from the time of the registration (see
+    /// [`SinkGroupRegistry::expect_new_member`]): it keeps a member of a job still being created
+    /// (in particular one recovered while creating, whose first epochs are not real epochs) out of
+    /// the ordering while the other members of the group have not read anything yet.
+    Joining { floor: u64 },
+}
+
 struct MemberState {
     /// Identifies the registration, so that a stale guard does not remove a newer registration of
     /// the same actor.
@@ -54,6 +79,35 @@ struct MemberState {
     is_last: bool,
     /// All data of epochs strictly lower than this value is committed.
     frontier: u64,
+    /// `None` once the member takes part in the ordering, otherwise the floor of
+    /// [`MemberStart::Joining`].
+    joining_floor: Option<u64>,
+}
+
+/// Moves the joining members that have caught up into the ordering. Returns whether one moved.
+fn admit_caught_up_members(members: &mut HashMap<MemberKey, MemberState>) -> bool {
+    let live = members
+        .values()
+        .filter(|member| member.joining_floor.is_none())
+        .map(|member| member.frontier)
+        .max()
+        .unwrap_or(0);
+    let mut admitted = false;
+    for (key, member) in members.iter_mut() {
+        if let Some(floor) = member.joining_floor
+            && member.frontier >= floor.max(live)
+        {
+            member.joining_floor = None;
+            admitted = true;
+            tracing::info!(
+                sink_id = %key.0,
+                actor_id = %key.1,
+                frontier = member.frontier,
+                "sink has caught up with its group and now holds back the last sinks"
+            );
+        }
+    }
+    admitted
 }
 
 struct GroupState {
@@ -104,8 +158,9 @@ impl SinkGroupRegistry {
     }
 
     /// Registers a sink actor as soon as it is scheduled, before it starts, with an empty
-    /// frontier: the `last` sinks of the group wait for it from then on. Must be called before
-    /// any sink actor built in the same batch can consume its log.
+    /// frontier. For [`MemberStart::Existing`], the `last` sinks of the group wait for it from
+    /// then on, so this must be called before any sink actor built in the same batch can consume
+    /// its log.
     ///
     /// The member is removed when the returned guard is dropped.
     pub fn expect_member(
@@ -114,15 +169,21 @@ impl SinkGroupRegistry {
         sink_id: SinkId,
         actor_id: ActorId,
         is_last: bool,
+        start: MemberStart,
     ) -> SinkGroupMemberGuard {
         let state = self.group(group);
         let incarnation = self.new_incarnation();
+        let joining_floor = match start {
+            MemberStart::Existing => None,
+            MemberStart::Joining { floor } => Some(floor),
+        };
         state.members.lock().insert(
             (sink_id, actor_id),
             MemberState {
                 incarnation,
                 is_last,
                 frontier: 0,
+                joining_floor,
             },
         );
         state.notify();
@@ -134,8 +195,28 @@ impl SinkGroupRegistry {
         }
     }
 
+    /// [`Self::expect_member`] for an actor of a sink being created, with the current time as
+    /// floor.
+    pub fn expect_new_member(
+        self: &Arc<Self>,
+        group: &str,
+        sink_id: SinkId,
+        actor_id: ActorId,
+        is_last: bool,
+    ) -> SinkGroupMemberGuard {
+        let floor = Epoch::now().0;
+        self.expect_member(
+            group,
+            sink_id,
+            actor_id,
+            is_last,
+            MemberStart::Joining { floor },
+        )
+    }
+
     /// Called by the sink writer of the actor. Reuses the registration made by
-    /// [`Self::expect_member`], or creates one that lives as long as the returned handle.
+    /// [`Self::expect_member`], or creates one (taking part in the ordering at once) that lives
+    /// as long as the returned handle.
     pub fn join(
         self: &Arc<Self>,
         group: &str,
@@ -155,7 +236,8 @@ impl SinkGroupRegistry {
                 None => false,
             }
         };
-        let own_guard = (!exists).then(|| self.expect_member(group, sink_id, actor_id, is_last));
+        let own_guard = (!exists)
+            .then(|| self.expect_member(group, sink_id, actor_id, is_last, MemberStart::Existing));
         SinkGroupMember {
             state,
             key,
@@ -220,6 +302,7 @@ impl SinkGroupMember {
             match members.get_mut(&self.key) {
                 Some(member) if member.frontier < frontier => {
                     member.frontier = frontier;
+                    admit_caught_up_members(&mut members);
                     true
                 }
                 _ => false,
@@ -240,13 +323,17 @@ impl SinkGroupMember {
         self.advance(epoch.saturating_add(1));
     }
 
-    /// The lowest frontier of the other members that are not `last`, with the member holding it.
+    /// The lowest frontier of the other members in the ordering that are not `last`, with the
+    /// member holding it.
     fn others_frontier(&self) -> Option<(u64, MemberKey)> {
-        self.state
-            .members
-            .lock()
+        let mut members = self.state.members.lock();
+        // A member that left may have held the highest frontier: re-check the joining members.
+        admit_caught_up_members(&mut members);
+        members
             .iter()
-            .filter(|(key, member)| **key != self.key && !member.is_last)
+            .filter(|(key, member)| {
+                **key != self.key && !member.is_last && member.joining_floor.is_none()
+            })
             .map(|(key, member)| (member.frontier, *key))
             .min()
     }
@@ -364,7 +451,7 @@ mod tests {
         let last = registry.join("g", 1.into(), 1.into(), true);
 
         // An actor scheduled but not started yet blocks the last sink.
-        let guard = registry.expect_member("g", 2.into(), 2.into(), false);
+        let guard = registry.expect_member("g", 2.into(), 2.into(), false, MemberStart::Existing);
         let mut wait = Box::pin(last.wait_others_finished(10));
         assert!(poll_once(&mut wait).is_pending());
 
@@ -387,11 +474,113 @@ mod tests {
         let registry = registry();
         let last = registry.join("g", 1.into(), 1.into(), true);
 
-        let old_guard = registry.expect_member("g", 2.into(), 2.into(), false);
+        let old_guard =
+            registry.expect_member("g", 2.into(), 2.into(), false, MemberStart::Existing);
         // The actor is rebuilt (recovery) before the old one is dropped.
-        let _new_guard = registry.expect_member("g", 2.into(), 2.into(), false);
+        let _new_guard =
+            registry.expect_member("g", 2.into(), 2.into(), false, MemberStart::Existing);
         drop(old_guard);
         assert!(last.wait_others_finished(10).now_or_never().is_none());
+    }
+
+    #[tokio::test]
+    async fn test_member_being_created_is_ignored_until_caught_up() {
+        let registry = registry();
+        let idle = registry.join("g", 1.into(), 1.into(), false);
+        let last = registry.join("g", 2.into(), 2.into(), true);
+        idle.finish_epoch(100);
+
+        // A sink being created, which has not read anything yet: it does not hold back the last
+        // sink, even forever.
+        let guard = registry.expect_member(
+            "g",
+            3.into(),
+            3.into(),
+            false,
+            MemberStart::Joining { floor: 50 },
+        );
+        last.start_epoch(100);
+        last.wait_others_finished(100).now_or_never().unwrap();
+
+        // Snapshot backfill: epochs of the creating job, far below the epochs of the group.
+        let new = registry.join("g", 3.into(), 3.into(), false);
+        new.start_epoch(3);
+        new.finish_epoch(3);
+        last.wait_others_finished(100).now_or_never().unwrap();
+        // Catching up: real epochs, still behind the group.
+        new.finish_epoch(80);
+        last.wait_others_finished(100).now_or_never().unwrap();
+
+        // Caught up with the group: from now on, the last sink waits for it.
+        new.start_epoch(101);
+        idle.finish_epoch(105);
+        last.start_epoch(105);
+        let mut wait = Box::pin(last.wait_others_finished(105));
+        assert!(poll_once(&mut wait).is_pending());
+        new.finish_epoch(105);
+        assert!(poll_once(&mut wait).is_ready());
+
+        // Leaving works as for any member.
+        let mut wait = Box::pin(last.wait_others_finished(110));
+        idle.finish_epoch(110);
+        assert!(poll_once(&mut wait).is_pending());
+        drop(new);
+        drop(guard);
+        assert!(poll_once(&mut wait).is_ready());
+    }
+
+    #[tokio::test]
+    async fn test_joining_member_needs_its_floor() {
+        // After a recovery, the members have not read anything yet: a member of a job still being
+        // created, whose first epochs are not real epochs, must not enter the ordering then.
+        let registry = registry();
+        let last = registry.join("g", 1.into(), 1.into(), true);
+        let _guard = registry.expect_member(
+            "g",
+            2.into(),
+            2.into(),
+            false,
+            MemberStart::Joining { floor: 1000 },
+        );
+        let new = registry.join("g", 2.into(), 2.into(), false);
+        new.finish_epoch(5);
+        last.start_epoch(1200);
+        last.wait_others_finished(1200).now_or_never().unwrap();
+
+        new.start_epoch(1200);
+        let mut wait = Box::pin(last.wait_others_finished(1300));
+        assert!(poll_once(&mut wait).is_pending());
+        new.finish_epoch(1300);
+        assert!(poll_once(&mut wait).is_ready());
+    }
+
+    #[tokio::test]
+    async fn test_joining_member_admitted_when_the_fastest_member_leaves() {
+        let registry = registry();
+        let last = registry.join("g", 1.into(), 1.into(), true);
+        let fast = registry.join("g", 2.into(), 2.into(), false);
+        let _guard = registry.expect_member(
+            "g",
+            3.into(),
+            3.into(),
+            false,
+            MemberStart::Joining { floor: 0 },
+        );
+        let new = registry.join("g", 3.into(), 3.into(), false);
+        fast.finish_epoch(200);
+        new.start_epoch(150);
+        last.start_epoch(140);
+
+        // Behind the fast member: ignored.
+        let mut wait = Box::pin(last.wait_others_finished(190));
+        assert!(poll_once(&mut wait).is_ready());
+
+        // The fast member leaves: the new one is now the most advanced, so it is caught up.
+        drop(fast);
+        let mut wait = Box::pin(last.wait_others_finished(160));
+        assert!(poll_once(&mut wait).is_pending());
+        new.finish_epoch(160);
+        assert!(poll_once(&mut wait).is_ready());
     }
 
     #[tokio::test]

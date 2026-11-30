@@ -746,6 +746,16 @@ impl PartialGraphState {
     }
 }
 
+/// Whether the partial graph is the one of a job being created with snapshot backfill, rather
+/// than the graph of a database.
+///
+/// HACK: the partial graph ID encoding is owned by meta (`to_partial_graph_id`: the database in
+/// the high 32 bits, the creating job or `u32::MAX` in the low 32 bits) and intentionally not
+/// exposed to compute nodes, which decode it locally like for the metrics label above.
+fn is_creating_job_graph(partial_graph_id: PartialGraphId) -> bool {
+    partial_graph_id.as_raw_id() as u32 != u32::MAX
+}
+
 impl PartialGraphState {
     pub(super) fn transform_to_issued(
         &mut self,
@@ -793,12 +803,18 @@ impl PartialGraphState {
                     let _ = new_output_request_tx.send(request);
                 }
             }
+            // The actor belongs to a job being created: it is added by its first barrier (a
+            // recovery rebuilds actors without adding them), or it runs in the partial graph of
+            // a job created with snapshot backfill (also after a recovery).
+            let is_job_being_created =
+                barrier.is_newly_added(actor_id) || is_creating_job_graph(self.partial_graph_id);
             let (join_handle, monitor_join_handle) = self.actor_manager.spawn_actor(
                 actor,
                 fragment_id,
                 node,
                 self.local_barrier_manager.clone(),
                 new_output_request_rx,
+                is_job_being_created,
             );
             assert!(
                 self.actor_states

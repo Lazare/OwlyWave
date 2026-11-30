@@ -103,6 +103,22 @@ pub trait AggStateDyn: Send + Sync + Debug + EstimateSize + Downcast {}
 
 impl_downcast!(AggStateDyn);
 
+/// Encoding of the custom state of an aggregate function defined with `#[aggregate]`, whose first
+/// argument is `&mut State`. The generated `encode_state`, `decode_state` and
+/// `encoded_state_type` call it, so that the batch hash aggregation can spill the state to disk.
+pub trait AggStateEncoding: Sized {
+    /// Returns the type of the encoded state. It defaults to the return type.
+    fn encoded_type(context: &crate::expr::Context) -> DataType {
+        context.return_type.clone()
+    }
+
+    /// Encodes the state into a datum of the type returned by `encoded_type`.
+    fn encode(&self, context: &crate::expr::Context) -> Result<Datum>;
+
+    /// Decodes the state from a datum returned by `encode`.
+    fn decode(datum: Datum, context: &crate::expr::Context) -> Result<Self>;
+}
+
 impl AggregateState {
     pub fn as_datum(&self) -> &Datum {
         match self {
