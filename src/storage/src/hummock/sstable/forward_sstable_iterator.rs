@@ -70,6 +70,10 @@ pub struct SstableIterator {
     prefetch_slot: Option<Arc<PrefetchSlot>>,
 }
 
+/// The most blocks of a prefetch charged to a batch scan while the read is in flight (the default
+/// `max_prefetch_block_number`).
+const PREFETCH_IN_FLIGHT_BLOCKS: usize = 16;
+
 impl SstableIterator {
     pub fn new(
         sstable: TableHolder,
@@ -222,6 +226,23 @@ impl SstableIterator {
         }
     }
 
+    /// For a batch scan, charges the bytes that a prefetch from block `idx` reads while the read
+    /// is in flight (the response buffers of the object store), until the charge is dropped: the
+    /// prefetched blocks are charged once the read returns. An estimate: the blocks up to the end
+    /// of the prefetch window, at most `PREFETCH_IN_FLIGHT_BLOCKS` of them.
+    fn charge_prefetch_in_flight(&self, idx: usize) -> Option<ScanReadCharge> {
+        let memory = self.options.scan_memory.as_ref()?;
+        let metas = &self.sst.meta.block_metas;
+        let end = self
+            .preload_end_block_idx
+            .min(idx + PREFETCH_IN_FLIGHT_BLOCKS)
+            .min(metas.len());
+        let bytes = metas
+            .get(idx..end)
+            .map_or(0, |metas| metas.iter().map(|meta| meta.len as usize).sum());
+        Some(memory.charge(bytes))
+    }
+
     /// Seeks to a block, and then seeks to the key if `seek_key` is given.
     ///
     /// For a batch scan, also charges the blocks that the iterator holds to the memory of the scan
@@ -309,6 +330,7 @@ impl SstableIterator {
         }
         // Maybe the previous preload stream breaks on some cached block, so here we can try to preload some data again
         if may_prefetch && self.preload_stream.is_none() && idx + 1 < self.preload_end_block_idx {
+            let _in_flight = self.charge_prefetch_in_flight(idx);
             match self
                 .sstable_store
                 .prefetch_blocks(
@@ -386,6 +408,7 @@ impl SstableIterator {
                         self.preload_retry_times += 1;
                     }
 
+                    let _in_flight = self.charge_prefetch_in_flight(idx);
                     match self
                         .sstable_store
                         .prefetch_blocks(
