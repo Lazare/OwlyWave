@@ -56,6 +56,33 @@ impl From<&FirstValueState> for Datum {
     }
 }
 
+/// The state is encoded as a list of the first value, empty when there is no value yet, so that a
+/// first value `NULL` is kept.
+impl risingwave_expr::aggregate::AggStateEncoding for FirstValueState {
+    fn encoded_type(ctx: &risingwave_expr::expr::Context) -> risingwave_common::types::DataType {
+        risingwave_common::types::DataType::list(ctx.return_type.clone())
+    }
+
+    fn encode(&self, ctx: &risingwave_expr::expr::Context) -> risingwave_expr::Result<Datum> {
+        let list = risingwave_common::types::ListValue::from_datum_iter(
+            &ctx.return_type,
+            self.0.iter().cloned(),
+        );
+        Ok(Some(list.into()))
+    }
+
+    fn decode(datum: Datum, _: &risingwave_expr::expr::Context) -> risingwave_expr::Result<Self> {
+        let first = match datum {
+            Some(risingwave_common::types::ScalarImpl::List(list)) => list
+                .iter()
+                .next()
+                .map(risingwave_common::types::ToOwnedDatum::to_owned_datum),
+            _ => return Err(ExprError::InvalidState("expect a list".into())),
+        };
+        Ok(Self(first))
+    }
+}
+
 /// Note that different from `min` and `max`, `last_value` doesn't ignore `NULL` values.
 ///
 /// ```slt

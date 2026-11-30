@@ -642,7 +642,15 @@ impl<K: HashKey + Send + Sync> HashAggExecutor<K> {
                 let key_row = key.deserialize(&self.group_key_types)?;
                 let mut agg_datums = vec![];
                 for (agg, state) in self.aggs.iter().zip_eq_fast(states) {
-                    let encode_state = agg.encode_state(&state)?;
+                    // Every aggregate function and wrapper that a hash aggregation holds should
+                    // encode its state. Otherwise, the query fails as it would without spilling.
+                    let encode_state = agg.encode_state(&state).map_err(|error| {
+                        anyhow::Error::from(error).context(format!(
+                            "not enough memory to run this query, batch memory limit is {} bytes, \
+                             and the hash aggregation cannot spill its state to disk",
+                            self.mem_context.mem_limit()
+                        ))
+                    })?;
                     memory_usage_diff -= state.estimated_size() as i64;
                     agg_datums.push(encode_state);
                 }
@@ -1469,5 +1477,152 @@ mod tests {
 
         let expect_exec = create_order_by_executor(expect_exec);
         diff_executor_output(actual_exec, expect_exec).await;
+    }
+
+    /// Runs a hash aggregation grouped by the first column, with every state spilled to memory
+    /// or without spilling, and returns its output rows ordered by group key.
+    async fn run_hash_agg(
+        aggs: Vec<BoxedAggregateFunction>,
+        input: &[DataChunk],
+        input_schema: &Schema,
+        spill: bool,
+    ) -> Vec<OwnedRow> {
+        let mut src_exec = MockExecutor::new(input_schema.clone());
+        for chunk in input {
+            src_exec.add(chunk.clone());
+        }
+        let group_key_types = vec![input_schema.fields[0].data_type.clone()];
+        let fields = (group_key_types.iter().cloned())
+            .chain(aggs.iter().map(|agg| agg.return_type()))
+            .map(Field::unnamed)
+            .collect();
+        // The metrics are global: check that this run writes to the spill files.
+        let spill_metrics = BatchSpillMetrics::for_test();
+        let spilled_before = spill_metrics.batch_spill_write_bytes.get();
+        let builder = HashAggExecutorBuilder {
+            aggs,
+            group_key_columns: vec![0],
+            group_key_types,
+            child: Box::new(src_exec),
+            schema: Schema { fields },
+            task_id: TaskId::default(),
+            identity: "HashAggExecutor".to_owned(),
+            chunk_size: CHUNK_SIZE,
+            mem_context: MemoryContext::new_with_mem_limit(
+                None,
+                LabelGuardedIntGauge::test_int_gauge::<4>(),
+                if spill { 0 } else { u64::MAX },
+            ),
+            spill_backend: spill.then_some(SpillBackend::Memory),
+            spill_metrics: spill_metrics.clone(),
+            shutdown_rx: ShutdownToken::empty(),
+        };
+        let mut rows = vec![];
+        #[for_await]
+        for chunk in builder.dispatch().execute() {
+            rows.extend(chunk.unwrap().rows().map(|row| row.to_owned_row()));
+        }
+        rows.sort_by_key(|row| row.datum_at(0).map(|key| key.into_int32()));
+        if spill {
+            assert!(spill_metrics.batch_spill_write_bytes.get() > spilled_before);
+        }
+        rows
+    }
+
+    /// Every kind of aggregate function and wrapper that a batch hash aggregation may hold gives
+    /// the same result when its states are spilled to disk. A wrapper that did not forward the
+    /// encoding to the function it wraps failed with "cannot encode state".
+    #[tokio::test]
+    async fn test_spill_hash_agg_each_kind() {
+        use risingwave_common::types::ScalarImpl;
+        use risingwave_expr::aggregate::AggCall;
+        use risingwave_expr::expr::{LiteralExpression, build_from_pretty};
+
+        let input_schema = Schema::new(vec![
+            Field::unnamed(DataType::Int32),
+            Field::unnamed(DataType::Int32),
+            Field::unnamed(DataType::Int32),
+            Field::unnamed(DataType::Varchar),
+            Field::unnamed(DataType::Float64),
+        ]);
+        // The first chunk fills the hash table and triggers the spill, so that its states are
+        // decoded then updated with the rows of the second one.
+        let input = [
+            DataChunk::from_pretty(
+                "i i i T F
+                 0 5 3 a 1.5
+                 1 3 1 b 2.5
+                 0 . 2 c .
+                 1 3 4 b 0.5
+                 2 7 0 d 3.0",
+            ),
+            DataChunk::from_pretty(
+                "i i i T F
+                 0 5 6 e 4.0
+                 1 9 5 b 1.0
+                 2 . 9 f .
+                 3 1 1 g 2.0
+                 0 8 7 h 0.25",
+            ),
+        ];
+        let direct_args = |args: &[f64]| {
+            (args.iter())
+                .map(|v| {
+                    LiteralExpression::new(
+                        DataType::Float64,
+                        Some(ScalarImpl::Float64((*v).into())),
+                    )
+                })
+                .collect()
+        };
+        let filter = || build_from_pretty("(greater_than:boolean $1:int4 4:int4)");
+        let calls = [
+            AggCall::from_pretty("(count:int8 $1:int4)"),
+            AggCall::from_pretty("(sum:int8 $1:int4)"),
+            AggCall::from_pretty("(max:varchar $3:varchar)"),
+            AggCall::from_pretty("(bit_xor:int4 $1:int4)"),
+            AggCall::from_pretty("(internal_last_seen_value:int4 $1:int4)"),
+            AggCall::from_pretty("(string_agg:varchar $3:varchar $3:varchar)"),
+            AggCall::from_pretty("(array_agg:int4[] $1:int4)"),
+            AggCall::from_pretty("(jsonb_agg:jsonb $1:int4)"),
+            AggCall::from_pretty("(jsonb_object_agg:jsonb $3:varchar $1:int4)"),
+            AggCall::from_pretty("(first_value:int4 $1:int4)"),
+            AggCall::from_pretty("(approx_count_distinct:int8 $1:int4)"),
+            AggCall {
+                direct_args: direct_args(&[0.5, 0.01]),
+                ..AggCall::from_pretty("(approx_percentile:float8 $4:float8)")
+            },
+            // Ordered aggregates.
+            AggCall::from_pretty("(last_value:int4 $1:int4 orderby $2:asc)"),
+            AggCall::from_pretty("(array_agg:int4[] $1:int4 orderby $2:desc)"),
+            AggCall::from_pretty("(mode:int4 $1:int4 orderby $1:asc)"),
+            AggCall {
+                direct_args: direct_args(&[0.5]),
+                ..AggCall::from_pretty("(percentile_cont:float8 $4:float8 orderby $4:asc)")
+            },
+            AggCall {
+                direct_args: direct_args(&[0.5]),
+                ..AggCall::from_pretty("(percentile_disc:int4 $1:int4 orderby $1:asc)")
+            },
+            // `DISTINCT`, alone and under `ORDER BY`.
+            AggCall::from_pretty("(count:int8 $1:int4 distinct)"),
+            AggCall::from_pretty("(sum:int8 $1:int4 distinct)"),
+            AggCall::from_pretty("(array_agg:int4[] $1:int4 distinct)"),
+            AggCall::from_pretty("(approx_count_distinct:int8 $3:varchar distinct)"),
+            AggCall::from_pretty(
+                "(string_agg:varchar $3:varchar $3:varchar distinct orderby $3:asc)",
+            ),
+            // `FILTER`, over the other wrappers.
+            AggCall::from_pretty("(approx_count_distinct:int8 $1:int4)").with_filter(filter()),
+            AggCall::from_pretty("(count:int8 $1:int4 distinct)").with_filter(filter()),
+            AggCall::from_pretty("(last_value:int4 $1:int4 orderby $2:asc)").with_filter(filter()),
+        ];
+        for call in calls {
+            let name = format!("{call:?}");
+            let build = || vec![build_agg(&call).unwrap()];
+            let expected = run_hash_agg(build(), &input, &input_schema, false).await;
+            let actual = run_hash_agg(build(), &input, &input_schema, true).await;
+            assert_eq!(actual, expected, "{name}");
+        }
     }
 }
