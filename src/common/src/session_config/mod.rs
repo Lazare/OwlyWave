@@ -570,8 +570,8 @@ pub struct SessionConfig {
 
     /// In a batch query, the storage iterators of a table scan stop prefetching and read one
     /// block at a time while the memory of the query, or the batch memory of the node, is over its
-    /// limit. Defaults to false.
-    #[parameter(default = false, flags = "SESSION_INIT")]
+    /// limit. Defaults to true.
+    #[parameter(default = true, flags = "SESSION_INIT")]
     batch_scan_prefetch_within_query_limit: bool,
 
     /// In a batch query, once the consumers of a task have not read its output for this many
@@ -585,6 +585,14 @@ pub struct SessionConfig {
     /// instead of opening all the vnodes of the scan at once. 0 for all at once. Defaults to 0.
     #[parameter(default = 0u32, flags = "SESSION_INIT")]
     batch_scan_max_open_vnode_iterators: u32,
+
+    /// In a batch query, a table scan that does not need the order of the table opens its vnode
+    /// iterators one after another, and opens the next one only while the memory of the query and
+    /// the batch memory of the node are under their limits (always at least one open). Over the
+    /// limits, the blocks held by the scan shrink as its open iterators finish, instead of growing
+    /// with the number of its vnodes. Defaults to true.
+    #[parameter(default = true, flags = "SESSION_INIT")]
+    batch_scan_adaptive_vnode_iterators: bool,
 
     // Batch spool (`share_identical_batch_subplans`).
     /// In a batch query, compute once per task the identical sub-plans of a stage that aggregate

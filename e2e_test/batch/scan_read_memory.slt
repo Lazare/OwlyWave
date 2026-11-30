@@ -8,7 +8,7 @@ SET RW_IMPLICIT_FLUSH TO true;
 query TTTT
 SELECT current_setting('batch_scan_max_open_vnode_iterators'), current_setting('batch_scan_prefetch_budget_mb'), current_setting('batch_scan_prefetch_within_query_limit'), current_setting('batch_scan_release_prefetch_after_ms');
 ----
-0 0 false 0
+0 0 true 0
 
 statement ok
 CREATE TABLE srm_t (id INT PRIMARY KEY, v JSONB);
@@ -22,7 +22,7 @@ FLUSH;
 statement ok
 SET QUERY_MODE TO distributed;
 
-# distributed: defaults.
+# distributed: all off.
 statement ok
 SET batch_scan_max_open_vnode_iterators = 0;
 
@@ -332,7 +332,7 @@ SELECT count(*), sum(c) FROM (SELECT id, count(*) c FROM srm_t GROUP BY id) s;
 statement ok
 SET QUERY_MODE TO local;
 
-# local: defaults.
+# local: all off.
 statement ok
 SET batch_scan_max_open_vnode_iterators = 0;
 
@@ -640,16 +640,16 @@ SELECT count(*), sum(c) FROM (SELECT id, count(*) c FROM srm_t GROUP BY id) s;
 30000 30000
 
 statement ok
-SET batch_scan_max_open_vnode_iterators = 0;
+SET batch_scan_max_open_vnode_iterators TO DEFAULT;
 
 statement ok
-SET batch_scan_prefetch_budget_mb = 0;
+SET batch_scan_prefetch_budget_mb TO DEFAULT;
 
 statement ok
-SET batch_scan_prefetch_within_query_limit = false;
+SET batch_scan_prefetch_within_query_limit TO DEFAULT;
 
 statement ok
-SET batch_scan_release_prefetch_after_ms = 0;
+SET batch_scan_release_prefetch_after_ms TO DEFAULT;
 
 statement ok
 SET QUERY_MODE TO auto;
@@ -667,7 +667,7 @@ FLUSH;
 statement ok
 SET QUERY_MODE TO distributed;
 
-# distributed: defaults.
+# distributed: all off.
 statement ok
 SET batch_scan_max_open_vnode_iterators = 0;
 
@@ -977,7 +977,7 @@ SELECT count(*), sum(c) FROM (SELECT id, count(*) c FROM srm_t GROUP BY id) s;
 statement ok
 SET QUERY_MODE TO local;
 
-# local: defaults.
+# local: all off.
 statement ok
 SET batch_scan_max_open_vnode_iterators = 0;
 
@@ -1285,16 +1285,16 @@ SELECT count(*), sum(c) FROM (SELECT id, count(*) c FROM srm_t GROUP BY id) s;
 24000 24000
 
 statement ok
-SET batch_scan_max_open_vnode_iterators = 0;
+SET batch_scan_max_open_vnode_iterators TO DEFAULT;
 
 statement ok
-SET batch_scan_prefetch_budget_mb = 0;
+SET batch_scan_prefetch_budget_mb TO DEFAULT;
 
 statement ok
-SET batch_scan_prefetch_within_query_limit = false;
+SET batch_scan_prefetch_within_query_limit TO DEFAULT;
 
 statement ok
-SET batch_scan_release_prefetch_after_ms = 0;
+SET batch_scan_release_prefetch_after_ms TO DEFAULT;
 
 statement ok
 SET QUERY_MODE TO auto;

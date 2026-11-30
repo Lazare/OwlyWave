@@ -49,7 +49,7 @@ use crate::risingwave_common::hash::NullBitmap;
 use crate::spill::spill_op::SpillBackend::Disk;
 use crate::spill::spill_op::{
     DEFAULT_SPILL_PARTITION_NUM, SPILL_AT_LEAST_MEMORY, SpillBackend, SpillBuildHasher, SpillOp,
-    SpillWriter,
+    SpillWriter, average_row_bytes, spill_partition_buffer_full, write_spill_chunk,
 };
 use crate::task::{ExecutorMemory, ShutdownToken};
 
@@ -519,6 +519,7 @@ impl JoinSpillManager {
         chunk: DataChunk,
         hash_codes: Vec<u64>,
     ) -> Result<()> {
+        let row_bytes = average_row_bytes(&chunk);
         let (columns, vis) = chunk.into_parts_v2();
         for partition in 0..self.partition_num {
             let new_vis = vis.clone()
@@ -538,6 +539,20 @@ impl JoinSpillManager {
                 self.probe_side_writers[partition].write(len_bytes).await?;
                 self.probe_side_writers[partition].write(buf).await?;
             }
+            let builder = &mut self.probe_side_chunk_builders[partition];
+            if spill_partition_buffer_full(
+                builder.buffered_count(),
+                row_bytes,
+                2 * self.partition_num,
+            ) && let Some(output_chunk) = builder.consume_all()
+            {
+                write_spill_chunk(
+                    &mut self.probe_side_writers[partition],
+                    output_chunk,
+                    &self.spill_metrics,
+                )
+                .await?;
+            }
         }
         Ok(())
     }
@@ -547,6 +562,7 @@ impl JoinSpillManager {
         chunk: DataChunk,
         hash_codes: Vec<u64>,
     ) -> Result<()> {
+        let row_bytes = average_row_bytes(&chunk);
         let (columns, vis) = chunk.into_parts_v2();
         for partition in 0..self.partition_num {
             let new_vis = vis.clone()
@@ -565,6 +581,20 @@ impl JoinSpillManager {
                     .inc_by((buf.len() + len_bytes.len()) as u64);
                 self.build_side_writers[partition].write(len_bytes).await?;
                 self.build_side_writers[partition].write(buf).await?;
+            }
+            let builder = &mut self.build_side_chunk_builders[partition];
+            if spill_partition_buffer_full(
+                builder.buffered_count(),
+                row_bytes,
+                2 * self.partition_num,
+            ) && let Some(output_chunk) = builder.consume_all()
+            {
+                write_spill_chunk(
+                    &mut self.build_side_writers[partition],
+                    output_chunk,
+                    &self.spill_metrics,
+                )
+                .await?;
             }
         }
         Ok(())

@@ -52,6 +52,10 @@ pub struct ScanReadSettings {
     /// `batch_scan_max_open_vnode_iterators`: a scan that does not need to keep the order of the
     /// table keeps at most this many vnode iterators open at once. 0: all at once.
     pub max_open_vnode_iterators: u32,
+    /// `batch_scan_adaptive_vnode_iterators`: a scan that does not need to keep the order of the
+    /// table opens its vnode iterators one after another, the next one only while the memory of
+    /// the query and of the node are under their limits (always at least one open).
+    pub adaptive_vnode_iterators: bool,
 }
 
 /// The memory of the blocks held by the iterators of one scan. Cheap to clone.
@@ -74,6 +78,8 @@ struct ScanReadInner {
     prefetch_fallbacks: AtomicU64,
     /// Prefetched bytes dropped while the output was held back.
     released_bytes: AtomicU64,
+    /// Times the scan waited before opening a vnode iterator because of the memory.
+    open_waits: AtomicU64,
     /// The prefetch slots of the iterators, when prefetched blocks are released on hold back.
     slots: Mutex<SlotList>,
 }
@@ -96,6 +102,7 @@ impl ScanReadMemory {
                 held_back: AtomicBool::new(false),
                 prefetch_fallbacks: AtomicU64::new(0),
                 released_bytes: AtomicU64::new(0),
+                open_waits: AtomicU64::new(0),
                 slots: Mutex::new(SlotList::default()),
             }),
         }
@@ -146,6 +153,31 @@ impl ScanReadMemory {
             return false;
         }
         true
+    }
+
+    /// A count, in the memory of the query, of the chunk that the scan returned last.
+    pub fn output_charge(&self) -> ScanOutputCharge {
+        ScanOutputCharge {
+            context: self.inner.context.clone(),
+            bytes: 0,
+        }
+    }
+
+    /// Whether the scan may open one more vnode iterator now, when it has some open already:
+    /// with `adaptive_vnode_iterators`, only while the memory of the query and the batch memory
+    /// of the node are under their limits.
+    pub fn may_open_vnode_iterator(&self) -> bool {
+        !self.inner.settings.adaptive_vnode_iterators || self.inner.context.check_memory_usage()
+    }
+
+    /// Records that the scan waited before opening a vnode iterator because of the memory.
+    pub fn record_open_wait(&self) {
+        self.inner.open_waits.fetch_add(1, Ordering::Relaxed);
+    }
+
+    /// How many times the scan waited before opening a vnode iterator because of the memory.
+    pub fn open_waits(&self) -> u64 {
+        self.inner.open_waits.load(Ordering::Relaxed)
     }
 
     /// Records that an iterator gave up a prefetch, or dropped its prefetched blocks, because
@@ -251,6 +283,28 @@ impl ScanReadCharge {
 impl Drop for ScanReadCharge {
     fn drop(&mut self) {
         self.memory.sub(self.bytes);
+    }
+}
+
+/// The rows of the chunk that a scan returned last, counted in the memory of its query while the
+/// scan builds the next one (the arrays being built hold about as much) and while its consumer
+/// still holds it. Not part of the blocks of the scan ([`ScanReadMemory::held_bytes`]).
+pub struct ScanOutputCharge {
+    context: MemoryContext,
+    bytes: usize,
+}
+
+impl ScanOutputCharge {
+    /// Changes the counted bytes to `bytes`. The count is forced: the chunk is already built.
+    pub fn set(&mut self, bytes: usize) {
+        self.context.force_add(bytes as i64 - self.bytes as i64);
+        self.bytes = bytes;
+    }
+}
+
+impl Drop for ScanOutputCharge {
+    fn drop(&mut self) {
+        self.context.force_add(-(self.bytes as i64));
     }
 }
 
@@ -365,6 +419,42 @@ mod tests {
         assert_eq!(ctx.get_bytes_used(), 0);
         assert_eq!(memory.held_bytes(), 0);
         assert_eq!(memory.peak_bytes(), 180);
+    }
+
+    #[test]
+    fn test_adaptive_vnode_iterators_follow_the_memory_of_the_query() {
+        let query = context(100);
+        let adaptive = ScanReadMemory::new(
+            MemoryContext::new(
+                Some(query.clone()),
+                LabelGuardedIntGauge::test_int_gauge::<4>(),
+            ),
+            ScanReadSettings {
+                adaptive_vnode_iterators: true,
+                ..Default::default()
+            },
+        );
+        let fixed = ScanReadMemory::new(
+            MemoryContext::new(
+                Some(query.clone()),
+                LabelGuardedIntGauge::test_int_gauge::<4>(),
+            ),
+            ScanReadSettings::default(),
+        );
+        assert!(adaptive.may_open_vnode_iterator());
+        // The last chunk of the scan takes the query beyond its limit: no more vnode iterators
+        // for the adaptive scan, until the chunk is released.
+        let mut output = adaptive.output_charge();
+        output.set(150);
+        assert_eq!(query.get_bytes_used(), 150);
+        // Not part of the blocks held by the scan.
+        assert_eq!(adaptive.held_bytes(), 0);
+        assert!(!adaptive.may_open_vnode_iterator());
+        assert!(fixed.may_open_vnode_iterator());
+        output.set(40);
+        assert!(adaptive.may_open_vnode_iterator());
+        drop(output);
+        assert_eq!(query.get_bytes_used(), 0);
     }
 
     #[test]

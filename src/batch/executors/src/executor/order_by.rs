@@ -39,6 +39,7 @@ use crate::monitor::BatchSpillMetrics;
 use crate::spill::spill_op::SpillBackend::Disk;
 use crate::spill::spill_op::{
     DEFAULT_SPILL_PARTITION_NUM, SPILL_AT_LEAST_MEMORY, SpillBackend, SpillOp, SpillWriter,
+    average_row_bytes, spill_partition_buffer_full,
 };
 
 /// Sort Executor
@@ -409,9 +410,16 @@ impl SortSpillManager {
     }
 
     async fn write_input_chunk(&mut self, chunk: DataChunk) -> Result<()> {
+        let row_bytes = average_row_bytes(&chunk);
         for row in chunk.rows() {
             let partition = self.round_robin_idx;
-            if let Some(chunk) = self.input_chunk_builders[partition].append_one_row(row) {
+            let builder = &mut self.input_chunk_builders[partition];
+            let full = builder.append_one_row(row).or_else(|| {
+                spill_partition_buffer_full(builder.buffered_count(), row_bytes, self.partition_num)
+                    .then(|| builder.consume_all())
+                    .flatten()
+            });
+            if let Some(chunk) = full {
                 let chunk_pb: PbDataChunk = chunk.to_protobuf();
                 let buf = Message::encode_to_vec(&chunk_pb);
                 let len_bytes = Bytes::copy_from_slice(&(buf.len() as u32).to_le_bytes());

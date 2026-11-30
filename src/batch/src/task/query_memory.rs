@@ -282,6 +282,9 @@ impl Drop for OperatorCounter {
 struct MemoryBudget {
     usable_mb: u64,
     total_mb: u64,
+    /// The queries of the node, whose memory counted beyond their reservations is taken from the
+    /// budget too (see [`MemoryBudget::counted_beyond_reservations_mb`]).
+    registry: Weak<QueryMemoryRegistryInner>,
     /// How long an operator waits for memory beyond the pool of its query. `None`: no limit.
     overflow_wait_limit: Option<Duration>,
     state: Mutex<BudgetState>,
@@ -375,10 +378,16 @@ enum OverflowFailure {
 }
 
 impl MemoryBudget {
-    fn new(usable_mb: u64, total_mb: u64, overflow_wait_limit: Option<Duration>) -> Self {
+    fn new(
+        usable_mb: u64,
+        total_mb: u64,
+        overflow_wait_limit: Option<Duration>,
+        registry: Weak<QueryMemoryRegistryInner>,
+    ) -> Self {
         Self {
             usable_mb,
             total_mb: total_mb.max(usable_mb),
+            registry,
             overflow_wait_limit,
             state: Mutex::new(BudgetState::default()),
             notify: Notify::new(),
@@ -390,6 +399,38 @@ impl MemoryBudget {
         self.usable_mb - self.state.lock().taken_mb
     }
 
+    /// The memory, in MB, that the queries of the node count beyond what they reserved, `except`
+    /// one query.
+    ///
+    /// A query reserves the pool of its spillable operators, and its estimate with
+    /// `batch_admission_by_estimate`. What it holds beyond is counted in its memory context but
+    /// was not taken from the budget: its exchange buffers and the blocks read by its scans
+    /// (counted whatever the limits say, since they are already allocated), and the memory that
+    /// its operators that cannot spill take from its pool when it reserved none (a query without
+    /// spillable operator reserves nothing, yet its pool is its whole limit). Queries waiting to
+    /// start and operators taking memory beyond the pool of their query must see that memory as
+    /// taken, otherwise the node admits queries into memory that is already used.
+    ///
+    /// Must not be called with the state locked: the last reference to a query may be dropped
+    /// here, and its reservation then goes back to the budget.
+    fn counted_beyond_reservations_mb(&self, except: Option<&str>) -> u64 {
+        let Some(registry) = self.registry.upgrade() else {
+            return 0;
+        };
+        let queries: Vec<Arc<QueryMemory>> = registry
+            .queries
+            .lock()
+            .values()
+            .filter_map(Weak::upgrade)
+            .collect();
+        let bytes: u64 = queries
+            .iter()
+            .filter(|q| except != Some(q.query_id.as_str()))
+            .map(|q| q.counted_beyond_reservation())
+            .sum();
+        bytes.div_ceil(1 << 20)
+    }
+
     fn release(&self, mb: u64) {
         self.state.lock().taken_mb -= mb;
         self.notify.notify_waiters();
@@ -397,10 +438,12 @@ impl MemoryBudget {
 
     /// The state of the budget, for the logs of the waits that last.
     fn describe(&self) -> String {
+        let beyond_mb = self.counted_beyond_reservations_mb(None);
         let state = self.state.lock();
         format!(
-            "taken_mb={} usable_mb={} total_mb={} queued_queries={} overflow_waiters={} active_queries={} blocked_queries={} spilling_waiters={} victim={:?}",
+            "taken_mb={} counted_beyond_reservations_mb={} usable_mb={} total_mb={} queued_queries={} overflow_waiters={} active_queries={} blocked_queries={} spilling_waiters={} victim={:?}",
             state.taken_mb,
+            beyond_mb,
             self.usable_mb,
             self.total_mb,
             state.queue.len(),
@@ -451,11 +494,12 @@ impl MemoryBudget {
             let notified = self.notify.notified();
             tokio::pin!(notified);
             notified.as_mut().enable();
+            let beyond_mb = self.counted_beyond_reservations_mb(None);
             {
                 let mut state = self.state.lock();
                 if state.queue.front() == Some(&ticket)
                     && state.overflow_waiters == 0
-                    && state.taken_mb + mb <= self.usable_mb
+                    && state.taken_mb + beyond_mb + mb <= self.usable_mb
                 {
                     state.taken_mb += mb;
                     return BudgetPermit {
@@ -464,7 +508,9 @@ impl MemoryBudget {
                     };
                 }
             }
-            let _ = tokio::time::timeout(LONG_WAIT_REPORT_INTERVAL, notified).await;
+            // The memory that the running queries count beyond their reservations changes without
+            // notice: check it again from time to time.
+            let _ = tokio::time::timeout(Duration::from_secs(1), notified).await;
             if start.elapsed() >= next_report {
                 next_report = start.elapsed() + LONG_WAIT_REPORT_INTERVAL;
                 tracing::warn!(
@@ -530,9 +576,12 @@ impl MemoryBudget {
             if try_pool() {
                 return Ok(None);
             }
+            // What the other queries hold beyond their reservations is taken. Not what this query
+            // holds: its exchange buffers fill because this operator does not read while it waits.
+            let beyond_mb = self.counted_beyond_reservations_mb(Some(&query.query_id));
             {
                 let mut state = self.state.lock();
-                if state.taken_mb + mb <= self.total_mb {
+                if state.taken_mb + beyond_mb + mb <= self.total_mb {
                     state.taken_mb += mb;
                     return Ok(Some(BudgetPermit {
                         budget: self.clone(),
@@ -758,6 +807,12 @@ impl QueryMemory {
 
     pub fn query_limit(&self) -> u64 {
         self.query_limit
+    }
+
+    /// What the query counts in its context beyond its reservation on the node.
+    fn counted_beyond_reservation(&self) -> u64 {
+        let reserved = (self.reservation_mb as i64) << 20;
+        (self.context.get_bytes_used() - reserved).max(0) as u64
     }
 
     /// `batch_spill_on_memory_wait`: from now on, an operator of the query that cannot spill and
@@ -1151,22 +1206,27 @@ impl QueryMemoryRegistry {
             operator_avg = limits.operator_avg,
             "batch query memory limits"
         );
-        let budget = if limits.is_unlimited() {
-            MemoryBudget::new(0, 0, None)
-        } else {
-            MemoryBudget::new(
-                limits.usable >> 20,
-                root.mem_limit() >> 20,
-                (config.overflow_memory_wait_secs > 0)
-                    .then(|| Duration::from_secs(config.overflow_memory_wait_secs)),
-            )
-        };
+        let overflow_wait_limit = (config.overflow_memory_wait_secs > 0)
+            .then(|| Duration::from_secs(config.overflow_memory_wait_secs));
+        let mem_limit = root.mem_limit();
         Self {
-            inner: Arc::new(QueryMemoryRegistryInner {
-                root,
-                limits,
-                budget: Arc::new(budget),
-                queries: Mutex::new(HashMap::new()),
+            inner: Arc::new_cyclic(|registry| {
+                let budget = if limits.is_unlimited() {
+                    MemoryBudget::new(0, 0, None, Weak::new())
+                } else {
+                    MemoryBudget::new(
+                        limits.usable >> 20,
+                        mem_limit >> 20,
+                        overflow_wait_limit,
+                        registry.clone(),
+                    )
+                };
+                QueryMemoryRegistryInner {
+                    root,
+                    limits,
+                    budget: Arc::new(budget),
+                    queries: Mutex::new(HashMap::new()),
+                }
             }),
         }
     }
@@ -1490,6 +1550,100 @@ mod tests {
     }
     fn meter() -> MemoryContext {
         MemoryContext::root(TrAdderAtomic::new(0), u64::MAX)
+    }
+
+    /// The memory that a query counts beyond its reservation (exchange buffers, scans, or the
+    /// pool of a query that reserved nothing) is taken from the budget for the queries that wait
+    /// to start.
+    #[tokio::test]
+    async fn test_admission_counts_memory_beyond_reservations() {
+        // Usable: 3600 MB; each query of 60 operators reserves 1800 MB.
+        let (registry, _root) = registry(4000 * MB);
+        let budget = registry.inner.budget.clone();
+        let heavy = registry.get_or_create("heavy", 60);
+        let light = registry.get_or_create("light", 0);
+        let next = registry.get_or_create("next", 60);
+        let _g_heavy = heavy.admit().await;
+        let _g_light = light.admit().await;
+
+        // Within its reservation, what a query counts is not taken twice.
+        let exchange = MemoryContext::new(Some(heavy.context()), PlainCounter(AtomicI64::new(0)));
+        exchange.force_add(1500 * MB as i64);
+        assert_eq!(budget.counted_beyond_reservations_mb(None), 0);
+        // Beyond it, it is.
+        exchange.force_add(500 * MB as i64);
+        assert_eq!(budget.counted_beyond_reservations_mb(None), 200);
+        // A query that reserved nothing: all that it counts.
+        let scan = MemoryContext::new(Some(light.context()), PlainCounter(AtomicI64::new(0)));
+        scan.force_add(1000 * MB as i64);
+        assert_eq!(budget.counted_beyond_reservations_mb(None), 1200);
+        assert_eq!(budget.counted_beyond_reservations_mb(Some("light")), 200);
+        assert!(
+            budget
+                .describe()
+                .contains("counted_beyond_reservations_mb=1200")
+        );
+
+        // 1800 reserved + 1200 counted beyond + 1800 > 3600: the next query waits, although the
+        // reservations alone would fit.
+        let starter = {
+            let next = next.clone();
+            tokio::spawn(async move { next.admit().await })
+        };
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        assert!(!starter.is_finished());
+
+        // The scans release their blocks: the query starts without being notified.
+        scan.add(-(1000 * MB as i64));
+        exchange.add(-(500 * MB as i64));
+        let _g_next = tokio::time::timeout(Duration::from_secs(5), starter)
+            .await
+            .expect("admitted once the memory is released")
+            .unwrap();
+        assert_eq!(budget.available_mb(), 0);
+    }
+
+    /// An operator that takes memory beyond the pool of its query sees what the other queries
+    /// count beyond their reservations as taken, not what its own query counts.
+    #[tokio::test]
+    async fn test_overflow_counts_memory_beyond_reservations_of_other_queries() {
+        // Batch memory: 4000 MB. Queries without spillable operator: their pool is their limit,
+        // 900 MB, and they reserve nothing.
+        let (registry, root) = registry(4000 * MB);
+        let other = registry.get_or_create("other", 0);
+        let query = registry.get_or_create("q", 0);
+        let _g_other = other.admit().await;
+        let _g = query.admit().await;
+        let buffers = MemoryContext::new(Some(other.context()), PlainCounter(AtomicI64::new(0)));
+        buffers.force_add(2500 * MB as i64);
+
+        let mut memory = query.executor_memory(meter());
+        // Its own buffers do not count against it.
+        let own = MemoryContext::new(Some(query.context()), PlainCounter(AtomicI64::new(0)));
+        own.force_add(300 * MB as i64);
+        memory.meter().add(1200 * MB as i64);
+        memory.settle().await.unwrap();
+        // Its pool cannot give it all (its limit is 900 MB, 300 MB of which are its buffers):
+        // taken beyond the pool.
+        assert_eq!(registry.inner.budget.state.lock().taken_mb, 1200);
+
+        // 1200 taken + 2500 counted by the other query + 1000 > 4000: it waits for the other
+        // query.
+        memory.meter().add(1000 * MB as i64);
+        let waiter = tokio::spawn(async move {
+            memory.settle().await.unwrap();
+            memory
+        });
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        assert!(!waiter.is_finished());
+        buffers.add(-(2500 * MB as i64));
+        let memory = tokio::time::timeout(Duration::from_secs(5), waiter)
+            .await
+            .expect("served once the other query releases its buffers")
+            .unwrap();
+        assert_eq!(registry.inner.budget.state.lock().taken_mb, 2200);
+        drop((memory, own));
+        assert_eq!(root.get_bytes_used(), 0);
     }
 
     #[tokio::test]

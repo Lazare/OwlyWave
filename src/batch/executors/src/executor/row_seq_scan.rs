@@ -25,6 +25,7 @@ use risingwave_common::catalog::{ColumnId, Schema};
 use risingwave_common::hash::VnodeCountCompat;
 use risingwave_common::row::{OwnedRow, Row};
 use risingwave_common::util::chunk_coalesce::DataChunkBuilder;
+use risingwave_common_estimate_size::EstimateSize;
 use risingwave_pb::batch_plan::plan_node::NodeBody;
 use risingwave_pb::common::BatchQueryEpoch;
 use risingwave_pb::plan_common::StorageTableDesc;
@@ -62,8 +63,9 @@ pub struct RowSeqScanExecutor<S: StateStore> {
 /// The least peak of the blocks held by a scan for which the scan is reported in the logs.
 const SCAN_MEMORY_REPORT_BYTES: usize = 8 << 20;
 
-/// Reports the memory of the storage reads of a scan when it ends, if it held enough or if one of
-/// the scan variables is set.
+/// Reports the memory of the storage reads of a scan when it ends, if it held enough, if the memory
+/// changed how it read (prefetches given up, vnode iterators opened later), or if one of the scan
+/// variables that are off by default is set.
 struct ScanMemoryReport {
     identity: String,
     memory: ScanReadMemory,
@@ -72,8 +74,21 @@ struct ScanMemoryReport {
 impl Drop for ScanMemoryReport {
     fn drop(&mut self) {
         let memory = &self.memory;
+        let defaults = ScanReadSettings {
+            prefetch_within_query_limit: true,
+            adaptive_vnode_iterators: true,
+            ..Default::default()
+        };
+        let settings = memory.settings();
+        let off_by_default_set = ScanReadSettings {
+            prefetch_within_query_limit: true,
+            adaptive_vnode_iterators: true,
+            ..*settings
+        } != defaults;
         if memory.peak_bytes() >= SCAN_MEMORY_REPORT_BYTES
-            || *memory.settings() != ScanReadSettings::default()
+            || memory.prefetch_fallbacks() > 0
+            || memory.open_waits() > 0
+            || off_by_default_set
         {
             tracing::info!(
                 identity = %self.identity,
@@ -81,6 +96,7 @@ impl Drop for ScanMemoryReport {
                 held_bytes = memory.held_bytes(),
                 prefetch_fallbacks = memory.prefetch_fallbacks(),
                 released_bytes = memory.released_bytes(),
+                open_waits = memory.open_waits(),
                 evicted_held_block_bytes = evicted_held_block_bytes(),
                 settings = ?memory.settings(),
                 "batch scan storage reads"
@@ -176,6 +192,7 @@ impl BoxedExecutorBuilder for RowSeqScanExecutorBuilder {
                 prefetch_within_query_limit: seq_scan_node.prefetch_within_query_limit,
                 release_prefetch_after_ms: seq_scan_node.release_prefetch_after_ms,
                 max_open_vnode_iterators: seq_scan_node.max_open_vnode_iterators,
+                adaptive_vnode_iterators: seq_scan_node.adaptive_vnode_iterators,
             },
         );
         if let Some(scan_reads) = source.context().scan_reads() {
@@ -233,6 +250,9 @@ impl<S: StateStore> RowSeqScanExecutor<S> {
             scan_memory,
         } = *self;
         let table = Arc::new(table);
+        // The last chunk returned, counted while the next one is built (its arrays hold about as
+        // much: with wide rows, a few megabytes per task) and while the consumer still holds it.
+        let mut output_charge = scan_memory.as_ref().map(ScanReadMemory::output_charge);
         let _report = scan_memory.map(|memory| ScanMemoryReport { identity, memory });
 
         // Create collector.
@@ -302,6 +322,9 @@ impl<S: StateStore> RowSeqScanExecutor<S> {
             for chunk in stream {
                 let chunk = chunk?;
                 returned += chunk.cardinality() as u64;
+                if let Some(charge) = &mut output_charge {
+                    charge.set(chunk.estimated_heap_size());
+                }
                 yield chunk;
                 if let Some(limit) = &limit
                     && returned >= *limit
