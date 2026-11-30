@@ -28,6 +28,7 @@ pub(crate) use batch_refresh_job::{
     BatchRefreshRenderResult,
 };
 pub(crate) use creating_job::CreatingStreamingJobControl;
+pub use creating_job::snapshot_backfill_max_pending_barrier_num;
 
 use crate::barrier::info::BarrierInfo;
 use crate::barrier::notifier::NotifierStarter;
