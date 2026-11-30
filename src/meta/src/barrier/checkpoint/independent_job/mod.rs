@@ -132,6 +132,15 @@ impl IndependentCheckpointJobControl {
         }
     }
 
+    /// Whether the job can be dropped by the current command. A snapshot backfill job whose
+    /// delayed upstream edge is being activated cannot.
+    pub(crate) fn can_drop(&self) -> bool {
+        match self {
+            Self::CreatingStreamingJob(j) => j.can_drop(),
+            Self::BatchRefresh(_) => true,
+        }
+    }
+
     pub(crate) fn drop(
         &mut self,
         notifier: Option<&mut NotifierStarter>,
