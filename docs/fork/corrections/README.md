@@ -35,8 +35,11 @@ without conflicts. Each file gives:
 | [scan-stream-key-predicate-pull-up.md](scan-stream-key-predicate-pull-up.md) | planning failure of a filtered scan under a union (stream key) | upstream |
 | [snapshot-backfill-checkpoint-deadlock.md](snapshot-backfill-checkpoint-deadlock.md) | snapshot backfill deadlock with `checkpoint_frequency` > 1 | upstream |
 | [now-during-snapshot-backfill.md](now-during-snapshot-backfill.md) | `now()` near 2021 during the snapshot of a snapshot backfill | upstream |
+| [locality-provider-unbounded-upstream-buffer.md](locality-provider-unbounded-upstream-buffer.md) | unbounded, uncounted memory of the upstream buffer of a locality provider during its backfill | upstream |
 | [hash-agg-spill-ordered-aggregates.md](hash-agg-spill-ordered-aggregates.md) | spill of a batch hash aggregation: error with ordered aggregates, groups emitted twice | upstream |
 | [hash-agg-spill-reload-memory.md](hash-agg-spill-reload-memory.md) | spilled aggregation states reloaded beyond the memory limit | upstream |
+| [hash-agg-spill-unencodable-states.md](hash-agg-spill-unencodable-states.md) | spill of a batch hash aggregation: "cannot encode state" with `DISTINCT`, `array_agg`, `jsonb_agg`, `approx_count_distinct`, ... and the fork's `internal_last_seen_value` | upstream code, exposed by the fork |
 | [mv-selection-hidden-columns.md](mv-selection-hidden-columns.md) | materialized view selection read a hidden column (panic in debug builds) | upstream |
 | [last-seen-value-reordering.md](last-seen-value-reordering.md) | a column determined by the group key kept a stale value when the changes of an update reached the aggregation through different actors | upstream |
 | [semi-join-copy-nondeterministic-side.md](semi-join-copy-nondeterministic-side.md) | semi join copy below a per-group operator of a side that two evaluations may compute differently (`LIMIT` without order, `random()`, unordered `DISTINCT ON`) | fork |
+| [streaming-sum-null-after-retraction.md](streaming-sum-null-after-retraction.md) | streaming `sum` (and `bit_*`, `bool_*`) returned 0 instead of NULL once all non-NULL inputs of a group were retracted (backport of the upstream fix) | upstream |

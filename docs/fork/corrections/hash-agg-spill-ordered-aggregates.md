@@ -33,6 +33,9 @@ The state of the ordered wrapper is encoded as a list of `struct<order key, argu
 its remaining input rows. Part of commit `c1480bc5d9` (squashed "fix(batch): spill hash
 aggregation with ordered aggregates") on branch `fork/fix-batch-hash-agg-spill`.
 
+The same error remained for the aggregates without `ORDER BY` whose state is not a scalar, see
+[hash-agg-spill-unencodable-states.md](hash-agg-spill-unencodable-states.md).
+
 ## Tests
 
 Unit tests `test_spill_hash_agg_with_order_by` and `test_spill_hash_agg_with_remaining_input` in
