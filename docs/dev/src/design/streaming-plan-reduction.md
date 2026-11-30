@@ -637,7 +637,11 @@ keys of its sides, so the left side itself has no key to group by):
 One read of `T`, no join, one aggregation instead of one aggregation and one join. Kept: a group
 key that is not the whole key, a column that is only unique in the data (a stream key elsewhere),
 a group key over the rows of the function, a condition on the aggregation, another table on the
-left side.
+left side, and (since 2026-11-30) the cost guard of FK: wide columns of `T` carried through a
+stateful operator above an operator that multiplies the rows (measured: +68% and +151% of state
+for a 900-byte `jsonb` with one and three elements per row, see FK). The guard changed no expected
+output of `stream_unnest_lateral_functions.yaml` or `batch_plan_reduction_unnest.yaml`: their
+folded cases carry narrow columns or no stateful operator.
 
 
 ### FK. Self-join on a key folded into one read (added on 2026-11-29, done on the branch)
@@ -762,9 +766,11 @@ narrow: a type without a bound (`jsonb`, `bytea`, arrays, structs, maps) or more
 bytes (`estimated_width`: 1 to 16 bytes for the fixed-width types, 32 for a `varchar`). Without a
 stateful operator above the multiplication (a `ProjectSet` straight into the aggregation) carrying is
 free and the rewrite is kept. The batch variant prunes the columns first, so that the guard weighs
-the columns that are read. Both variants use the guard; the first form (9c) does not, and when both
-the first and the extended variables are set, a join that the extended form refuses is rewritten by
-the first form as before (the new variables never undo a fold of the first form).
+the columns that are read (the batch stage of the first form prunes them first too). Both forms
+use the guard since 2026-11-30 (the first form, 9c, did not before: the first two lines of the table
+below measure it). When both the first and the extended variables are set, a join that the
+extended form refuses for its own conditions is rewritten by the first form, which applies the same
+guard (the new variables never undo a fold of the first form).
 
 State measured on Actions (`streaming/plan_reduction_state_bench`, run 46321163188, debug build,
 50k rows of `t` with a 900-byte `jsonb` and a 32-byte string, an element table of 1000 rows; bytes of
@@ -782,7 +788,7 @@ table keeps the carried columns in its left state and the aggregation keeps them
 instead of the one of the join back. A 32-byte column breaks even at three elements, so the limit
 is 32 bytes (it was 64). The guard weighs the columns of `R` that the plan above its read on the
 left side reads (the output of the joins and their conditions), not every column of the read: a
-shared relation outputs the columns of both sides. The first form (9c) has no guard: it is what the first two lines measure.
+shared relation outputs the columns of both sides.
 
 ### SK. Left joins on the same key grouped, the preserved side joined once (added on 2026-11-29, done on the branch)
 

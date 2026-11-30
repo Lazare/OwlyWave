@@ -70,7 +70,8 @@ CASES = [
      f"select t.id, per_n.cnt from {T} t left join per_n on per_n.n = t.n"),
 ]
 
-# Compared with the other plan on these columns only: once all the non-NULL values of a group are
+# Compared with the other plan on these columns only (until the streaming `sum` fix, see
+# `BATCH_COLUMNS`): once all the non-NULL values of a group are
 # retracted while the group keeps rows (an element whose item is deleted), a streaming `sum`
 # without the variable returns 0 where the query returns NULL; with the variable the sum is guarded
 # by a count of its non-NULL values. Every column is compared with the batch query.
@@ -82,7 +83,9 @@ OFF_COLUMNS = {
 
 # Compared with the batch query on these columns only: the cost guard keeps the join back of
 # `base` (a string and an int carried through unnest and a join), whose streaming `sum` has the
-# same 0-for-NULL difference as the plan without the variable.
+# same 0-for-NULL difference as the plan without the variable. Only until the streaming `sum` fix
+# (branch `fork/fix-streaming-sum-null`, upstream #27429) is merged: then drop this and
+# `OFF_COLUMNS`.
 BATCH_COLUMNS = {
     'base': 'id, s, v, sv, w, names, cnt',
 }

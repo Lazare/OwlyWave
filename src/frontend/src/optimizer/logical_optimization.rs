@@ -2450,9 +2450,12 @@ impl LogicalOptimizer {
         // - `batch_group_key_star_joins`: the right sides of consecutive left outer joins on the
         //   same key of the preserved side are joined together first (`KeyStarJoinRule`), a
         //   bottom-up pass that groups a whole chain.
-        // The cost guard of `batch_fold_key_self_join` weighs the columns that the plan reads
-        // from the relation: the columns that nothing reads are pruned first.
-        if ctx.session_ctx().config().batch_fold_key_self_join() {
+        // The cost guard of `SelfAggregateJoinRule` (`batch_fold_key_self_join`,
+        // `batch_unnest_lateral_functions`) weighs the columns that the plan reads from the
+        // relation: the columns that nothing reads are pruned first.
+        if ctx.session_ctx().config().batch_fold_key_self_join()
+            || ctx.session_ctx().config().batch_unnest_lateral_functions()
+        {
             plan = Self::column_pruning(plan, explain_trace, &ctx);
         }
         for (enabled, stage) in [

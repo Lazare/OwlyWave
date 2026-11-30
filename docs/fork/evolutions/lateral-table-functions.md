@@ -65,7 +65,10 @@ Variables `streaming_fold_key_self_join` and `batch_fold_key_self_join` (false),
 `SelfAggregateJoinRule` in place of 9c: the relation may be a shared sub-plan with a proven unique
 key (a deduplicated or grouped view, streaming only), the derived rows may go through two stacked
 aggregations, `DISTINCT` aggregates and a compared column that the key determines are accepted, and
-every expression of the derived rows must be pure. Tests: planner `stream_fold_key_self_join.yaml`,
+every expression of the derived rows must be pure. A cost guard, which applies to 9c too since
+2026-11-30, keeps the join back when columns of the table wider than 32 estimated bytes (or of a type
+without a bound, such as `jsonb`) would be kept by a stateful operator once per element of an
+unnested array (measured: +68% / +151% of state with one / three elements per row). Tests: planner `stream_fold_key_self_join.yaml`,
 differential `e2e_test/streaming/fold_key_self_join.slt`, `e2e_test/batch/fold_key_self_join.slt`.
 
 ## Tests

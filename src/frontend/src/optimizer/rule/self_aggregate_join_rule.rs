@@ -70,6 +70,9 @@ use crate::utils::{Condition, IndexSet};
 /// assumed): the row of the left side and the group that the condition matches it with come from
 /// the same row of `T`, and every column of the group key is computed from that row only.
 ///
+/// Both forms have a cost guard (see [`carries_through_state`] and [`CARRIED_WIDTH_LIMIT`]): the
+/// join back is kept when wide columns of `T` would be kept once per derived row.
+///
 /// The variant for batch plans (`create_for_batch`) computes `sum` as it is: a batch `sum` over no
 /// row is NULL, where a streaming `sum` returns 0 once its non-NULL values are retracted.
 ///
@@ -626,24 +629,22 @@ impl PerRow<'_> {
         required: &BTreeSet<usize>,
     ) -> Option<PlanRef> {
         let rows_len = rows.schema().len();
-        if self.extended {
-            // Cost guard: the columns that the left side reads from the relation (`required`, the
-            // others are pruned), other than its key, are carried along the derived rows up to the
-            // aggregation. Through a stateful operator that sees several derived rows per row of
-            // the relation, they would be kept once per derived row; refused unless they are
-            // narrow.
-            let key_positions: BTreeSet<usize> = self.key.iter().map(|c| position[c]).collect();
-            let carried: Vec<DataType> = required
-                .iter()
-                .copied()
-                .filter(|p| *p < original_len && !key_positions.contains(p))
-                .map(|p| rows.schema()[p].data_type())
-                .collect();
-            if !carried_columns_are_narrow(&carried)
-                && carries_through_state(self.derived, self.relation)
-            {
-                return None;
-            }
+        // Cost guard (both forms): the columns that the left side reads from the relation
+        // (`required`, the others are pruned), other than its key, are carried along the derived
+        // rows up to the aggregation. Through a stateful operator that sees several derived rows
+        // per row of the relation, they would be kept once per derived row; refused unless they
+        // are narrow.
+        let key_positions: BTreeSet<usize> = self.key.iter().map(|c| position[c]).collect();
+        let carried: Vec<DataType> = required
+            .iter()
+            .copied()
+            .filter(|p| *p < original_len && !key_positions.contains(p))
+            .map(|p| rows.schema()[p].data_type())
+            .collect();
+        if !carried_columns_are_narrow(&carried)
+            && carries_through_state(self.derived, self.relation)
+        {
+            return None;
         }
         let ctx = Ctx {
             rows: rows.clone(),
