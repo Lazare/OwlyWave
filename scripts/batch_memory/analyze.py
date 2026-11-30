@@ -101,6 +101,10 @@ def main():
     check = os.environ.get("CHECK_EXPERIMENT")
     tolerance = float(os.environ.get("CHECK_TOLERANCE", "0.5"))
     failed = False
+    # The idle node before the first phase (after the load, cold caches).
+    first = min(p["start"] for p in phases.values())
+    cold = window(samples, first - 12, first)
+    cold_rss = min(r["rss"] for r in cold) if cold else None
     for exp, p in phases.items():
         start, end = p["start"], p.get("end", p["start"])
         before = window(samples, start - 12, start)
@@ -118,6 +122,24 @@ def main():
         print(f"| idle RSS | {idle_rss / MB:.0f} |")
         print(f"| peak RSS | {peak['rss'] / MB:.0f} |")
         print(f"| peak RSS - idle RSS | {(peak['rss'] - idle_rss) / MB:.0f} |")
+        above = sorted(r["rss"] - idle_rss for r in during)
+        print(
+            f"| RSS - idle RSS, median / 95th percentile | {above[len(above) // 2] / MB:.0f} / "
+            f"{above[int(len(above) * 0.95)] / MB:.0f} |"
+        )
+        uncounted = sorted(r["rss"] - idle_rss - r["compute_batch_total_mem"] for r in during)
+        print(
+            f"| RSS - idle RSS - batch counted, median / 95th percentile | "
+            f"{uncounted[len(uncounted) // 2] / MB:.0f} / {uncounted[int(len(uncounted) * 0.95)] / MB:.0f} |"
+        )
+        if cold_rss is not None and cold_rss != idle_rss:
+            print(f"| idle RSS of the cold node (before the first phase) | {cold_rss / MB:.0f} |")
+            print(f"| peak RSS - cold idle RSS | {(peak['rss'] - cold_rss) / MB:.0f} |")
+            if batch_mem_limit:
+                print(
+                    f"| peak RSS - cold idle RSS, over the batch memory limit | "
+                    f"{(peak['rss'] - cold_rss) / batch_mem_limit:.2f} |"
+                )
         if batch_mem_limit:
             ratio = (peak["rss"] - idle_rss) / batch_mem_limit
             print(f"| peak RSS - idle RSS, over the batch memory limit | {ratio:.2f} |")
@@ -188,6 +210,11 @@ def main():
                     s[2] += t1 - t0
             for q, (n, fails, total) in sorted(stats.items()):
                 print(f"| {q} | {n} | {fails} | {total / n:.0f} |")
+            runs = sum(v[0] for v in stats.values())
+            print(
+                f"| all | {runs} | {sum(v[1] for v in stats.values())} | "
+                f"{sum(v[2] for v in stats.values()) / max(runs, 1):.0f} |"
+            )
             print()
 
         # Heap profile at the highest allocation, relative to the dump before the experiment.

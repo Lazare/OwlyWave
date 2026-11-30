@@ -7,9 +7,13 @@
 #
 # Usage: run.sh <risingwave binary> <output dir>
 # Environment: ROWS (rows of the large tables), TOTAL_MEMORY_BYTES, PARALLELISM, WORKERS, ROUNDS,
-# EXPERIMENTS (names among default, scan_bound, prefetch_limit, exchange, phased, mitigations,
-# recommended, alone), SETTLE_SECS, RW_STATE_STORE (an object store, e.g. MinIO), JEPROF (path of
-# jeprof), CHECK_EXPERIMENT and CHECK_TOLERANCE (see analyze.py).
+# EXPERIMENTS (names among default, fixed, scan_bound, cap4, prefetch_limit, exchange, phased,
+# mitigations, recommended, alone), SETTLE_SECS, RW_STATE_STORE (an object store, e.g. MinIO),
+# JEPROF (path of jeprof), CHECK_EXPERIMENT and CHECK_TOLERANCE (see analyze.py),
+# PROFILE (1 by default: heap profiles; 0: no sampling of allocations, no dumps, as deployed),
+# WARMUP (0 by default; 1: each query once alone before the experiments, recorded as the
+# experiment `warmup`, so that the caches of the node are warm, as on a node that has been
+# running), NODE_MALLOC_CONF (more jemalloc options), EXTRA_TOML (appended to the config file).
 set -uo pipefail
 
 BIN=$(realpath "$1")
@@ -39,6 +43,7 @@ compactor_memory_limit_mb = 1024
 # Slow concurrent queries must not fail because their snapshot left the recent versions.
 max_cached_recent_versions_number = 2000
 TOML
+printf '%b\n' "${EXTRA_TOML:-}" >> "$OUT/risingwave.toml"
 
 # An object store behind HTTP (Azurite, MinIO) when RW_STATE_STORE is set, like a deployment on S3 or Azure
 # Blob: the local file system backend of a single node pins a 2 MiB read buffer per read.
@@ -47,8 +52,15 @@ if [ -n "${RW_STATE_STORE:-}" ]; then
 fi
 
 echo "== start the node"
-# Heap profiling sampled every 512 KB of allocations.
-MALLOC_CONF="prof:true,prof_active:true,lg_prof_sample:19" \
+# Heap profiling sampled every 512 KB of allocations (PROFILE=1).
+PROFILE=${PROFILE:-1}
+if [ "$PROFILE" = 1 ]; then
+  CONF="prof:true,prof_active:true,lg_prof_sample:19"
+else
+  CONF="prof:false"
+fi
+[ -n "${NODE_MALLOC_CONF:-}" ] && CONF="$CONF,$NODE_MALLOC_CONF"
+MALLOC_CONF="$CONF" \
 RUST_LOG="info,risingwave_storage=warn,risingwave_meta=warn,risingwave_stream=warn" \
 RW_HEAP_PROFILING_DIR="$OUT/heap" \
   "$BIN" single-node --store-directory "$DATA" --config-path "$OUT/risingwave.toml" \
@@ -79,6 +91,7 @@ sleep "${SETTLE_SECS:-150}"
 heap_dump() {
   # One dump of the whole process (single node: one jemalloc heap), renamed by label.
   local label=$1 before after f
+  [ "$PROFILE" = 1 ] || return 0
   before=$(ls "$OUT/heap" | sort)
   "$BIN" ctl profile heap --dir "$OUT/heap" --worker-type compute-node >> "$OUT/ctl.log" 2>&1
   after=$(ls "$OUT/heap" | sort)
@@ -89,7 +102,9 @@ heap_dump() {
 
 settings_of() {
   case $1 in
-    default|alone) echo "" ;;
+    default|alone|warmup) echo "" ;;
+    fixed) echo "set batch_scan_adaptive_vnode_iterators = false;" ;;
+    cap4) echo "set batch_scan_max_open_vnode_iterators = 4;" ;;
     scan_bound) echo "set batch_scan_max_open_vnode_iterators = 8;" ;;
     prefetch_limit) echo "set batch_scan_prefetch_within_query_limit = true;" ;;
     exchange) echo "set batch_exchange_buffer_max_mb = 8; set batch_compact_shuffle_output = true;" ;;
@@ -115,6 +130,15 @@ worker() {
     done
   done
 }
+
+if [ "${WARMUP:-0}" = 1 ]; then
+  echo "== warm up"
+  sleep 15
+  echo "warmup start $(date +%s)" >> "$OUT/phases.log"
+  for q in $(seq 1 "$NQ"); do worker warmup 0 1 "$q"; done
+  echo "warmup end $(date +%s)" >> "$OUT/phases.log"
+  sleep 30
+fi
 
 for exp in $EXPERIMENTS; do
   echo "== experiment $exp"
