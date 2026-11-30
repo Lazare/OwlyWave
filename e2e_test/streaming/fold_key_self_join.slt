@@ -203,8 +203,8 @@ set streaming_fold_key_self_join = false;
 
 query III
 select
-  (select count(*) from (select id, s, v, sv, w, names, cnt from fks_base_on except select id, s, v, sv, w, names, cnt from fks_base_off) x),
-  (select count(*) from (select id, s, v, sv, w, names, cnt from fks_base_off except select id, s, v, sv, w, names, cnt from fks_base_on) y),
+  (select count(*) from (select * from fks_base_on except select * from fks_base_off) x),
+  (select count(*) from (select * from fks_base_off except select * from fks_base_on) y),
   (select count(*) from fks_base_on) - (select count(*) from fks_base_off);
 ----
 0 0 0
@@ -235,8 +235,8 @@ select
 
 query III
 select
-  (select count(*) from (select id, s, w, k, vs from fks_stacked_on except select id, s, w, k, vs from fks_stacked_off) x),
-  (select count(*) from (select id, s, w, k, vs from fks_stacked_off except select id, s, w, k, vs from fks_stacked_on) y),
+  (select count(*) from (select * from fks_stacked_on except select * from fks_stacked_off) x),
+  (select count(*) from (select * from fks_stacked_off except select * from fks_stacked_on) y),
   (select count(*) from fks_stacked_on) - (select count(*) from fks_stacked_off);
 ----
 0 0 0
@@ -259,8 +259,8 @@ select
 
 query III
 select
-  (select count(*) from (select id, s, cnt from fks_inner_on except select id, s, cnt from fks_inner_off) x),
-  (select count(*) from (select id, s, cnt from fks_inner_off except select id, s, cnt from fks_inner_on) y),
+  (select count(*) from (select * from fks_inner_on except select * from fks_inner_off) x),
+  (select count(*) from (select * from fks_inner_off except select * from fks_inner_on) y),
   (select count(*) from fks_inner_on) - (select count(*) from fks_inner_off);
 ----
 0 0 0
@@ -301,8 +301,8 @@ select
 
 query III
 select
-  (select count(*) from (select id, s, v, sv, w, names, cnt from fks_base_on except select id, s, v, sv, w, names, cnt from (with per_t as (select t.id, string_agg(i.name, ',' order by i.name) as names, count(i.id) as cnt, sum(i.x) as sx from fks_t t cross join jsonb_array_elements_text(t.arr) e(v) left join fks_items i on i.id = e.v group by t.id) select t.id, t.s, a.v, bb.sv, c.w, per_t.names, per_t.cnt, per_t.sx from fks_t t left join fks_a a on t.aid = a.id left join (select tid, sum(v) as sv from fks_b group by tid) bb on bb.tid = t.id left join fks_c c on c.tid = t.id left join per_t on per_t.id = t.id) q) x),
-  (select count(*) from (select id, s, v, sv, w, names, cnt from (with per_t as (select t.id, string_agg(i.name, ',' order by i.name) as names, count(i.id) as cnt, sum(i.x) as sx from fks_t t cross join jsonb_array_elements_text(t.arr) e(v) left join fks_items i on i.id = e.v group by t.id) select t.id, t.s, a.v, bb.sv, c.w, per_t.names, per_t.cnt, per_t.sx from fks_t t left join fks_a a on t.aid = a.id left join (select tid, sum(v) as sv from fks_b group by tid) bb on bb.tid = t.id left join fks_c c on c.tid = t.id left join per_t on per_t.id = t.id) q except select id, s, v, sv, w, names, cnt from fks_base_on) y),
+  (select count(*) from (select * from fks_base_on except select * from (with per_t as (select t.id, string_agg(i.name, ',' order by i.name) as names, count(i.id) as cnt, sum(i.x) as sx from fks_t t cross join jsonb_array_elements_text(t.arr) e(v) left join fks_items i on i.id = e.v group by t.id) select t.id, t.s, a.v, bb.sv, c.w, per_t.names, per_t.cnt, per_t.sx from fks_t t left join fks_a a on t.aid = a.id left join (select tid, sum(v) as sv from fks_b group by tid) bb on bb.tid = t.id left join fks_c c on c.tid = t.id left join per_t on per_t.id = t.id) q) x),
+  (select count(*) from (select * from (with per_t as (select t.id, string_agg(i.name, ',' order by i.name) as names, count(i.id) as cnt, sum(i.x) as sx from fks_t t cross join jsonb_array_elements_text(t.arr) e(v) left join fks_items i on i.id = e.v group by t.id) select t.id, t.s, a.v, bb.sv, c.w, per_t.names, per_t.cnt, per_t.sx from fks_t t left join fks_a a on t.aid = a.id left join (select tid, sum(v) as sv from fks_b group by tid) bb on bb.tid = t.id left join fks_c c on c.tid = t.id left join per_t on per_t.id = t.id) q except select * from fks_base_on) y),
   (select count(*) from fks_base_on) - (select count(*) from (with per_t as (select t.id, string_agg(i.name, ',' order by i.name) as names, count(i.id) as cnt, sum(i.x) as sx from fks_t t cross join jsonb_array_elements_text(t.arr) e(v) left join fks_items i on i.id = e.v group by t.id) select t.id, t.s, a.v, bb.sv, c.w, per_t.names, per_t.cnt, per_t.sx from fks_t t left join fks_a a on t.aid = a.id left join (select tid, sum(v) as sv from fks_b group by tid) bb on bb.tid = t.id left join fks_c c on c.tid = t.id left join per_t on per_t.id = t.id) q);
 ----
 0 0 0
@@ -439,8 +439,8 @@ insert into fks_raw values (1, 3, 'r1c', '["i9"]', 1), (4, 1, 'r4', '["i1", "i1"
 
 query III
 select
-  (select count(*) from (select id, s, v, sv, w, names, cnt from fks_base_on except select id, s, v, sv, w, names, cnt from fks_base_off) x),
-  (select count(*) from (select id, s, v, sv, w, names, cnt from fks_base_off except select id, s, v, sv, w, names, cnt from fks_base_on) y),
+  (select count(*) from (select * from fks_base_on except select * from fks_base_off) x),
+  (select count(*) from (select * from fks_base_off except select * from fks_base_on) y),
   (select count(*) from fks_base_on) - (select count(*) from fks_base_off);
 ----
 0 0 0
@@ -471,8 +471,8 @@ select
 
 query III
 select
-  (select count(*) from (select id, s, w, k, vs from fks_stacked_on except select id, s, w, k, vs from fks_stacked_off) x),
-  (select count(*) from (select id, s, w, k, vs from fks_stacked_off except select id, s, w, k, vs from fks_stacked_on) y),
+  (select count(*) from (select * from fks_stacked_on except select * from fks_stacked_off) x),
+  (select count(*) from (select * from fks_stacked_off except select * from fks_stacked_on) y),
   (select count(*) from fks_stacked_on) - (select count(*) from fks_stacked_off);
 ----
 0 0 0
@@ -495,8 +495,8 @@ select
 
 query III
 select
-  (select count(*) from (select id, s, cnt from fks_inner_on except select id, s, cnt from fks_inner_off) x),
-  (select count(*) from (select id, s, cnt from fks_inner_off except select id, s, cnt from fks_inner_on) y),
+  (select count(*) from (select * from fks_inner_on except select * from fks_inner_off) x),
+  (select count(*) from (select * from fks_inner_off except select * from fks_inner_on) y),
   (select count(*) from fks_inner_on) - (select count(*) from fks_inner_off);
 ----
 0 0 0
@@ -537,8 +537,8 @@ select
 
 query III
 select
-  (select count(*) from (select id, s, v, sv, w, names, cnt from fks_base_on except select id, s, v, sv, w, names, cnt from (with per_t as (select t.id, string_agg(i.name, ',' order by i.name) as names, count(i.id) as cnt, sum(i.x) as sx from fks_t t cross join jsonb_array_elements_text(t.arr) e(v) left join fks_items i on i.id = e.v group by t.id) select t.id, t.s, a.v, bb.sv, c.w, per_t.names, per_t.cnt, per_t.sx from fks_t t left join fks_a a on t.aid = a.id left join (select tid, sum(v) as sv from fks_b group by tid) bb on bb.tid = t.id left join fks_c c on c.tid = t.id left join per_t on per_t.id = t.id) q) x),
-  (select count(*) from (select id, s, v, sv, w, names, cnt from (with per_t as (select t.id, string_agg(i.name, ',' order by i.name) as names, count(i.id) as cnt, sum(i.x) as sx from fks_t t cross join jsonb_array_elements_text(t.arr) e(v) left join fks_items i on i.id = e.v group by t.id) select t.id, t.s, a.v, bb.sv, c.w, per_t.names, per_t.cnt, per_t.sx from fks_t t left join fks_a a on t.aid = a.id left join (select tid, sum(v) as sv from fks_b group by tid) bb on bb.tid = t.id left join fks_c c on c.tid = t.id left join per_t on per_t.id = t.id) q except select id, s, v, sv, w, names, cnt from fks_base_on) y),
+  (select count(*) from (select * from fks_base_on except select * from (with per_t as (select t.id, string_agg(i.name, ',' order by i.name) as names, count(i.id) as cnt, sum(i.x) as sx from fks_t t cross join jsonb_array_elements_text(t.arr) e(v) left join fks_items i on i.id = e.v group by t.id) select t.id, t.s, a.v, bb.sv, c.w, per_t.names, per_t.cnt, per_t.sx from fks_t t left join fks_a a on t.aid = a.id left join (select tid, sum(v) as sv from fks_b group by tid) bb on bb.tid = t.id left join fks_c c on c.tid = t.id left join per_t on per_t.id = t.id) q) x),
+  (select count(*) from (select * from (with per_t as (select t.id, string_agg(i.name, ',' order by i.name) as names, count(i.id) as cnt, sum(i.x) as sx from fks_t t cross join jsonb_array_elements_text(t.arr) e(v) left join fks_items i on i.id = e.v group by t.id) select t.id, t.s, a.v, bb.sv, c.w, per_t.names, per_t.cnt, per_t.sx from fks_t t left join fks_a a on t.aid = a.id left join (select tid, sum(v) as sv from fks_b group by tid) bb on bb.tid = t.id left join fks_c c on c.tid = t.id left join per_t on per_t.id = t.id) q except select * from fks_base_on) y),
   (select count(*) from fks_base_on) - (select count(*) from (with per_t as (select t.id, string_agg(i.name, ',' order by i.name) as names, count(i.id) as cnt, sum(i.x) as sx from fks_t t cross join jsonb_array_elements_text(t.arr) e(v) left join fks_items i on i.id = e.v group by t.id) select t.id, t.s, a.v, bb.sv, c.w, per_t.names, per_t.cnt, per_t.sx from fks_t t left join fks_a a on t.aid = a.id left join (select tid, sum(v) as sv from fks_b group by tid) bb on bb.tid = t.id left join fks_c c on c.tid = t.id left join per_t on per_t.id = t.id) q);
 ----
 0 0 0
@@ -688,8 +688,8 @@ update fks_raw set s = 'rnn' where id is null;
 
 query III
 select
-  (select count(*) from (select id, s, v, sv, w, names, cnt from fks_base_on except select id, s, v, sv, w, names, cnt from fks_base_off) x),
-  (select count(*) from (select id, s, v, sv, w, names, cnt from fks_base_off except select id, s, v, sv, w, names, cnt from fks_base_on) y),
+  (select count(*) from (select * from fks_base_on except select * from fks_base_off) x),
+  (select count(*) from (select * from fks_base_off except select * from fks_base_on) y),
   (select count(*) from fks_base_on) - (select count(*) from fks_base_off);
 ----
 0 0 0
@@ -720,8 +720,8 @@ select
 
 query III
 select
-  (select count(*) from (select id, s, w, k, vs from fks_stacked_on except select id, s, w, k, vs from fks_stacked_off) x),
-  (select count(*) from (select id, s, w, k, vs from fks_stacked_off except select id, s, w, k, vs from fks_stacked_on) y),
+  (select count(*) from (select * from fks_stacked_on except select * from fks_stacked_off) x),
+  (select count(*) from (select * from fks_stacked_off except select * from fks_stacked_on) y),
   (select count(*) from fks_stacked_on) - (select count(*) from fks_stacked_off);
 ----
 0 0 0
@@ -744,8 +744,8 @@ select
 
 query III
 select
-  (select count(*) from (select id, s, cnt from fks_inner_on except select id, s, cnt from fks_inner_off) x),
-  (select count(*) from (select id, s, cnt from fks_inner_off except select id, s, cnt from fks_inner_on) y),
+  (select count(*) from (select * from fks_inner_on except select * from fks_inner_off) x),
+  (select count(*) from (select * from fks_inner_off except select * from fks_inner_on) y),
   (select count(*) from fks_inner_on) - (select count(*) from fks_inner_off);
 ----
 0 0 0
@@ -786,8 +786,8 @@ select
 
 query III
 select
-  (select count(*) from (select id, s, v, sv, w, names, cnt from fks_base_on except select id, s, v, sv, w, names, cnt from (with per_t as (select t.id, string_agg(i.name, ',' order by i.name) as names, count(i.id) as cnt, sum(i.x) as sx from fks_t t cross join jsonb_array_elements_text(t.arr) e(v) left join fks_items i on i.id = e.v group by t.id) select t.id, t.s, a.v, bb.sv, c.w, per_t.names, per_t.cnt, per_t.sx from fks_t t left join fks_a a on t.aid = a.id left join (select tid, sum(v) as sv from fks_b group by tid) bb on bb.tid = t.id left join fks_c c on c.tid = t.id left join per_t on per_t.id = t.id) q) x),
-  (select count(*) from (select id, s, v, sv, w, names, cnt from (with per_t as (select t.id, string_agg(i.name, ',' order by i.name) as names, count(i.id) as cnt, sum(i.x) as sx from fks_t t cross join jsonb_array_elements_text(t.arr) e(v) left join fks_items i on i.id = e.v group by t.id) select t.id, t.s, a.v, bb.sv, c.w, per_t.names, per_t.cnt, per_t.sx from fks_t t left join fks_a a on t.aid = a.id left join (select tid, sum(v) as sv from fks_b group by tid) bb on bb.tid = t.id left join fks_c c on c.tid = t.id left join per_t on per_t.id = t.id) q except select id, s, v, sv, w, names, cnt from fks_base_on) y),
+  (select count(*) from (select * from fks_base_on except select * from (with per_t as (select t.id, string_agg(i.name, ',' order by i.name) as names, count(i.id) as cnt, sum(i.x) as sx from fks_t t cross join jsonb_array_elements_text(t.arr) e(v) left join fks_items i on i.id = e.v group by t.id) select t.id, t.s, a.v, bb.sv, c.w, per_t.names, per_t.cnt, per_t.sx from fks_t t left join fks_a a on t.aid = a.id left join (select tid, sum(v) as sv from fks_b group by tid) bb on bb.tid = t.id left join fks_c c on c.tid = t.id left join per_t on per_t.id = t.id) q) x),
+  (select count(*) from (select * from (with per_t as (select t.id, string_agg(i.name, ',' order by i.name) as names, count(i.id) as cnt, sum(i.x) as sx from fks_t t cross join jsonb_array_elements_text(t.arr) e(v) left join fks_items i on i.id = e.v group by t.id) select t.id, t.s, a.v, bb.sv, c.w, per_t.names, per_t.cnt, per_t.sx from fks_t t left join fks_a a on t.aid = a.id left join (select tid, sum(v) as sv from fks_b group by tid) bb on bb.tid = t.id left join fks_c c on c.tid = t.id left join per_t on per_t.id = t.id) q except select * from fks_base_on) y),
   (select count(*) from fks_base_on) - (select count(*) from (with per_t as (select t.id, string_agg(i.name, ',' order by i.name) as names, count(i.id) as cnt, sum(i.x) as sx from fks_t t cross join jsonb_array_elements_text(t.arr) e(v) left join fks_items i on i.id = e.v group by t.id) select t.id, t.s, a.v, bb.sv, c.w, per_t.names, per_t.cnt, per_t.sx from fks_t t left join fks_a a on t.aid = a.id left join (select tid, sum(v) as sv from fks_b group by tid) bb on bb.tid = t.id left join fks_c c on c.tid = t.id left join per_t on per_t.id = t.id) q);
 ----
 0 0 0
@@ -892,8 +892,8 @@ delete from fks_raw;
 
 query III
 select
-  (select count(*) from (select id, s, v, sv, w, names, cnt from fks_base_on except select id, s, v, sv, w, names, cnt from fks_base_off) x),
-  (select count(*) from (select id, s, v, sv, w, names, cnt from fks_base_off except select id, s, v, sv, w, names, cnt from fks_base_on) y),
+  (select count(*) from (select * from fks_base_on except select * from fks_base_off) x),
+  (select count(*) from (select * from fks_base_off except select * from fks_base_on) y),
   (select count(*) from fks_base_on) - (select count(*) from fks_base_off);
 ----
 0 0 0
@@ -924,8 +924,8 @@ select
 
 query III
 select
-  (select count(*) from (select id, s, w, k, vs from fks_stacked_on except select id, s, w, k, vs from fks_stacked_off) x),
-  (select count(*) from (select id, s, w, k, vs from fks_stacked_off except select id, s, w, k, vs from fks_stacked_on) y),
+  (select count(*) from (select * from fks_stacked_on except select * from fks_stacked_off) x),
+  (select count(*) from (select * from fks_stacked_off except select * from fks_stacked_on) y),
   (select count(*) from fks_stacked_on) - (select count(*) from fks_stacked_off);
 ----
 0 0 0
@@ -948,8 +948,8 @@ select
 
 query III
 select
-  (select count(*) from (select id, s, cnt from fks_inner_on except select id, s, cnt from fks_inner_off) x),
-  (select count(*) from (select id, s, cnt from fks_inner_off except select id, s, cnt from fks_inner_on) y),
+  (select count(*) from (select * from fks_inner_on except select * from fks_inner_off) x),
+  (select count(*) from (select * from fks_inner_off except select * from fks_inner_on) y),
   (select count(*) from fks_inner_on) - (select count(*) from fks_inner_off);
 ----
 0 0 0
@@ -990,8 +990,8 @@ select
 
 query III
 select
-  (select count(*) from (select id, s, v, sv, w, names, cnt from fks_base_on except select id, s, v, sv, w, names, cnt from (with per_t as (select t.id, string_agg(i.name, ',' order by i.name) as names, count(i.id) as cnt, sum(i.x) as sx from fks_t t cross join jsonb_array_elements_text(t.arr) e(v) left join fks_items i on i.id = e.v group by t.id) select t.id, t.s, a.v, bb.sv, c.w, per_t.names, per_t.cnt, per_t.sx from fks_t t left join fks_a a on t.aid = a.id left join (select tid, sum(v) as sv from fks_b group by tid) bb on bb.tid = t.id left join fks_c c on c.tid = t.id left join per_t on per_t.id = t.id) q) x),
-  (select count(*) from (select id, s, v, sv, w, names, cnt from (with per_t as (select t.id, string_agg(i.name, ',' order by i.name) as names, count(i.id) as cnt, sum(i.x) as sx from fks_t t cross join jsonb_array_elements_text(t.arr) e(v) left join fks_items i on i.id = e.v group by t.id) select t.id, t.s, a.v, bb.sv, c.w, per_t.names, per_t.cnt, per_t.sx from fks_t t left join fks_a a on t.aid = a.id left join (select tid, sum(v) as sv from fks_b group by tid) bb on bb.tid = t.id left join fks_c c on c.tid = t.id left join per_t on per_t.id = t.id) q except select id, s, v, sv, w, names, cnt from fks_base_on) y),
+  (select count(*) from (select * from fks_base_on except select * from (with per_t as (select t.id, string_agg(i.name, ',' order by i.name) as names, count(i.id) as cnt, sum(i.x) as sx from fks_t t cross join jsonb_array_elements_text(t.arr) e(v) left join fks_items i on i.id = e.v group by t.id) select t.id, t.s, a.v, bb.sv, c.w, per_t.names, per_t.cnt, per_t.sx from fks_t t left join fks_a a on t.aid = a.id left join (select tid, sum(v) as sv from fks_b group by tid) bb on bb.tid = t.id left join fks_c c on c.tid = t.id left join per_t on per_t.id = t.id) q) x),
+  (select count(*) from (select * from (with per_t as (select t.id, string_agg(i.name, ',' order by i.name) as names, count(i.id) as cnt, sum(i.x) as sx from fks_t t cross join jsonb_array_elements_text(t.arr) e(v) left join fks_items i on i.id = e.v group by t.id) select t.id, t.s, a.v, bb.sv, c.w, per_t.names, per_t.cnt, per_t.sx from fks_t t left join fks_a a on t.aid = a.id left join (select tid, sum(v) as sv from fks_b group by tid) bb on bb.tid = t.id left join fks_c c on c.tid = t.id left join per_t on per_t.id = t.id) q except select * from fks_base_on) y),
   (select count(*) from fks_base_on) - (select count(*) from (with per_t as (select t.id, string_agg(i.name, ',' order by i.name) as names, count(i.id) as cnt, sum(i.x) as sx from fks_t t cross join jsonb_array_elements_text(t.arr) e(v) left join fks_items i on i.id = e.v group by t.id) select t.id, t.s, a.v, bb.sv, c.w, per_t.names, per_t.cnt, per_t.sx from fks_t t left join fks_a a on t.aid = a.id left join (select tid, sum(v) as sv from fks_b group by tid) bb on bb.tid = t.id left join fks_c c on c.tid = t.id left join per_t on per_t.id = t.id) q);
 ----
 0 0 0
@@ -1097,8 +1097,8 @@ delete from fks_items where id = 'i2';
 
 query III
 select
-  (select count(*) from (select id, s, v, sv, w, names, cnt from fks_base_on except select id, s, v, sv, w, names, cnt from fks_base_off) x),
-  (select count(*) from (select id, s, v, sv, w, names, cnt from fks_base_off except select id, s, v, sv, w, names, cnt from fks_base_on) y),
+  (select count(*) from (select * from fks_base_on except select * from fks_base_off) x),
+  (select count(*) from (select * from fks_base_off except select * from fks_base_on) y),
   (select count(*) from fks_base_on) - (select count(*) from fks_base_off);
 ----
 0 0 0
@@ -1129,8 +1129,8 @@ select
 
 query III
 select
-  (select count(*) from (select id, s, w, k, vs from fks_stacked_on except select id, s, w, k, vs from fks_stacked_off) x),
-  (select count(*) from (select id, s, w, k, vs from fks_stacked_off except select id, s, w, k, vs from fks_stacked_on) y),
+  (select count(*) from (select * from fks_stacked_on except select * from fks_stacked_off) x),
+  (select count(*) from (select * from fks_stacked_off except select * from fks_stacked_on) y),
   (select count(*) from fks_stacked_on) - (select count(*) from fks_stacked_off);
 ----
 0 0 0
@@ -1153,8 +1153,8 @@ select
 
 query III
 select
-  (select count(*) from (select id, s, cnt from fks_inner_on except select id, s, cnt from fks_inner_off) x),
-  (select count(*) from (select id, s, cnt from fks_inner_off except select id, s, cnt from fks_inner_on) y),
+  (select count(*) from (select * from fks_inner_on except select * from fks_inner_off) x),
+  (select count(*) from (select * from fks_inner_off except select * from fks_inner_on) y),
   (select count(*) from fks_inner_on) - (select count(*) from fks_inner_off);
 ----
 0 0 0
@@ -1195,8 +1195,8 @@ select
 
 query III
 select
-  (select count(*) from (select id, s, v, sv, w, names, cnt from fks_base_on except select id, s, v, sv, w, names, cnt from (with per_t as (select t.id, string_agg(i.name, ',' order by i.name) as names, count(i.id) as cnt, sum(i.x) as sx from fks_t t cross join jsonb_array_elements_text(t.arr) e(v) left join fks_items i on i.id = e.v group by t.id) select t.id, t.s, a.v, bb.sv, c.w, per_t.names, per_t.cnt, per_t.sx from fks_t t left join fks_a a on t.aid = a.id left join (select tid, sum(v) as sv from fks_b group by tid) bb on bb.tid = t.id left join fks_c c on c.tid = t.id left join per_t on per_t.id = t.id) q) x),
-  (select count(*) from (select id, s, v, sv, w, names, cnt from (with per_t as (select t.id, string_agg(i.name, ',' order by i.name) as names, count(i.id) as cnt, sum(i.x) as sx from fks_t t cross join jsonb_array_elements_text(t.arr) e(v) left join fks_items i on i.id = e.v group by t.id) select t.id, t.s, a.v, bb.sv, c.w, per_t.names, per_t.cnt, per_t.sx from fks_t t left join fks_a a on t.aid = a.id left join (select tid, sum(v) as sv from fks_b group by tid) bb on bb.tid = t.id left join fks_c c on c.tid = t.id left join per_t on per_t.id = t.id) q except select id, s, v, sv, w, names, cnt from fks_base_on) y),
+  (select count(*) from (select * from fks_base_on except select * from (with per_t as (select t.id, string_agg(i.name, ',' order by i.name) as names, count(i.id) as cnt, sum(i.x) as sx from fks_t t cross join jsonb_array_elements_text(t.arr) e(v) left join fks_items i on i.id = e.v group by t.id) select t.id, t.s, a.v, bb.sv, c.w, per_t.names, per_t.cnt, per_t.sx from fks_t t left join fks_a a on t.aid = a.id left join (select tid, sum(v) as sv from fks_b group by tid) bb on bb.tid = t.id left join fks_c c on c.tid = t.id left join per_t on per_t.id = t.id) q) x),
+  (select count(*) from (select * from (with per_t as (select t.id, string_agg(i.name, ',' order by i.name) as names, count(i.id) as cnt, sum(i.x) as sx from fks_t t cross join jsonb_array_elements_text(t.arr) e(v) left join fks_items i on i.id = e.v group by t.id) select t.id, t.s, a.v, bb.sv, c.w, per_t.names, per_t.cnt, per_t.sx from fks_t t left join fks_a a on t.aid = a.id left join (select tid, sum(v) as sv from fks_b group by tid) bb on bb.tid = t.id left join fks_c c on c.tid = t.id left join per_t on per_t.id = t.id) q except select * from fks_base_on) y),
   (select count(*) from fks_base_on) - (select count(*) from (with per_t as (select t.id, string_agg(i.name, ',' order by i.name) as names, count(i.id) as cnt, sum(i.x) as sx from fks_t t cross join jsonb_array_elements_text(t.arr) e(v) left join fks_items i on i.id = e.v group by t.id) select t.id, t.s, a.v, bb.sv, c.w, per_t.names, per_t.cnt, per_t.sx from fks_t t left join fks_a a on t.aid = a.id left join (select tid, sum(v) as sv from fks_b group by tid) bb on bb.tid = t.id left join fks_c c on c.tid = t.id left join per_t on per_t.id = t.id) q);
 ----
 0 0 0
