@@ -272,6 +272,7 @@ enable_state_table_vnode_stats_pruning = false
 cache_refill_policy = "enabled"
 enable_vnode_key_stats_for_materialize = false
 max_concurrent_kv_log_store_historical_read = 0
+barrier_stall_warn_threshold_secs = 120
 
 [streaming.developer.compute_client_config]
 connect_timeout_secs = 5

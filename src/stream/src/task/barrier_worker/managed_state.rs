@@ -54,6 +54,10 @@ struct IssuedState {
     pub remaining_actors: BTreeSet<ActorId>,
 
     pub barrier_inflight_latency: HistogramTimer,
+
+    /// When the barrier was issued on this node, see
+    /// [`PartialGraphManagedBarrierState::oldest_uncollected_barrier`].
+    pub issued_at: Instant,
 }
 
 impl Debug for IssuedState {
@@ -409,6 +413,34 @@ impl PartialGraphManagedBarrierState {
     pub(super) fn is_empty(&self) -> bool {
         self.epoch_barrier_state_map.is_empty()
     }
+
+    /// The oldest barrier that some actors of this node have not collected yet. The barriers are
+    /// completed in epoch order, so the partial graph waits for these actors.
+    pub(super) fn oldest_uncollected_barrier(&self) -> Option<UncollectedBarrier<'_>> {
+        self.epoch_barrier_state_map
+            .values()
+            .find_map(|state| match &state.inner {
+                // A barrier that all actors collected but that is not marked as such yet does not
+                // hold the partial graph.
+                ManagedBarrierStateInner::Issued(issued) if !issued.remaining_actors.is_empty() => {
+                    Some(UncollectedBarrier {
+                        barrier: &state.barrier,
+                        issued_at: issued.issued_at,
+                        remaining_actors: &issued.remaining_actors,
+                    })
+                }
+                ManagedBarrierStateInner::Issued(_)
+                | ManagedBarrierStateInner::AllCollected { .. } => None,
+            })
+    }
+}
+
+/// See [`PartialGraphManagedBarrierState::oldest_uncollected_barrier`].
+pub(super) struct UncollectedBarrier<'a> {
+    pub barrier: &'a Barrier,
+    pub issued_at: Instant,
+    /// The actors of this node that have not collected the barrier.
+    pub remaining_actors: &'a BTreeSet<ActorId>,
 }
 
 pub(crate) struct SuspendedPartialGraphState {
@@ -1495,6 +1527,7 @@ impl PartialGraphManagedBarrierState {
                 inner: ManagedBarrierStateInner::Issued(IssuedState {
                     remaining_actors: BTreeSet::from_iter(actor_ids_to_collect),
                     barrier_inflight_latency: timer,
+                    issued_at: Instant::now(),
                 }),
                 table_ids,
             },
@@ -1621,5 +1654,49 @@ mod tests {
             test_epoch(2)
         );
         assert!(managed_barrier_state.epoch_barrier_state_map.is_empty());
+    }
+
+    fn actors(ids: &[u32]) -> std::collections::BTreeSet<crate::task::ActorId> {
+        ids.iter()
+            .map(|id| crate::task::ActorId::new(*id))
+            .collect()
+    }
+
+    #[tokio::test]
+    async fn test_oldest_uncollected_barrier() {
+        let mut state = PartialGraphManagedBarrierState::for_test();
+        assert!(state.oldest_uncollected_barrier().is_none());
+
+        let barrier1 = Barrier::new_test_barrier(test_epoch(1));
+        let barrier2 = Barrier::new_test_barrier(test_epoch(2));
+        state.transform_to_issued(&barrier1, [1.into(), 2.into()], HashSet::new());
+        state.transform_to_issued(&barrier2, [1.into(), 2.into()], HashSet::new());
+
+        let oldest = state.oldest_uncollected_barrier().unwrap();
+        assert_eq!(oldest.barrier.epoch, barrier1.epoch);
+        assert_eq!(oldest.remaining_actors, &actors(&[1, 2]));
+
+        // Actor 1 collects both barriers: the first barrier waits for actor 2 only.
+        state.collect(1, barrier1.epoch);
+        state.collect(1, barrier2.epoch);
+        let oldest = state.oldest_uncollected_barrier().unwrap();
+        assert_eq!(oldest.barrier.epoch, barrier1.epoch);
+        assert_eq!(oldest.remaining_actors, &actors(&[2]));
+        let issued_at = oldest.issued_at;
+
+        // Actor 2 collects the first barrier: the second one is now the oldest, issued later.
+        state.collect(2, barrier1.epoch);
+        let oldest = state.oldest_uncollected_barrier().unwrap();
+        assert_eq!(oldest.barrier.epoch, barrier2.epoch);
+        assert_eq!(oldest.remaining_actors, &actors(&[2]));
+        assert!(oldest.issued_at >= issued_at);
+
+        // Once the first barrier is collected by all actors, it no longer counts, whether it is
+        // already marked as collected or not.
+        assert_eq!(state.pop_next_completed_epoch().await, test_epoch(0));
+        state.collect(2, barrier2.epoch);
+        assert!(state.oldest_uncollected_barrier().is_none());
+        assert_eq!(state.pop_next_completed_epoch().await, test_epoch(1));
+        assert!(state.oldest_uncollected_barrier().is_none());
     }
 }
