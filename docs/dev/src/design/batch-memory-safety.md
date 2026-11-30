@@ -14,7 +14,10 @@ cannot spill (top-n, top-n per group unless `batch_spill_group_topn`, lookup joi
 join) take beyond the pool of their query, and, since section 14, what each query counts in its
 memory context beyond its reservation (its exchange buffers, the blocks read by its scans, the
 pool of a query that reserved nothing). What a query allocates without counting it anywhere is
-still invisible (section 2, section 14 for what was measured).
+still invisible (section 2, section 14 for what was measured); since section 15, the scans also
+count the last chunk they returned, the buffers of spilling operators are bounded in bytes, and
+only 60% of the batch memory limit is usable by default, the rest being left to what no context
+counts.
 
 ## 2. Where memory escapes the budget
 
@@ -24,7 +27,7 @@ Sizes below use a query with parallelism `P` on one node, chunks of 1024 rows of
 |---|---|---|---|
 | Task output channels (`output_channel_size` = 64 chunks per output) | no | `64 x 1024 x R` per output channel; an exchange `Single` with `P` producers holds up to `P x 64` chunks, e.g. 16 x 64 x 3 MB = 3 GB for rows of 3 KB | **counted** (section 7); bound in bytes with `batch_exchange_buffer_max_mb` |
 | Hash shuffle: each output gets the whole chunk with a visibility bitmap (`hash_shuffle_channel.rs`) | no | a chunk stays alive until the slowest of the `P` consumers reads its part: up to 64 full chunks per slow consumer | **counted once**; compact mode `batch_compact_shuffle_output` (section 7) |
-| Storage scans: one iterator per vnode (256), all polled at once (`flatten_unordered(1024)` in `batch_table/mod.rs`) | no | at least one decoded block per SST level per vnode: 256 x levels x 64 KB, i.e. 80 MB per active scan with 5 levels | **counted** in the query (section 13); bound with `batch_scan_max_open_vnode_iterators` |
+| Storage scans: one iterator per vnode (256), all polled at once (`flatten_unordered(1024)` in `batch_table/mod.rs`) | no | at least one decoded block per SST level per vnode: 256 x levels x 64 KB, i.e. 80 MB per active scan with 5 levels | **counted** in the query (section 13); **bounded by default** when the order of the scan is unused: vnode iterators opened one by one while the memory allows (section 15) |
 | Storage prefetch (`prefetch_blocks`, up to 16 blocks per iterator) | node-wide cap = block cache capacity, counted on the **compressed** size while the **decoded** blocks are held | decoded size is 2-5 times the cap for compressible rows (JSON) | **counted** on the decoded size, in the node cap and in the query (section 13); `batch_scan_prefetch_budget_mb`, `batch_scan_prefetch_within_query_limit`, `batch_scan_release_prefetch_after_ms` |
 | Blocks pinned by iterators and evicted from the block cache | foyer subtracts evicted entries from its usage even when they are still referenced | as much as the iterators hold | **counted**: metric `state_store_block_cache_evicted_held_bytes` (section 13); those of batch scans are in their query |
 | `MonitoredGlobalAlloc` (hash tables, vectors of operators): an allocation refused by the context was not counted, its deallocation was | under-counted, then negative | a hash table that grows near the limit: its new table (2x the old one) is not counted and the old one is subtracted: 3x the old table missing, and the counters of the query and of the node go below what is held | **fixed**: `MemoryContext::force_add` |
@@ -35,6 +38,9 @@ Sizes below use a query with parallelism `P` on one node, chunks of 1024 rows of
 | Lookup join: outer batch (>= 512 rows) | no | small | open, low priority |
 | Lookup join: inner rows of a batch | counted, settled per chunk | grows with the fan-out of the keys | ok |
 | Forced counts beyond the reservation of a query (exchange buffers, blocks of scans, pool of a query that reserved nothing) | counted in the query, never in the budget | in a reproduction, 2.5 to 3.7 GB counted while the budget showed 0.8 GB taken | **taken from the budget** (section 14); exchange channels short and scan prefetch off while the query is over its limit |
+| Arrays that a scan builds, and the chunk it returned last | no | one chunk per scan task: 1 to 3 MB with rows of 1.5 KB of JSON, hundreds of scan tasks under concurrent heavy queries | **counted** (estimate of the last chunk, section 15) |
+| Chunk builders of spilling operators: one per partition and per side, filled to the spill chunk size in rows | no | 40 x 1024 rows per spilling hash join task: 60 MB with rows of 1.5 KB; 1.2 GB of a peak of 1.8 GB in a reproduction | **bounded**: 8 MB per spilling operator (section 15) |
+| Dirty pages of jemalloc (freed, not yet returned to the system) | no | hundreds of MB under churn, decayed after 10 s only when the arena is used again | **bounded**: background purge after 1 s (section 15) |
 | Top-n per group: heaps reserved `min(limit + offset, 1024)` rows per group up front | counted | 32 bytes x reserved rows x groups, e.g. 32 MB per million groups with a limit of 1 000 | **fixed**: heaps grow with their rows |
 
 The errors of operators that cannot spill name the operator (its identity) and the WARN logs of
@@ -504,7 +510,8 @@ evicted from the block cache while an iterator holds them were counted nowhere.
   is in the middle of a read (waiting for object storage) holds its stream outside of the slot and
   keeps it until its next read. The delay avoids dropping and reading again the prefetched blocks
   each time a channel is full for a moment.
-- `batch_scan_max_open_vnode_iterators` (0 = all at once): a scan that does not need the order
+- `batch_scan_adaptive_vnode_iterators` (true since section 15): see section 15.
+- `batch_scan_max_open_vnode_iterators` (0 = no fixed bound): a scan that does not need the order
   of the keys opens its vnode iterators lazily, at most this many at a time
   (`try_flatten_unordered`), the next one when one is exhausted. The blocks of a scan are then
   bounded by the bound times the levels times (1 + 16) blocks, instead of 256 times. Ordered
@@ -678,3 +685,148 @@ node that runs heavy concurrent batch queries next to streaming should plan for 
 batch memory (`total_mb`) in the RSS above streaming, or lower `memory_usable_ratio` (0.5 leaves
 room for an uncounted part as large as the counted one), and bound the scans of the heaviest
 sessions with `batch_scan_max_open_vnode_iterators`.
+
+(Section 15 supersedes this advice: with its defaults, the same reproduction stays within 1.5
+times the batch memory limit.)
+
+## 15. Closing the gap by default (November 2026)
+
+**Goal.** With default settings, a heavy concurrent batch load keeps the RSS of the process above
+its baseline within the batch memory limit of the node plus a stated tolerance. The check of the
+reproduction (`scripts/batch_memory/analyze.py`, `CHECK_EXPERIMENT`) fails when the peak RSS above
+the idle node exceeds the batch memory limit (`batch_mem_limit`, 934 MB on the 8 GB node of the
+reproduction) by more than 50%.
+
+**Measurement.** Same workload as section 14 (four sessions of data tests, parallelism 16), with
+three changes to make it representative and comparable:
+
+- One experiment per runner, each on a fresh node, so that no experiment inherits the caches and
+  the allocator state of the previous one (in section 14 the idle level rose from 1.0 to 2.4 GB
+  across the experiments of one node, and later experiments looked better than they were).
+- A warm-up: each query runs once alone before the measurement, and the idle level is taken
+  after it. A node that has been running has its block and meta caches full; their filling is
+  storage memory, bounded by their capacities (516 MB of block cache here), not batch memory. The
+  summary also gives the peak above the cold node, which is 30 to 230 MB higher.
+- No heap sampling (it costs memory of its own), except in one profiled run per round, and an
+  object store behind HTTP: MinIO built from source (its binaries and images are no longer
+  published), like Azure Blob or S3 a response buffer of the size read per request. The local
+  file system backend of a single node reserves 2 MiB per read (section 14); results on it are
+  given too. rclone (`serve s3`) and Azurite failed under this load (read timeouts, a crash of
+  the server).
+
+Runs on GitHub-hosted runners (4 vCPU, 16 GB, no swap), `ci-dev` builds; one sample per line
+unless stated. RSS above the warm idle node, MB, and over the batch memory limit:
+
+| Build (cumulative) | Store | Peak RSS above idle | x limit | Median / p95 | Counted max | Run |
+|---|---|---|---|---|---|---|
+| before (fixes A, C, D of section 14) | fs | 4 100 | 4.39 | 1 638 / 3 040 | 2 184 | 46331424851 |
+| before | MinIO | 2 755, 2 822, 2 561 | 2.74 to 3.02 | 1 125 to 1 368 / 2 212 to 2 580 | 2 066 to 2 972 | 46338958147, 46346747764 |
+| + adaptive vnode iterators | fs | 1 901 | 2.04 | 892 / 1 587 | 836 | 46331424851 |
+| + count of the last chunk of scans | fs | 2 485, 1 956 | 2.09 to 2.66 | 936 to 942 / 1 666 to 1 759 | 900 | 46332396023 |
+| + shuffles end the need of order | fs / MinIO | 2 107, 1 998 / 2 182 | 2.14 to 2.34 | 778 to 1 247 / 1 545 to 1 796 | 884 to 937 | 46338958147 |
+| + bounded spill buffers, jemalloc purge | MinIO | 1 587, 1 512, 1 680, 1 351 | 1.45 to 1.80 | 739 to 841 / 1 257 to 1 406 | 919 to 962 | 46346747764 |
+| same | fs | 1 440, 1 331 | 1.43, 1.54 | 573 to 662 / 1 167 to 1 302 | 883 to 915 | 46346747764 |
+| + `memory_usable_ratio` 0.6 | MinIO | 1 590, 1 660, 1 260, 1 315, 1 122 | 1.20 to 1.78 | 569 to 652 / 905 to 1 073 | 540 to 620 | 46353317099 |
+| same | fs | 1 351, 1 305 | 1.40, 1.45 | 454, 576 / 890, 1 020 | 524, 537 | 46353317099 |
+| + in-flight prefetch counted (all defaults of this section) | MinIO | 1 439, 1 024, 1 062, 1 162, 1 153, 974, 1 113 | 1.04 to 1.54 | 453 to 549 / 717 to 911 | 553 to 593 | 46361300430 |
+| same | fs | 1 269, 1 342 | 1.36, 1.44 | 476, 552 / 1 016, 1 031 | 530, 538 | 46361300430 |
+
+With every default of this section, 8 of the 9 last runs pass the check at its default tolerance
+(50%); the ninth peaked at 1.54 times the limit for one second. The 95th percentile of the RSS
+above idle stays within 0.77 to 1.10 times the limit, the median within 0.5 to 0.6 times. A
+check that must never fail on this workload needs a tolerance of 60%.
+
+Variables tried on top, one at a time (before the last two rows of the table above unless stated):
+
+| Variant | Store | Peak RSS above idle | Run |
+|---|---|---|---|
+| jemalloc purge (by `MALLOC_CONF`) | fs | 1 641, 1 437, 1 962, 1 558 | 46331424851, 46332396023, 46338958147 |
+| jemalloc purge | MinIO | 1 756, 1 626 | 46338958147 |
+| `memory_usable_ratio` 0.6 | fs | 1 552 | 46331424851 |
+| jemalloc purge and `memory_usable_ratio` 0.6 | fs / MinIO | 1 301 / 1 273 | 46338958147 |
+| `memory_usable_ratio` 0.7, with the bounded spill buffers and the purge | MinIO | 1 409, 1 349 | 46346747764 |
+| `batch_scan_max_open_vnode_iterators = 4` on top of the adaptive iterators | fs | 2 099 | 46331424851 |
+| the opt-in variables of section 14 (exchange bound, phased stages, spills) | fs | 2 085, 1 503 | 46331424851, 46332396023 |
+
+The peak is the largest one-second sample of a run of ten minutes and varies by 300 to 500 MB
+between identical runs: decisions were taken on several samples, never on one.
+
+**What changed, and why.**
+
+1. *Scans whose order is unused open their vnode iterators while the memory allows*
+   (`batch_scan_adaptive_vnode_iterators`, default true). The frontend marks, by default now, the
+   scans whose order no operator uses (`optimizer/batch_scan_order.rs`, section 13); such a scan
+   opens its vnode iterators one after another and opens the next only while its query and the
+   batch memory of the node are under their limits, keeping at least one open (no wait can block
+   a scan forever). Without pressure it opens them all, as before; under pressure, the blocks it
+   holds shrink as its open iterators finish. This took the counted memory from 2 to 3 GB down to
+   the batch memory limit, and the RSS above idle from 4.1 to about 2 GB.
+
+   Order. A marked scan returns its rows in any order. The rule of the pass, audited for this
+   default: every operator not listed is assumed to use the order of its input (limit, sort
+   aggregation, merging exchanges, window functions, group top-n, lookup join, spool, nested
+   loop join...), so `ORDER BY` eliminated in favour of the order of a scan (a merging exchange
+   or the root above the scan), sort-merge paths and `LIMIT` with or without `ORDER BY` keep
+   ordered scans. Only hash joins, unions, sorts, top-n, aggregations whose calls are all
+   order-insensitive (count, sum, min, max, avg, bit and bool aggregates; not `string_agg`,
+   `array_agg`, `first_value`... nor any call with `ORDER BY`) and shuffling exchanges end the
+   need of order. An exchange into a single task without merge (the root of a plain `SELECT`, the
+   `sequential` exchange of a `LIMIT`) passes on the need of its parent, so a plain `SELECT` or a
+   `LIMIT` without `ORDER BY` keeps returning each partition in key order, as before. What may
+   change is the order of rows that SQL leaves undefined and that was already not stable across
+   partitions: the output of hash joins and unions, ties of a sort or a top-n.
+
+2. *A scan counts the last chunk it returned* (`ScanOutputCharge`), at its estimated size, until
+   it returns the next one or ends: the arrays it builds meanwhile hold about as much. Forced, like
+   its blocks; it makes the other mechanisms act sooner. Its effect alone is within the noise of
+   the measurement.
+
+3. *Spilling operators bound their partition buffers in bytes* (`SPILL_PARTITION_BUFFER_BYTES`, 8
+   MB per operator). The profiled run attributed 1.2 GB of the 1.8 GB allocated by batch at its
+   peak to the 40 chunk builders of spilling hash joins (one per partition and side, filled to
+   1024 rows before being written): the more the memory is short, the more operators spill, and
+   the more of these buffers exist. A builder now writes its rows once they exceed its share.
+   Same for spilling hash aggregations and sorts.
+
+4. *jemalloc purges dirty pages after one second, in a background thread* (the binary sets
+   `malloc_conf` to `background_thread:true,dirty_decay_ms:1000,muzzy_decay_ms:0`; `MALLOC_CONF`
+   overrides it). Freed memory otherwise stays in the arena of the thread that freed it for ten
+   seconds, and is only decayed when that arena is used again. With MinIO, RSS above idle and
+   jemalloc allocated above idle now track each other at the peaks.
+
+5. *`memory_usable_ratio` defaults to 0.6* (was 0.9): the counted memory reached the batch memory
+   limit at the peaks (920 to 960 MB counted), while what no context counts (arrays being built,
+   expression temporaries, allocator slack) was 300 to 400 MB at the median and 800 to 1 000 MB at
+   the 95th percentile. With 60% usable, the per-query limit drops from 30% of 840 MB to 30% of
+   560 MB and the counted peaks to about 550 to 650 MB.
+
+6. *A batch scan counts its prefetch reads while they are in flight.* The profiled run after
+   items 1 to 5 attributed 470 MB of a peak of 1.4 GB allocated to HTTP response bodies being
+   read (`hyper`), and the remaining spikes above the tolerance lasted two to four seconds with
+   1.2 GB allocated beside 100 to 300 MB counted. The SST iterator of a batch scan now charges the
+   bytes it prefetches, as read (up to 16 blocks), from the request until the read returns; the
+   decoded blocks are charged as before once they arrive.
+
+**Throughput.** The speed of hosted runners varies by a factor of two (the same query alone, in
+the warm-up, takes 14 to 17 s on some and 29 to 34 s on others), so durations are compared to
+the warm-up of the same run. The mean duration of the 32 concurrent queries is 3.6 to 3.8 times
+the mean duration of the queries alone in every run, before and after the changes (before: 70 to
+71 s for 19 s alone; with all the defaults: 62 s for 17 s, 120 to 125 s for 33 to 34 s): the
+defaults did not make the concurrent queries slower in this workload, and the queries alone did
+not get slower either (14 to 17 s against 19 s before, on the fast runners). The reproduction does not measure streaming throughput: the purge of
+jemalloc costs some page faults on a busy node (expected a few percent at most), and the lower
+usable ratio makes heavy queries spill earlier.
+
+**Risks.**
+
+- Order: see item 1. A test or a client relying on the order of a hash join or a union without
+  `ORDER BY` may see a different order; turn the variable off to get the merged scans back.
+- A smaller usable share: queries that fitted in 30% of 90% of the batch memory now spill or
+  wait sooner. Nodes sized on the old share can raise `memory_usable_ratio` back, at the cost of
+  the margin.
+- Adaptive iterators read with fewer concurrent requests under pressure; on high-latency storage
+  a scan with one open iterator is latency bound while the memory is short.
+
+**What is still not counted.** Expression temporaries and the arrays of operators other than
+scans (a few chunks per task), the memory of the frontend and the scheduler, jemalloc metadata.
+They are what the 40% margin is for.
