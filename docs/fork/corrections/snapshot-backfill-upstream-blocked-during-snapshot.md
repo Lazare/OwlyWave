@@ -58,19 +58,25 @@ created until the write rate drops; and when the edges are installed the job may
 `snapshot_backfill_finish_max_lagged_barriers` barriers behind, which the upstream waits for
 once.
 
-The fork lowers the default of `snapshot_backfill_finish_max_lagged_barriers` from 100 (upstream)
-to 5 (branch `fork/fix-snapshot-backfill`, commit `121d72b51d`, fork builds from rc11 of
-integration `v3.1.2`). Since #26776 the database graph waits at the hand-off barrier until the job
-has replayed the barriers it still lags behind, so this limit bounds that stall rather than only
-the moment of the merge. Measured on GitHub Actions (debug build, 1 s barriers,
-`checkpoint_frequency` 10, a job slower than its upstream): the longest `FLUSH` during the
-hand-off was 15.9 seconds with 100, 7.8 seconds with 20 and 0.7 second with 5, and a heavier job
-delayed its upstream by 16 minutes with 100. Completed non-checkpoint barriers are not counted, so
-a limit below `checkpoint_frequency` still lets a job be handed off; the price is that a job whose
-upstream is busy may wait longer before it is handed off. The limit is unrelated to the check of
-#27828, which applies to `in_flight_barrier_nums` times
-`snapshot_backfill_barrier_amplification_factor` (at least 2). `src/config/ci.toml` keeps its own
-value of 200 for the upstream CI.
+The default of `snapshot_backfill_finish_max_lagged_barriers` stays at 100, as upstream. Since
+#26776 the database graph waits at the hand-off barrier until the job has replayed the barriers
+it still lags behind, so this limit bounds that stall rather than only the moment of the merge.
+Measured on GitHub Actions (debug build, 1 s barriers, `checkpoint_frequency` 10, a job slower
+than its upstream): the longest `FLUSH` during the hand-off was 15.9 seconds with 100, 7.8
+seconds with 20 and 0.7 second with 5, and a heavier job delayed its upstream by 16 minutes with
+100.
+
+A default of 5 was tried (commit `121d72b51d`) and reverted (commit `2d959cf81c`) before any
+build was delivered. The limit is also the valve that merges early a job that cannot catch up on
+its own graph: with 5, a job with more than 5 barriers pending at the end of its snapshot is left
+on its own graph, and when that graph processes barriers more slowly than they are injected it
+never finishes. Seen in the validation (run 46496746432): a materialized view of 30 chained full
+outer joins over an empty table, normally created in 16 seconds, stayed in the log store phase
+for 40 minutes with a growing lag (debug build, every barrier a checkpoint). A deployment that
+prefers a short hand-off stall can lower the limit in `[streaming]`, knowing this risk; the
+warning of `fork/barrier-stall-warning` names the creating job when its barriers lag. The limit
+is unrelated to the check of #27828, which applies to `in_flight_barrier_nums` times
+`snapshot_backfill_barrier_amplification_factor` (at least 2).
 
 ## Tests
 
