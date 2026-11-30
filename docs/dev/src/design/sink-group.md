@@ -90,12 +90,30 @@ A last sink must also wait for the sinks that have not started consuming their l
 after a recovery, where every sink replays the end of its log. The members are therefore
 registered when the actors are spawned (`StreamActorManager::spawn_actor`), from the `sink_group`
 option of the sink nodes of the fragment, with an empty frontier. All the actors of a recovery, or
-of a new sink, are spawned from the same barrier request, before any of them can read its log.
+of a reschedule, are spawned from the same barrier request, before any of them can read its log.
 The registration is dropped with the actor.
 
-A sink being created, or late for any reason (slow target, rate limit, pause), holds back the last
-sinks of its group until it has caught up. A warning is logged every 30 s while a last sink waits,
-with the sink and the actor it waits for.
+**A sink being created does not hold back the last sinks.** The actors of a job being created
+(added by their first barrier, or running in the partial graph of a snapshot backfill job, also
+after a recovery) are registered as *joining* members, ignored by the last sinks until they have
+caught up with the group: their frontier reaches both the time of their registration (`floor`) and
+the highest frontier of the members already in the ordering. They take part in the ordering from
+then on. Without this rule, a sink created with snapshot backfill, whose epochs are fake epochs
+during the snapshot and committed (hence late) epochs while it consumes the upstream log, stopped
+the last sinks of its group for its whole creation. The ordering does
+not cover the table of a sink while it is being created: its rows are incomplete anyway.
+
+**A last sink must be decoupled** (`sink_decouple`, the default for the Postgres sink): the
+frontend rejects `sink_order = 'last'` otherwise. The wait of a last sink then only delays its own
+log reader; it never holds the barriers. With the in-memory log store of a coupled sink, the
+checkpoint barrier waits for the reader, so a last sink waiting for a member behind would stop the
+barriers of the whole graph, and deadlock with a member that needs the epochs of the group to be
+committed to progress (snapshot backfill).
+
+A member late for any other reason (slow or failing target, sink rate limit 0, pause) holds back the
+last sinks of its group until it has caught up, without stopping anything else. A warning is logged
+when a last sink has waited 30 s without any member of its group making progress, with the sink and
+the actor it waits for. A last sink that waits while the other members advance logs nothing.
 
 ## Placement
 
@@ -139,8 +157,8 @@ Not covered: a sink created before this rule keeps its placement until it is rec
   of a group are all placed on one compute node, see [Placement](#placement). The write throughput
   of the group is the one of this node.
 - **Same epochs.** Members are compared by epoch, so they must receive the same barriers: same
-  database (a connection belongs to a database), and no sink of the group created with snapshot
-  backfill.
+  database (a connection belongs to a database). A sink created with snapshot backfill only joins
+  the ordering once it has caught up with the group (see [Membership](#membership)).
 - **Sinks that sleep.** Sinks receive every barrier, also with selective barriers. If sinks were
   allowed to sleep, the registry would have to learn, for every barrier, that a sleeping sink is
   not part of it.
@@ -149,6 +167,11 @@ Not covered: a sink created before this rule keeps its placement until it is rec
 ## Tests
 
 - Unit tests of the registry (`sink_group.rs`) and of the pool sharing (`postgres_pool.rs`).
+- `e2e_test/streaming/sink_group/creating_member.slt` (run by the streaming SLT of the validation
+  workflow, which has a Postgres server): a `last` sink receiving data keeps writing, and a
+  materialized view keeps updating, while a new member of its group is created with a slow snapshot
+  backfill; the creation completes and the `last` sink catches up; a coupled `last` sink is
+  rejected.
 - `scripts/sink_group/sink_group_test.py`: end-to-end test with a Postgres target. It checks the
   number of connections, the placement of the sinks on one compute node, the order (a trigger on the marker table records, for every marker
   write, whether the rows of the batch are present in the other tables, with a slow sink and kills
