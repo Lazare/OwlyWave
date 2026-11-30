@@ -405,6 +405,26 @@ static BATCH_SELF_AGGREGATE_JOIN: LazyLock<OptimizationStage> = LazyLock::new(||
     )
 });
 
+// `batch_fold_key_self_join`: the extended form of `SelfAggregateJoinRule`, see
+// `STREAM_FOLD_KEY_SELF_JOIN`.
+static BATCH_FOLD_KEY_SELF_JOIN: LazyLock<OptimizationStage> = LazyLock::new(|| {
+    OptimizationStage::new(
+        "Batch Fold Key Self Join",
+        vec![SelfAggregateJoinRule::create_folding_for_batch(false)],
+        ApplyOrder::BottomUp,
+    )
+});
+
+// Both `batch_fold_key_self_join` and `batch_unnest_lateral_functions`: the extended form, and the
+// first form where the extended one refuses.
+static BATCH_FOLD_KEY_SELF_JOIN_WITH_FALLBACK: LazyLock<OptimizationStage> = LazyLock::new(|| {
+    OptimizationStage::new(
+        "Batch Fold Key Self Join",
+        vec![SelfAggregateJoinRule::create_folding_for_batch(true)],
+        ApplyOrder::BottomUp,
+    )
+});
+
 // `batch_factor_union_join`: rule `CommonJoinOverUnionRule`.
 static BATCH_FACTOR_UNION_JOIN: LazyLock<OptimizationStage> = LazyLock::new(|| {
     OptimizationStage::new(
@@ -508,6 +528,39 @@ static STREAM_SELF_AGGREGATE_JOIN: LazyLock<OptimizationStage> = LazyLock::new(|
     OptimizationStage::new(
         "Stream Self Aggregate Join",
         vec![SelfAggregateJoinRule::create()],
+        ApplyOrder::BottomUp,
+    )
+});
+
+// `streaming_group_key_star_joins` and `batch_group_key_star_joins`: consecutive left outer joins
+// on the same key of the preserved side join their right sides together first (`KeyStarJoinRule`),
+// until a fixed point so that a whole chain is grouped.
+static GROUP_KEY_STAR_JOINS: LazyLock<OptimizationStage> = LazyLock::new(|| {
+    OptimizationStage::new(
+        "Group Key Star Joins",
+        vec![KeyStarJoinRule::create()],
+        ApplyOrder::BottomUp,
+    )
+});
+
+// `streaming_fold_key_self_join`: the extended form of `SelfAggregateJoinRule` (a shared relation
+// with a proven unique key, two stacked aggregations, `DISTINCT` aggregates), in place of
+// `STREAM_SELF_AGGREGATE_JOIN` when both variables are set.
+static STREAM_FOLD_KEY_SELF_JOIN: LazyLock<OptimizationStage> = LazyLock::new(|| {
+    OptimizationStage::new(
+        "Stream Fold Key Self Join",
+        vec![SelfAggregateJoinRule::create_folding(false)],
+        ApplyOrder::BottomUp,
+    )
+});
+
+// Both `streaming_fold_key_self_join` and `streaming_unnest_lateral_functions`: the extended
+// form, and the first form where the extended one refuses (its conditions or its cost guard), so
+// that the extended form never undoes what the first form folds.
+static STREAM_FOLD_KEY_SELF_JOIN_WITH_FALLBACK: LazyLock<OptimizationStage> = LazyLock::new(|| {
+    OptimizationStage::new(
+        "Stream Fold Key Self Join",
+        vec![SelfAggregateJoinRule::create_folding(true)],
         ApplyOrder::BottomUp,
     )
 });
@@ -1837,15 +1890,39 @@ impl LogicalOptimizer {
 
         // A table joined back on its key with an aggregation, grouped by that key, of rows derived
         // from itself (`streaming_unnest_lateral_functions`): the aggregation is evaluated on each
-        // row of the table, which is read once.
-        if ctx
+        // row of the table, which is read once. With `streaming_fold_key_self_join`, the extended
+        // form of the rule instead: a shared relation with a proven unique key, two stacked
+        // aggregations, `DISTINCT` aggregates.
+        let fold_key_self_join = ctx.session_ctx().config().streaming_fold_key_self_join();
+        let first_form = ctx
             .session_ctx()
             .config()
-            .streaming_unnest_lateral_functions()
+            .streaming_unnest_lateral_functions();
+        if (fold_key_self_join || first_form) && !ctx.is_stream_prune_baseline() {
+            let applied_before = ctx.total_rule_applied();
+            plan = plan.optimize_by_rules(match (fold_key_self_join, first_form) {
+                (true, true) => &STREAM_FOLD_KEY_SELF_JOIN_WITH_FALLBACK,
+                (true, false) => &STREAM_FOLD_KEY_SELF_JOIN,
+                _ => &STREAM_SELF_AGGREGATE_JOIN,
+            })?;
+            let applied = ctx.total_rule_applied() - applied_before;
+            if applied > 0 {
+                ctx.add_stream_prune_rule_applied(applied);
+                plan = Self::predicate_pushdown(plan, explain_trace, &ctx);
+                plan = Self::column_pruning(plan, explain_trace, &ctx);
+                plan = plan.optimize_by_rules(&PROJECT_REMOVE)?;
+            }
+        }
+
+        // Rule `KeyStarJoinRule` (`streaming_group_key_star_joins`): the right sides of
+        // consecutive left outer joins on the same key of the preserved side are joined together
+        // first, and the preserved side once. After the folding above, which may remove one of
+        // the joins.
+        if ctx.session_ctx().config().streaming_group_key_star_joins()
             && !ctx.is_stream_prune_baseline()
         {
             let applied_before = ctx.total_rule_applied();
-            plan = plan.optimize_by_rules(&STREAM_SELF_AGGREGATE_JOIN)?;
+            plan = plan.optimize_by_rules_until_fix_point(&GROUP_KEY_STAR_JOINS)?;
             let applied = ctx.total_rule_applied() - applied_before;
             if applied > 0 {
                 ctx.add_stream_prune_rule_applied(applied);
@@ -2365,21 +2442,47 @@ impl LogicalOptimizer {
         //   on the same columns is joined once above the union (`CommonJoinOverUnionRule`).
         // - `batch_unnest_lateral_functions`: a table joined back on its key with an aggregation
         //   of rows derived from itself computes the aggregation on its own rows
-        //   (`SelfAggregateJoinRule`).
+        //   (`SelfAggregateJoinRule`); `batch_fold_key_self_join`: its extended form, in place of
+        //   it when both variables are set (a shared relation with a proven unique key, two
+        //   stacked aggregations, `DISTINCT` aggregates).
         // - `batch_merge_union_scans`: the table that several branches of a `UNION ALL` read,
         //   each with its own filter and projection, is read once (`UnionScanMergeRule`).
+        // - `batch_group_key_star_joins`: the right sides of consecutive left outer joins on the
+        //   same key of the preserved side are joined together first (`KeyStarJoinRule`), a
+        //   bottom-up pass that groups a whole chain.
+        // The cost guard of `SelfAggregateJoinRule` (`batch_fold_key_self_join`,
+        // `batch_unnest_lateral_functions`) weighs the columns that the plan reads from the
+        // relation: the columns that nothing reads are pruned first.
+        if ctx.session_ctx().config().batch_fold_key_self_join()
+            || ctx.session_ctx().config().batch_unnest_lateral_functions()
+        {
+            plan = Self::column_pruning(plan, explain_trace, &ctx);
+        }
         for (enabled, stage) in [
             (
                 ctx.session_ctx().config().batch_factor_union_join(),
                 &BATCH_FACTOR_UNION_JOIN,
             ),
             (
-                ctx.session_ctx().config().batch_unnest_lateral_functions(),
+                ctx.session_ctx().config().batch_fold_key_self_join(),
+                if ctx.session_ctx().config().batch_unnest_lateral_functions() {
+                    &BATCH_FOLD_KEY_SELF_JOIN_WITH_FALLBACK
+                } else {
+                    &BATCH_FOLD_KEY_SELF_JOIN
+                },
+            ),
+            (
+                ctx.session_ctx().config().batch_unnest_lateral_functions()
+                    && !ctx.session_ctx().config().batch_fold_key_self_join(),
                 &BATCH_SELF_AGGREGATE_JOIN,
             ),
             (
                 ctx.session_ctx().config().batch_merge_union_scans(),
                 &BATCH_MERGE_UNION_SCANS,
+            ),
+            (
+                ctx.session_ctx().config().batch_group_key_star_joins(),
+                &GROUP_KEY_STAR_JOINS,
             ),
         ] {
             if !enabled {

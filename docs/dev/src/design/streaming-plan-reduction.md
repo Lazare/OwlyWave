@@ -84,6 +84,8 @@ default.
 | TF3 | Narrow values through a filter right above a top-n, a deduplication or a window that reads the value (`batch_narrow_values_through_filters`, `streaming_narrow_values_through_filters`, a generalisation of NV2) | done (prototype, branch `proto/plan-reduction-topn-followups`, see "TF" below); narrowing down to the projection that computes a fallible cast: branch `proto/plan-reduction-tf-guards`; `CASE WHEN s IS JSON THEN s::jsonb END` as infallible rejected (not exact); non-equi join conditions not done |
 | TF4 | `batch_broadcast_cross_join` without estimates: only a provably small side is copied to every task | done (fix of BC, branch `proto/plan-reduction-topn-followups`, see "TF" below) |
 | TF5 | Batch: skip the big side of an outer join when the preserved side is empty at runtime | design only (see "TF" below) |
+| FK | A relation joined back on a unique key with an aggregation of rows derived from itself, folded into one read: a table or a shared sub-plan with a proven unique key, two stacked aggregations, `DISTINCT` aggregates (`streaming_fold_key_self_join`, `batch_fold_key_self_join`, extended form of 9c) | done (prototype, branch `proto/plan-reduction-key-self-join`, see "FK" below); batch plans of views and lateral subqueries that do not read the relation again not done |
+| SK | Consecutive left joins on the same key of a wide preserved side: the right sides joined together on the key (full outer joins, the key coalesced), the preserved side joined once (`streaming_group_key_star_joins`, `batch_group_key_star_joins`) | done (prototype, branch `proto/plan-reduction-key-self-join`, see "SK" below); multi-column keys and a row-count cost model not done |
 | X | Sharing sub-plans or state between materialized views | **not for now** (see below) |
 | — | Everything under "Not selected yet" | recorded only |
 
@@ -635,8 +637,229 @@ keys of its sides, so the left side itself has no key to group by):
 One read of `T`, no join, one aggregation instead of one aggregation and one join. Kept: a group
 key that is not the whole key, a column that is only unique in the data (a stream key elsewhere),
 a group key over the rows of the function, a condition on the aggregation, another table on the
-left side.
+left side, and (since 2026-11-30) the cost guard of FK: wide columns of `T` carried through a
+stateful operator above an operator that multiplies the rows (measured: +68% and +151% of state
+for a 900-byte `jsonb` with one and three elements per row, see FK). The guard changed no expected
+output of `stream_unnest_lateral_functions.yaml` or `batch_plan_reduction_unnest.yaml`: their
+folded cases carry narrow columns or no stateful operator.
 
+
+### FK. Self-join on a key folded into one read (added on 2026-11-29, done on the branch)
+
+Variables `streaming_fold_key_self_join` and `batch_fold_key_self_join` (default off), branch
+`proto/plan-reduction-key-self-join`: the extended form of `SelfAggregateJoinRule` (9c), which
+replaces the 9c stage when both variables are set. The shape: a relation `R` joined (left outer or
+inner, either side) on a unique key of `R` with an aggregation, grouped by that key, of rows
+derived from `R` (set-returning functions of its row, filters, joins with other relations on
+their left side). It is the shape a dbt-style view gets from a per-row subquery (`(SELECT agg(..)
+FROM jsonb_array_elements_text(r.arr) e LEFT JOIN items ..)`, a `LATERAL`, or a CTE grouped by
+`r.id`): `R` read twice, and in streaming a final join that keeps both copies of the rows of `R` in
+its state. 9c already folded it for a table read by both sides; real plans missed it when:
+
+- `R` is not a table but a view: a deduplicated view (`row_number() = 1` per key, a top-1 per
+  group), a grouped view, any sub-plan with a unique key. In a streaming plan both sides then read
+  the same `LogicalShare`;
+- the derived rows go through two stacked aggregations (first by `(r.id, element)`, then by
+  `r.id`), or the aggregate is `DISTINCT` (`count(DISTINCT ..)`, planned in batch as two stacked
+  aggregations);
+- the condition also compares a column of `R` that the key determines, which the group key keeps
+  only as `internal_last_seen_value` once `AggGroupBySimplifyRule` removed it.
+
+Conditions (each one refuses the rewrite when it does not hold):
+
+- the relation is a table (its key: the key of the table, as in 9c), or, in the extended form, a
+  share that both sides read (the same node) with a unique key proven by `unique_keys_of` (the
+  keys of 4: group keys, deduplication columns, top-1 groups, `row_number() = n` partitions), on
+  columns of the simple types. Its input holds no impure expression (streaming), and in a batch
+  plan, where a share would be evaluated once per reader, no column that `unstable_columns` finds
+  unstable;
+- the condition is a conjunction of `=` / `IS NOT DISTINCT FROM` between a column of the left side
+  and a column of the relation on the right side (a column of the group key, or an
+  `internal_last_seen_value` of one); the compared columns that are columns of the group key hold a
+  unique key `K` of the relation, so a group holds the rows derived from one row of `R`. Every
+  column of the group key is computed from the row of `R` only (traced, pure);
+- on the left side, the compared columns are the columns of one real row of `R`, found down a
+  path of projections, filters, inner joins and the preserved side of outer joins (as in 9c);
+- the derived rows are projections, filters, `ProjectSet`s of the functions of 9b whose padded row
+  is known, joins with other relations on their left side, and (extended form) aggregations whose
+  group key holds every column of `K` as it is. Every expression is pure;
+- the aggregate calls are those of 9b (`count`, `sum`, `min`, `max`, `array_agg`, `string_agg`,
+  `jsonb_agg`, `jsonb_object_agg`), and in the extended form their `DISTINCT` variants and
+  `internal_last_seen_value` of a column of the relation.
+
+The rewrite is the one of 9c: the derived rows are computed where the left side reads `R`,
+keeping every row of `R` (a padded row for a function that returns nothing, a flag instead of a
+filter, an inner join as a left join whose match is the flag), aggregated grouped by `K` with each
+call filtered on the flag and a count of the flagged rows; the columns of the right side are
+`CASE WHEN <count> > 0 AND <compared columns of = not NULL> THEN .. END` (left outer) or the row is
+dropped (inner). A first aggregation of two stacked ones is grouped by `(K, flag, its own group
+key)`, the other columns of the row of `R` carried with `internal_last_seen_value`.
+
+Soundness:
+
+- one group per row of `R`: `K` is a unique key of `R` (two rows that agree on it are the same
+  row, `NULL` being a value like any other), the group key of the right side holds `K` and its
+  other columns are functions of the row of `R`. The row of the left side carries a real row `r`
+  of `R` whose compared columns are those of `r`, so the only group the condition can match is the
+  group of the rows derived from `r`, matched when that group exists and every column compared with
+  `=` is not `NULL`. That is the count of flagged rows and the `IS NOT NULL` tests: a key whose
+  derived rows are empty (an empty or `NULL` array, every row filtered out) gives `NULL` (so
+  `count` is `NULL`, not 0) exactly where the outer join pads, and the inner join drops the row;
+- the rows of the left side that duplicate `r` (left joins with non-unique sides above the read of
+  `R`) all carry the value computed for `r`, as they all matched its group;
+- different filters: a filter of the left side is kept where it is; a filter of the derived rows
+  becomes the flag, so a row of `R` that it rejects has no flagged row, as it had no group;
+- stacked aggregations: a group of the first aggregation holds rows derived from one row of `R`
+  (its group key holds `K`). Grouped also by `K` and the flag, a group whose flag is true holds
+  exactly the rows of one original group (the flag is the condition for a row to exist in the
+  original), so its calls are computed as they are, `DISTINCT` and order included; the rows that do
+  not exist in the original fall into groups whose flag is not true, which the second aggregation
+  ignores. Every row of `R` keeps at least one group, so the second aggregation still sees it;
+- `DISTINCT` calls with the flag as filter: both engines apply the filter before the deduplication
+  (the streaming deduplicater counts per call on the visible rows; the batch `DistinctAggRule`
+  keeps the filter on its middle phase);
+- streaming retractions: every derived row is a function of the current row of `R` and of the
+  current rows of the joined relations; an update of either retracts the old derived rows and
+  inserts the new ones, in both plans, and the aggregation grouped by `K` sees the same multiset per
+  group as the original aggregation did (plus unflagged rows, ignored by every call). A streaming
+  `sum` is guarded by the count of its non-`NULL` values (9b), the carried columns of `R` use
+  `internal_last_seen_value` (one value per group). A group of the first of two stacked
+  aggregations disappears when its rows do, as in the original;
+- one evaluation of `R`: in a streaming plan the share is one fragment, both sides read the same
+  rows (a top-1 with ties picks the same row for both). A batch plan copies a share per reader,
+  hence the stability test of the batch variant; an impure expression anywhere in the derived rows
+  or in the shared relation keeps the plan as it is (two evaluations, two values).
+
+Planner tests: `stream_fold_key_self_join.yaml` (streaming and batch outputs). Differential tests:
+`streaming/fold_key_self_join` (materialized views with and without the variable, and the batch
+query, after the backfill and after inserts, updates and deletes of `R`, of the lookup and item
+tables, of the table behind a deduplicated and a grouped view, an emptied and refilled `R`) and
+`batch/fold_key_self_join` (each query with and without the variable after four rounds of changes).
+
+Not caught (kept):
+
+- batch plans of a view: a batch plan has no shared node, and the two copies of the view are
+  pruned to different columns, so they are not recognised as one relation;
+- a materialized view whose key is wider than the compared column (`(id, aid)` where the
+  definition makes `id` unique): the catalog keeps the key only, not the unique keys of the
+  definition;
+- a condition on the aggregation (`HAVING`, a filter over the right side), a projection between
+  the join and the aggregation that computes from a call, the relation reached on the left side
+  through another share or a union;
+- a lateral subquery that reads only the elements of the outer row's array and another table
+  (`(SELECT agg(..) FROM jsonb_array_elements_text(r.arr) e LEFT JOIN items ..)` without reading `R`
+  again): the general decorrelation joins back on `r.arr IS NOT DISTINCT FROM ..`, not on a key, and
+  the folding does not see it. Rewriting that subquery per row (9b with a table inside) is the
+  next step.
+- memory: the aggregation grouped by `K` carries the columns of `R` that the left side reads (one
+  copy of `R` in its state, or in the batch hash table), in place of the two copies of the join.
+
+Cost guard (added on 2026-11-29 after a measurement on a real workload, where the rewrite of a job
+whose relation has a large `jsonb` column was a state regression). The columns that the left side
+reads from `R`, other than `K`, are carried along the derived rows up to the aggregation (the
+columns that only the derived rows need are pruned after their last use). A stateful operator above
+an operator that multiplies the rows keeps them once per derived row: a join (its left state) or a
+first aggregation (one group per finer key) above a `ProjectSet` or a join whose other side is not
+unique on its compared columns (`carries_through_state`). The original kept one wide copy, in the
+join back. The rewrite is refused when such an operator exists and the carried columns are not
+narrow: a type without a bound (`jsonb`, `bytea`, arrays, structs, maps) or more than 32 estimated
+bytes (`estimated_width`: 1 to 16 bytes for the fixed-width types, 32 for a `varchar`). Without a
+stateful operator above the multiplication (a `ProjectSet` straight into the aggregation) carrying is
+free and the rewrite is kept. The batch variant prunes the columns first, so that the guard weighs
+the columns that are read (the batch stage of the first form prunes them first too). Both forms
+use the guard since 2026-11-30 (the first form, 9c, did not before: the first two lines of the table
+below measure it). When both the first and the extended variables are set, a join that the
+extended form refuses for its own conditions is rewritten by the first form, which applies the same
+guard (the new variables never undo a fold of the first form).
+
+State measured on Actions (`streaming/plan_reduction_state_bench`, run 46321163188, debug build,
+50k rows of `t` with a 900-byte `jsonb` and a 32-byte string, an element table of 1000 rows; bytes of
+keys and values of the internal tables from `rw_table_stats`):
+
+| carried columns | elements per row | join back (unfolded) | folded | change |
+|---|---|---|---|---|
+| `s`, `doc` (wide) | 1 | 64.8 MB | 109.0 MB (first form) | +68% |
+| `s`, `doc` (wide) | 3 | 90.7 MB | 227.6 MB (first form) | +151% |
+| `s` (32 bytes) | 1 | 19.1 MB | 17.7 MB (extended form) | -7% |
+| `s` (32 bytes) | 3 | 45.0 MB | 45.1 MB (extended form) | 0% |
+
+Folding a wide carried column costs state even with one element per row: the join with the element
+table keeps the carried columns in its left state and the aggregation keeps them again, two copies
+instead of the one of the join back. A 32-byte column breaks even at three elements, so the limit
+is 32 bytes (it was 64). The guard weighs the columns of `R` that the plan above its read on the
+left side reads (the output of the joins and their conditions), not every column of the read: a
+shared relation outputs the columns of both sides.
+
+### SK. Left joins on the same key grouped, the preserved side joined once (added on 2026-11-29, done on the branch)
+
+Variables `streaming_group_key_star_joins` and `batch_group_key_star_joins` (default off), rule
+`KeyStarJoinRule`, branch `proto/plan-reduction-key-self-join`. A view that adds to a wide relation
+`r` the columns of several other relations, each joined on `r.id` (`r LEFT JOIN a ON r.id = a.rid
+LEFT JOIN (SELECT rid, string_agg(..) FROM b GROUP BY rid) b ON r.id = b.rid LEFT JOIN c ON r.id =
+c.rid ...`), keeps the rows of `r`, widened by every join, in the left state of each join: the state
+of the job is the wide row times the number of joins. The rule joins the right sides together on the
+key first and the preserved side once:
+
+```text
+r LEFT JOIN a ON r.id = a.rid LEFT JOIN c ON r.id = c.rid
+=>
+r LEFT JOIN (SELECT a.*, c.*, COALESCE(a.rid, c.rid) AS k
+             FROM (a WHERE a.rid IS NOT NULL) FULL JOIN (c WHERE c.rid IS NOT NULL) ON a.rid = c.rid) g
+  ON r.id = g.k
+```
+
+Applied bottom up until a fixed point, a chain of `n` left joins on the key becomes `n - 1` full
+joins of the right sides and one left join.
+
+Conditions: two consecutive left outer joins (the upper one directly over the lower one); each
+condition is exactly one `=` between a column of the preserved side (the same column, through the
+output of the lower join) and a column of the right side, of the same simple type. Any other
+conjunct refuses the rewrite (a conjunct on the right side alone is pushed into it before, which is
+the same left join).
+
+Equivalence (bag semantics), for a row `l` of the preserved side, with `X(v)`, `R(v)` the rows of
+the two right sides whose key is `v`:
+
+- `l.k` is `NULL`: no row matches in either form, `l` is padded;
+- otherwise, `v = l.k`: the original gives `l` with each row of `X(v)` (one padded row if empty),
+  each with each row of `R(v)` (one padded row if empty), the per-key product, with every
+  multiplicity. The full join of the rows of both sides whose key is not `NULL` gives, for `v`,
+  `X(v) x R(v)` when both are non-empty, `X(v)` padded on the right when only `X(v)` is, `R(v)` padded
+  on the left when only `R(v)` is, nothing when both are empty. Its rows with `COALESCE(X.k, R.k) =
+  v` are exactly the rows above, and when there is none `l` is padded for both sides, as in the
+  original. `=` on the simple types is transitive, so the coalesced key is the common value;
+- a right row whose key is `NULL` matches nothing in the original; it is filtered out before the
+  full join (it would be an unmatched row of the full join that never matches);
+- filters above see the same multiset; in streaming each operator is maintained exactly, so the
+  outputs are equal at every epoch whatever the order of the changes on any side.
+
+Cost heuristic: a left join keeps its left side in its state, so the original keeps the preserved
+side once per join (widened by the joins below), the new form once; a full join keeps both of its
+sides. The rule fires when the preserved side is wider than both right sides of the step together,
+by `estimated_width` (a type without a bound counts as 256 bytes, a `varchar` as 32): each step then
+removes a copy of rows wider than the ones the full join adds, as long as the right sides do not hold
+more rows than the preserved side (not known: a right side with many rows per key costs more in the
+full join). A narrow preserved side is left as it is.
+
+State measured on Actions (same benchmark, run 46321163188): a preserved side of 100k rows of about
+1.3 KB (ten 32-byte strings and a 900-byte `jsonb`), four right sides keyed by it with 0 to 3, 0 to 3,
+0 to 2 and 0 or 1 matches per key, one aggregated with `string_agg` and `array_agg`:
+
+| preserved side | right sides | off: internal state | on: internal state | change |
+|---|---|---|---|---|
+| wide | with `array_agg` | 1121 MB (4 left joins) | 291 MB (3 full joins, 1 left join) | -74% |
+| wide | without `array_agg` | 1058 MB | 288 MB | -73% |
+| narrow (`id`, `v`) | with `array_agg` | 101 MB | 80 MB (1 full join) | -21% |
+
+On the narrow preserved side the rule fired once, at the top of the chain, where the preserved side
+of the step is the output of the joins below (it holds the `array_agg` column), and the state went
+down too. The heuristic is kept as it is: every step it allowed reduced the state.
+
+Planner tests `stream_group_key_star_joins.yaml`; differential tests `streaming/group_key_star_joins`
+(updates and deletes of every side, emptied and refilled sides) and `batch/group_key_star_joins`.
+
+Not done: keys of several columns, null-safe equality, inner joins between the left joins, joins
+that are not consecutive (another join on a different key in between), a cost model with row counts.
 
 ### SL. Status ladder picked with one `CASE` (added on 2026-11-26, done on the branch)
 
