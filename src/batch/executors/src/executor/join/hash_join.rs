@@ -621,7 +621,9 @@ impl<K: HashKey> HashJoinExecutor<K> {
         let mut build_side_stream = self.build_side_source.execute();
         #[for_await]
         for build_chunk in &mut build_side_stream {
-            let build_chunk = build_chunk?;
+            // Unmatched build rows are emitted by walking all physical rows, so drop invisible rows
+            // here to keep them out of right outer/anti and full outer join results.
+            let build_chunk = build_chunk?.compact_vis();
             if build_chunk.cardinality() > 0 {
                 build_row_count += build_chunk.cardinality();
                 let chunk_estimated_heap_size = build_chunk.estimated_heap_size();
@@ -1763,7 +1765,6 @@ impl<K: HashKey> HashJoinExecutor<K> {
                 .enumerate()
                 .filter_by_bitmap(probe_chunk.visibility())
             {
-                left_non_equi_state.found_matched = false;
                 if let Some(first_matched_build_row_id) = hash_map.get(probe_key) {
                     left_non_equi_state
                         .first_output_row_id
@@ -2431,8 +2432,11 @@ impl DataChunkMutator {
                 new_visibility.set(row_id, true);
             }
         }
-        if !*has_more_output_rows && !*found_matched {
-            new_visibility.set(start_row_id, true);
+        if !*has_more_output_rows {
+            if !*found_matched {
+                new_visibility.set(start_row_id, true);
+            }
+            *found_matched = false;
         }
 
         first_output_row_id.clear();
@@ -3617,6 +3621,244 @@ mod tests {
         test_fixture.do_test(expected_chunk, true, false).await;
     }
 
+    /// Build rows hidden by visibility must not be emitted as unmatched build rows.
+    #[tokio::test]
+    async fn test_invisible_build_rows_are_not_emitted() {
+        let cases = [
+            (
+                JoinType::RightOuter,
+                "i f   i F
+                 1 1.0 1 2.0
+                 . .   3 4.0",
+            ),
+            (
+                JoinType::FullOuter,
+                "i f   i F
+                 1 1.0 1 2.0
+                 . .   3 4.0",
+            ),
+            (
+                JoinType::RightAnti,
+                "i F
+                 3 4.0",
+            ),
+        ];
+        for (join_type, expected) in cases {
+            for has_non_equi_cond in [false, true] {
+                for test_spill in [false, true] {
+                    let mut left = MockExecutor::new(Schema::new(vec![
+                        Field::unnamed(DataType::Int32),
+                        Field::unnamed(DataType::Float32),
+                    ]));
+                    left.add(DataChunk::from_pretty(
+                        "i f
+                         1 1.0",
+                    ));
+                    let mut right = MockExecutor::new(Schema::new(vec![
+                        Field::unnamed(DataType::Int32),
+                        Field::unnamed(DataType::Float64),
+                    ]));
+                    right.add(DataChunk::from_pretty(
+                        "i F
+                         1 2.0
+                         2 3.0 D
+                         3 4.0",
+                    ));
+                    TestFixture::with_join_type(join_type)
+                        .do_test_with_chunk_size_and_executors(
+                            DataChunk::from_pretty(expected),
+                            has_non_equi_cond,
+                            false,
+                            CHUNK_SIZE,
+                            Box::new(left),
+                            Box::new(right),
+                            test_spill,
+                        )
+                        .await;
+                }
+            }
+        }
+    }
+
+    impl TestFixture {
+        /// Runs the join over the given inputs and returns its whole output as one chunk.
+        async fn collect_output(
+            &self,
+            has_non_equi_cond: bool,
+            null_safe: bool,
+            left_executor: BoxedExecutor,
+            right_executor: BoxedExecutor,
+            test_spill: bool,
+        ) -> DataChunk {
+            let join_executor = self.create_join_executor_with_chunk_size_and_executors(
+                has_non_equi_cond,
+                null_safe,
+                CHUNK_SIZE,
+                left_executor,
+                right_executor,
+                ShutdownToken::empty(),
+                None,
+                test_spill,
+            );
+            let mut data_chunk_merger = DataChunkMerger::new(self.output_data_types()).unwrap();
+            let mut stream = join_executor.execute();
+            while let Some(data_chunk) = stream.next().await {
+                data_chunk_merger
+                    .append(&data_chunk.unwrap().compact_vis())
+                    .unwrap();
+            }
+            data_chunk_merger.finish().unwrap()
+        }
+    }
+
+    /// Rows hidden by the visibility of their chunk are not part of the input, on either side and
+    /// for every join type: the join outputs what it outputs once its inputs are compacted.
+    #[tokio::test]
+    async fn test_invisible_rows_same_as_compacted_inputs() {
+        // Hidden rows whose key matches visible rows of the other side (3, 4), no row at all
+        // (9, 100), or is NULL.
+        let left_chunks = [
+            "i f
+             1 6.1
+             2 .   D
+             . 8.4
+             3 3.9 D
+             3 3.9
+             9 1.0 D",
+            "i f
+             4 6.6 D
+             3 .
+             . 0.7 D
+             5 .
+             4 5.5",
+        ];
+        let right_chunks = [
+            "i F
+             8 6.1
+             2 .
+             . 8.9 D
+             3 .   D
+             3 9.5
+             . 3.5",
+            "i F
+             4 7.5 D
+             6 .
+             4 6.0
+             7 .   D
+             . 9.1
+             9 .   D",
+            "  i F
+               3 3.7
+             100 .   D
+               . 9.6
+             100 .   D
+               1 8.18 D
+             200 .   ",
+        ];
+        let executor = |types: &[DataType], chunks: &[&str], compact: bool| -> BoxedExecutor {
+            let mut executor = MockExecutor::new(Schema::new(
+                types.iter().cloned().map(Field::unnamed).collect(),
+            ));
+            for chunk in chunks {
+                let chunk = DataChunk::from_pretty(chunk);
+                assert!(!chunk.is_vis_compacted());
+                executor.add(if compact { chunk.compact_vis() } else { chunk });
+            }
+            Box::new(executor)
+        };
+
+        for join_type in [
+            JoinType::Inner,
+            JoinType::LeftOuter,
+            JoinType::LeftSemi,
+            JoinType::LeftAnti,
+            JoinType::RightOuter,
+            JoinType::RightSemi,
+            JoinType::RightAnti,
+            JoinType::FullOuter,
+        ] {
+            let fixture = TestFixture::with_join_type(join_type);
+            for has_non_equi_cond in [false, true] {
+                for null_safe in [false, true] {
+                    for test_spill in [false, true] {
+                        let mut outputs = Vec::new();
+                        for compact in [true, false] {
+                            let output = fixture
+                                .collect_output(
+                                    has_non_equi_cond,
+                                    null_safe,
+                                    executor(&fixture.left_types, &left_chunks, compact),
+                                    executor(&fixture.right_types, &right_chunks, compact),
+                                    test_spill,
+                                )
+                                .await;
+                            outputs.push(output);
+                        }
+                        assert!(
+                            compare_data_chunk_with_rowsort(&outputs[0], &outputs[1]),
+                            "{join_type:?}, non-equi condition: {has_non_equi_cond}, \
+                             null safe: {null_safe}, spill: {test_spill}\n\
+                             compacted inputs: {:?}\nhidden rows: {:?}",
+                            outputs[0],
+                            outputs[1],
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    /// The candidate build rows of a probe row span two output chunks, and the probe row only
+    /// matches in the first one: the next probe row must not make a full outer join forget that
+    /// match, and output the probe row once more with a NULL build side.
+    #[tokio::test]
+    async fn test_full_outer_join_non_equi_match_before_chunk_boundary() {
+        // The candidates of a probe row are visited from the last build row of its key to the
+        // first one: for the probe row of key 1, the build rows (1, 1.0), (1, 9.0), (1, 1.0), of
+        // which only the second one satisfies the condition.
+        let expected = "i f   i F
+                        1 5.0 1 9.0
+                        2 5.0 2 9.0
+                        . .   1 1.0
+                        . .   1 1.0";
+        for chunk_size in [1, 2, 3, 4, 5, CHUNK_SIZE] {
+            for test_spill in [false, true] {
+                let mut left = MockExecutor::new(Schema::new(vec![
+                    Field::unnamed(DataType::Int32),
+                    Field::unnamed(DataType::Float32),
+                ]));
+                left.add(DataChunk::from_pretty(
+                    "i f
+                     1 5.0
+                     2 5.0",
+                ));
+                let mut right = MockExecutor::new(Schema::new(vec![
+                    Field::unnamed(DataType::Int32),
+                    Field::unnamed(DataType::Float64),
+                ]));
+                right.add(DataChunk::from_pretty(
+                    "i F
+                     1 1.0
+                     1 9.0
+                     1 1.0
+                     2 9.0",
+                ));
+                println!("chunk size: {chunk_size}, spill: {test_spill}");
+                TestFixture::with_join_type(JoinType::FullOuter)
+                    .do_test_with_chunk_size_and_executors(
+                        DataChunk::from_pretty(expected),
+                        true,
+                        false,
+                        chunk_size,
+                        Box::new(left),
+                        Box::new(right),
+                        test_spill,
+                    )
+                    .await;
+            }
+        }
+    }
+
     #[tokio::test]
     async fn test_process_left_outer_join_non_equi_condition() {
         let chunk = DataChunk::from_pretty(
@@ -4187,7 +4429,7 @@ mod tests {
             &expect
         ));
         assert_eq!(left_state.first_output_row_id, Vec::<usize>::new());
-        assert!(left_state.found_matched);
+        assert!(!left_state.found_matched);
         assert_eq!(right_state.build_row_ids, Vec::new());
         assert_eq!(
             right_state.build_row_matched,
