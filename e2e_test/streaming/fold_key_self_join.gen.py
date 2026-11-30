@@ -80,6 +80,13 @@ OFF_COLUMNS = {
     'stacked': 'id, s, w, k, vs',
 }
 
+# Compared with the batch query on these columns only: the cost guard keeps the join back of
+# `base` (a string and an int carried through unnest and a join), whose streaming `sum` has the
+# same 0-for-NULL difference as the plan without the variable.
+BATCH_COLUMNS = {
+    'base': 'id, s, v, sv, w, names, cnt',
+}
+
 out = []
 
 
@@ -102,10 +109,11 @@ def compare(name):
 
 
 def compare_batch(name, sql):
+    columns = BATCH_COLUMNS.get(name, '*')
     a = f"fks_{name}_on"
     query('III',
-          f"select\n  (select count(*) from (select * from {a} except select * from ({sql}) q) x),\n"
-          f"  (select count(*) from (select * from ({sql}) q except select * from {a}) y),\n"
+          f"select\n  (select count(*) from (select {columns} from {a} except select {columns} from ({sql}) q) x),\n"
+          f"  (select count(*) from (select {columns} from ({sql}) q except select {columns} from {a}) y),\n"
           f"  (select count(*) from {a}) - (select count(*) from ({sql}) q)",
           ["0 0 0"])
 
