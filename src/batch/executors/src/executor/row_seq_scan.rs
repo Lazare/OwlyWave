@@ -25,6 +25,7 @@ use risingwave_common::catalog::{ColumnId, Schema};
 use risingwave_common::hash::VnodeCountCompat;
 use risingwave_common::row::{OwnedRow, Row};
 use risingwave_common::util::chunk_coalesce::DataChunkBuilder;
+use risingwave_common_estimate_size::EstimateSize;
 use risingwave_pb::batch_plan::plan_node::NodeBody;
 use risingwave_pb::common::BatchQueryEpoch;
 use risingwave_pb::plan_common::StorageTableDesc;
@@ -249,6 +250,9 @@ impl<S: StateStore> RowSeqScanExecutor<S> {
             scan_memory,
         } = *self;
         let table = Arc::new(table);
+        // The last chunk returned, counted while the next one is built (its arrays hold about as
+        // much: with wide rows, a few megabytes per task) and while the consumer still holds it.
+        let mut output_charge = scan_memory.as_ref().map(ScanReadMemory::output_charge);
         let _report = scan_memory.map(|memory| ScanMemoryReport { identity, memory });
 
         // Create collector.
@@ -318,6 +322,9 @@ impl<S: StateStore> RowSeqScanExecutor<S> {
             for chunk in stream {
                 let chunk = chunk?;
                 returned += chunk.cardinality() as u64;
+                if let Some(charge) = &mut output_charge {
+                    charge.set(chunk.estimated_heap_size());
+                }
                 yield chunk;
                 if let Some(limit) = &limit
                     && returned >= *limit

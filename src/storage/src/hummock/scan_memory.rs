@@ -155,6 +155,14 @@ impl ScanReadMemory {
         true
     }
 
+    /// A count, in the memory of the query, of the chunk that the scan returned last.
+    pub fn output_charge(&self) -> ScanOutputCharge {
+        ScanOutputCharge {
+            context: self.inner.context.clone(),
+            bytes: 0,
+        }
+    }
+
     /// Whether the scan may open one more vnode iterator now, when it has some open already:
     /// with `adaptive_vnode_iterators`, only while the memory of the query and the batch memory
     /// of the node are under their limits.
@@ -275,6 +283,28 @@ impl ScanReadCharge {
 impl Drop for ScanReadCharge {
     fn drop(&mut self) {
         self.memory.sub(self.bytes);
+    }
+}
+
+/// The rows of the chunk that a scan returned last, counted in the memory of its query while the
+/// scan builds the next one (the arrays being built hold about as much) and while its consumer
+/// still holds it. Not part of the blocks of the scan ([`ScanReadMemory::held_bytes`]).
+pub struct ScanOutputCharge {
+    context: MemoryContext,
+    bytes: usize,
+}
+
+impl ScanOutputCharge {
+    /// Changes the counted bytes to `bytes`. The count is forced: the chunk is already built.
+    pub fn set(&mut self, bytes: usize) {
+        self.context.force_add(bytes as i64 - self.bytes as i64);
+        self.bytes = bytes;
+    }
+}
+
+impl Drop for ScanOutputCharge {
+    fn drop(&mut self) {
+        self.context.force_add(-(self.bytes as i64));
     }
 }
 
