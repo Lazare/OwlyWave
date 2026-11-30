@@ -31,6 +31,15 @@ cd "$(dirname "$0")/../.."
 OUT=${OUT:-$PWD/selbar-out}
 mkdir -p "$OUT"
 export CARGO_INCREMENTAL=0
+# Without PYO3_PYTHON, pyo3 (embedded Python UDF) finds the interpreter in PATH and its build
+# script reruns whenever PATH changes. The system commands of an SLT file (`./risedev ctl ...`)
+# run under a nested cargo-make with another PATH, so the first `./risedev ctl` of a suite
+# rebuilt pyo3 and the UDF runtime for about a minute in the middle of a test, between a lookup
+# and its use. A fixed interpreter removes the dependency on PATH.
+if [[ -z "${PYO3_PYTHON:-}" ]]; then
+  PYO3_PYTHON=$(command -v python3.12 || command -v python3 || true)
+  [[ -n "$PYO3_PYTHON" ]] && export PYO3_PYTHON
+fi
 PORT=4577
 ROUNDS=${ROUNDS:-8}
 SEED=${SEED:-4242}
@@ -106,6 +115,13 @@ dump_state() {
 run_slt() {
   local name=$1 log=$2 pid size=-1 cur idle=0
   shift 2
+  # Build what `./risedev ctl` needs in the environment of the system commands of an SLT file
+  # before the tests start, so that no test waits for a build between two of its statements.
+  local warmup="$OUT/warmup-ctl.slt" start=$SECONDS
+  printf 'system ok\n./risedev ctl --help > /dev/null\n' >"$warmup"
+  ./risedev slt -p $PORT -d dev "$warmup" >"$OUT/warmup-ctl-$name.log" 2>&1 \
+    || { echo "FAILED: warm-up of risectl"; tail -20 "$OUT/warmup-ctl-$name.log"; return 1; }
+  echo "risectl warm-up before $name: $((SECONDS - start)) s"
   # A session of its own, so that the whole process group (cargo make, sqllogictest) can be
   # stopped.
   setsid ./risedev slt "$@" >"$log" 2>&1 &
