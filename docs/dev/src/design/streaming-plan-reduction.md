@@ -758,11 +758,31 @@ an operator that multiplies the rows keeps them once per derived row: a join (it
 first aggregation (one group per finer key) above a `ProjectSet` or a join whose other side is not
 unique on its compared columns (`carries_through_state`). The original kept one wide copy, in the
 join back. The rewrite is refused when such an operator exists and the carried columns are not
-narrow: a type without a bound (`jsonb`, `bytea`, arrays, structs, maps) or more than 64 estimated
+narrow: a type without a bound (`jsonb`, `bytea`, arrays, structs, maps) or more than 32 estimated
 bytes (`estimated_width`: 1 to 16 bytes for the fixed-width types, 32 for a `varchar`). Without a
 stateful operator above the multiplication (a `ProjectSet` straight into the aggregation) carrying is
 free and the rewrite is kept. The batch variant prunes the columns first, so that the guard weighs
-the columns that are read. Both variants use the guard; the first form (9c) does not.
+the columns that are read. Both variants use the guard; the first form (9c) does not, and when both
+the first and the extended variables are set, a join that the extended form refuses is rewritten by
+the first form as before (the new variables never undo a fold of the first form).
+
+State measured on Actions (`streaming/plan_reduction_state_bench`, run 46321163188, debug build,
+50k rows of `t` with a 900-byte `jsonb` and a 32-byte string, an element table of 1000 rows; bytes of
+keys and values of the internal tables from `rw_table_stats`):
+
+| carried columns | elements per row | join back (unfolded) | folded | change |
+|---|---|---|---|---|
+| `s`, `doc` (wide) | 1 | 64.8 MB | 109.0 MB (first form) | +68% |
+| `s`, `doc` (wide) | 3 | 90.7 MB | 227.6 MB (first form) | +151% |
+| `s` (32 bytes) | 1 | 19.1 MB | 17.7 MB (extended form) | -7% |
+| `s` (32 bytes) | 3 | 45.0 MB | 45.1 MB (extended form) | 0% |
+
+Folding a wide carried column costs state even with one element per row: the join with the element
+table keeps the carried columns in its left state and the aggregation keeps them again, two copies
+instead of the one of the join back. A 32-byte column breaks even at three elements, so the limit
+is 32 bytes (it was 64). The guard weighs the columns of `R` that the plan above its read on the
+left side reads (the output of the joins and their conditions), not every column of the read: a
+shared relation outputs the columns of both sides. The first form (9c) has no guard: it is what the first two lines measure.
 
 ### SK. Left joins on the same key grouped, the preserved side joined once (added on 2026-11-29, done on the branch)
 
@@ -814,6 +834,20 @@ by `estimated_width` (a type without a bound counts as 256 bytes, a `varchar` as
 removes a copy of rows wider than the ones the full join adds, as long as the right sides do not hold
 more rows than the preserved side (not known: a right side with many rows per key costs more in the
 full join). A narrow preserved side is left as it is.
+
+State measured on Actions (same benchmark, run 46321163188): a preserved side of 100k rows of about
+1.3 KB (ten 32-byte strings and a 900-byte `jsonb`), four right sides keyed by it with 0 to 3, 0 to 3,
+0 to 2 and 0 or 1 matches per key, one aggregated with `string_agg` and `array_agg`:
+
+| preserved side | right sides | off: internal state | on: internal state | change |
+|---|---|---|---|---|
+| wide | with `array_agg` | 1121 MB (4 left joins) | 291 MB (3 full joins, 1 left join) | -74% |
+| wide | without `array_agg` | 1058 MB | 288 MB | -73% |
+| narrow (`id`, `v`) | with `array_agg` | 101 MB | 80 MB (1 full join) | -21% |
+
+On the narrow preserved side the rule fired once, at the top of the chain, where the preserved side
+of the step is the output of the joins below (it holds the `array_agg` column), and the state went
+down too. The heuristic is kept as it is: every step it allowed reduced the state.
 
 Planner tests `stream_group_key_star_joins.yaml`; differential tests `streaming/group_key_star_joins`
 (updates and deletes of every side, emptied and refilled sides) and `batch/group_key_star_joins`.

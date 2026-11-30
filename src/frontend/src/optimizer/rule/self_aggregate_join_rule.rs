@@ -539,7 +539,14 @@ fn fold(parts: &JoinParts<'_>, candidate: &Candidate, opts: Opts) -> Option<Plan
         guard_sum: opts.guard_sum,
         extended: opts.extended,
     };
-    let (new_left, extras) = attach(left, &compared, &per_row)?;
+    // The columns of the left side that the join reads: the others are pruned after the rewrite.
+    let mut required: BTreeSet<usize> = output_indices
+        .iter()
+        .copied()
+        .filter(|&i| i < left_len)
+        .collect();
+    required.extend(compared.iter().map(|&(l, _)| l));
+    let (new_left, extras) = attach(left, &compared, &required, &per_row)?;
     // The extra columns: the columns of the right side, then whether the row is matched.
     if extras.len() != right_len + 1 {
         return None;
@@ -616,16 +623,20 @@ impl PerRow<'_> {
         rows: PlanRef,
         position: &HashMap<usize, usize>,
         original_len: usize,
+        required: &BTreeSet<usize>,
     ) -> Option<PlanRef> {
         let rows_len = rows.schema().len();
         if self.extended {
-            // Cost guard: the columns that the left side reads from the relation, other than its
-            // key, are carried along the derived rows up to the aggregation. Through a stateful
-            // operator that sees several derived rows per row of the relation, they would be kept
-            // once per derived row; refused unless they are narrow.
+            // Cost guard: the columns that the left side reads from the relation (`required`, the
+            // others are pruned), other than its key, are carried along the derived rows up to the
+            // aggregation. Through a stateful operator that sees several derived rows per row of
+            // the relation, they would be kept once per derived row; refused unless they are
+            // narrow.
             let key_positions: BTreeSet<usize> = self.key.iter().map(|c| position[c]).collect();
-            let carried: Vec<DataType> = (0..original_len)
-                .filter(|p| !key_positions.contains(p))
+            let carried: Vec<DataType> = required
+                .iter()
+                .copied()
+                .filter(|p| *p < original_len && !key_positions.contains(p))
                 .map(|p| rows.schema()[p].data_type())
                 .collect();
             if !carried_columns_are_narrow(&carried)
@@ -770,9 +781,12 @@ impl PerRow<'_> {
 /// columns are the given output columns: the aggregation is computed there, grouped by the key of
 /// the relation, and its columns are passed up. A scan reads the columns that the derived rows
 /// need; a shared scan must already read them, as the share is not changed.
+///
+/// `required`: the output columns of `plan` that the plan above reads.
 fn attach(
     plan: &PlanRef,
     columns: &[(usize, usize)],
+    required: &BTreeSet<usize>,
     per_row: &PerRow<'_>,
 ) -> Option<(PlanRef, Vec<usize>)> {
     let leaf_scan_of = |scan: &LogicalScan| -> bool {
@@ -801,7 +815,7 @@ fn attach(
             .rev()
             .collect();
         let rows: PlanRef = scan.clone_with_output_indices(new_output).into();
-        let new = per_row.build(rows, &position, output.len())?;
+        let new = per_row.build(rows, &position, output.len(), required)?;
         return Some(appended(new, output.len()));
     }
     if per_row.relation.is_share(plan) {
@@ -811,7 +825,7 @@ fn attach(
         }
         let len = plan.schema().len();
         let position: HashMap<usize, usize> = (0..len).map(|c| (c, c)).collect();
-        let new = per_row.build(plan.clone(), &position, len)?;
+        let new = per_row.build(plan.clone(), &position, len, required)?;
         return Some(appended(new, len));
     }
     if let Some(share) = plan.as_logical_share() {
@@ -828,7 +842,7 @@ fn attach(
             position.insert(c, columns_of_share.iter().position(|&o| o == Some(c))?);
         }
         let len = columns_of_share.len();
-        let new = per_row.build(plan.clone(), &position, len)?;
+        let new = per_row.build(plan.clone(), &position, len, required)?;
         return Some(appended(new, len));
     }
     if let Some(project) = plan.as_logical_project() {
@@ -836,7 +850,9 @@ fn attach(
             .iter()
             .map(|&(o, c)| Some((project.exprs()[o].as_input_ref()?.index(), c)))
             .collect::<Option<Vec<_>>>()?;
-        let (input, extras) = attach(&project.input(), &inner_columns, per_row)?;
+        let mut inner_required = referred_columns(required.iter().map(|&o| &project.exprs()[o]));
+        inner_required.extend(inner_columns.iter().map(|&(i, _)| i));
+        let (input, extras) = attach(&project.input(), &inner_columns, &inner_required, per_row)?;
         let mut exprs = project.exprs().clone();
         let original_len = exprs.len();
         for at in extras {
@@ -848,7 +864,9 @@ fn attach(
         ));
     }
     if let Some(filter) = plan.as_logical_filter() {
-        let (input, extras) = attach(&filter.input(), columns, per_row)?;
+        let mut inner_required = required.clone();
+        inner_required.extend(referred_columns(&filter.predicate().conjunctions));
+        let (input, extras) = attach(&filter.input(), columns, &inner_required, per_row)?;
         return Some((
             LogicalFilter::new(input, filter.predicate().clone()).into(),
             extras,
@@ -862,10 +880,18 @@ fn attach(
             .map(|&(o, c)| (output_indices[o], c))
             .collect();
         let original_len = output_indices.len();
+        // The internal columns of the join that are read: by the plan above, or by its condition.
+        let mut internal: BTreeSet<usize> = required.iter().map(|&o| output_indices[o]).collect();
+        internal.extend(referred_columns(&on.conjunctions));
         if inner.iter().all(|&(i, _)| i < join_left_len)
             && matches!(join_type, JoinType::Inner | JoinType::LeftOuter)
         {
-            let (new_left, extras) = attach(&join_left, &inner, per_row)?;
+            let left_required = internal
+                .iter()
+                .copied()
+                .filter(|&i| i < join_left_len)
+                .collect();
+            let (new_left, extras) = attach(&join_left, &inner, &left_required, per_row)?;
             let added = new_left.schema().len() - join_left_len;
             let moved = |i: usize| if i < join_left_len { i } else { i + added };
             let on = Condition {
@@ -891,7 +917,12 @@ fn attach(
         {
             let inner: Vec<(usize, usize)> =
                 inner.iter().map(|&(i, c)| (i - join_left_len, c)).collect();
-            let (new_right, extras) = attach(&join_right, &inner, per_row)?;
+            let right_required = internal
+                .iter()
+                .filter(|&&i| i >= join_left_len)
+                .map(|&i| i - join_left_len)
+                .collect();
+            let (new_right, extras) = attach(&join_right, &inner, &right_required, per_row)?;
             let mut new_output = output_indices;
             new_output.extend(extras.into_iter().map(|p| join_left_len + p));
             let new: PlanRef =
@@ -1277,7 +1308,12 @@ fn derive_agg(agg: &LogicalAgg, ctx: &Ctx<'_>) -> Option<PlanRef> {
 
 /// The most bytes per row that the carried columns may take, as estimated by
 /// [`estimated_width`], to be kept once per derived row (see [`carries_through_state`]).
-const CARRIED_WIDTH_LIMIT: usize = 64;
+///
+/// Measured on synthetic data (state benchmark of the proto workflow, 50k rows, one element
+/// table joined): carrying a 32-byte string gives 7% less state than the join back with one array
+/// element per row and the same state with three; carrying a 900-byte `jsonb` gives 68% more state
+/// with one element and 151% more with three.
+const CARRIED_WIDTH_LIMIT: usize = 32;
 
 /// An estimate of the bytes of a value of the type: `None` for a type without a bound (`jsonb`,
 /// `bytea`, arrays, structs, maps...). A `varchar` counts as 32 bytes.

@@ -44,7 +44,7 @@
   - stream_plan
   - batch_plan
 
-- name: aggregation per row joined back on the key, under left joins that duplicate the rows
+- name: kept (cost guard) - aggregation per row joined back on the key under left joins, a string and an int (36 bytes) carried through unnest and a join
   before: [tables, setup]
   sql: |
     with per_t as (select t.id, string_agg(i.name, ',' order by i.name) as names, count(i.id) as cnt from t cross join jsonb_array_elements_text(t.arr) e(v) left join items i on i.id = e.v group by t.id)

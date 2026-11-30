@@ -69,7 +69,7 @@
                   │   └─StreamTableScan { table: t, columns: [t.id, t.arr], stream_scan_type: SnapshotBackfill, stream_key: [t.id], pk: [id], dist: UpstreamHashShard(t.id) }
                   └─StreamExchange { dist: HashShard(items.id) }
                     └─StreamTableScan { table: items, columns: [items.id, items.name], stream_scan_type: SnapshotBackfill, stream_key: [items.id], pk: [id], dist: UpstreamHashShard(items.id) }
-- name: aggregation per row joined back on the key, under left joins that duplicate the rows
+- name: kept (cost guard) - aggregation per row joined back on the key under left joins, a string and an int (36 bytes) carried through unnest and a join
   before:
   - tables
   - setup
@@ -78,52 +78,53 @@
     select t.id, t.s, a.v, bb.sv, c.w, per_t.names, per_t.cnt from t left join a on t.aid = a.id left join (select tid, sum(v) as sv from b group by tid) bb on bb.tid = t.id left join c on c.tid = t.id left join per_t on per_t.id = t.id;
   batch_plan: |-
     BatchExchange { order: [], dist: Single }
-    └─BatchProject { exprs: [t.id, internal_last_seen_value(t.s), a.v, sum(b.v), c.w, Case(((count filter($expr1) > 0:Int64) AND IsNotNull(t.id)), string_agg(items.name, ',':Varchar order_by(items.name ASC)) filter($expr1)) as $expr2, Case(((count filter($expr1) > 0:Int64) AND IsNotNull(t.id)), count(items.id) filter($expr1)) as $expr3] }
-      └─BatchHashJoin { type: LeftOuter, predicate: t.id = c.tid, output: [t.id, string_agg(items.name, ',':Varchar order_by(items.name ASC)) filter($expr1), count(items.id) filter($expr1), count filter($expr1), internal_last_seen_value(t.s), a.v, sum(b.v), c.w] }
-        ├─BatchHashJoin { type: LeftOuter, predicate: t.id = b.tid, output: [t.id, string_agg(items.name, ',':Varchar order_by(items.name ASC)) filter($expr1), count(items.id) filter($expr1), count filter($expr1), internal_last_seen_value(t.s), a.v, sum(b.v)] }
-        │ ├─BatchExchange { order: [], dist: HashShard(t.id) }
-        │ │ └─BatchLookupJoin { type: LeftOuter, predicate: internal_last_seen_value(t.aid) = a.id, output: [t.id, string_agg(items.name, ',':Varchar order_by(items.name ASC)) filter($expr1), count(items.id) filter($expr1), count filter($expr1), internal_last_seen_value(t.s), a.v], lookup table: a }
-        │ │   └─BatchExchange { order: [], dist: UpstreamHashShard(internal_last_seen_value(t.aid)) }
-        │ │     └─BatchHashAgg { group_key: [t.id], aggs: [string_agg(items.name, ',':Varchar order_by(items.name ASC)) filter($expr1), count(items.id) filter($expr1), count filter($expr1), internal_last_seen_value(t.s), internal_last_seen_value(t.aid)] }
-        │ │       └─BatchExchange { order: [], dist: HashShard(t.id) }
-        │ │         └─BatchProject { exprs: [t.id, t.s, t.aid, (true:Boolean AND IsNotNull(JsonbArrayElements($4))) as $expr1, items.name, ',':Varchar, items.id] }
-        │ │           └─BatchLookupJoin { type: LeftOuter, predicate: JsonbArrayElementsText($4) = items.id, output: [t.id, t.s, t.aid, true:Boolean, JsonbArrayElements($4), items.id, items.name], lookup table: items }
-        │ │             └─BatchExchange { order: [], dist: UpstreamHashShard(JsonbArrayElementsText($4)) }
-        │ │               └─BatchProjectSet { select_list: [$0, $1, $2, $3, JsonbArrayElementsText($4), JsonbArrayElements($4), GenerateSeries(1:Int32, 1:Int32)] }
-        │ │                 └─BatchProject { exprs: [t.id, t.s, t.aid, true:Boolean, t.arr] }
-        │ │                   └─BatchScan { table: t, columns: [t.id, t.s, t.aid, t.arr], distribution: UpstreamHashShard(t.id) }
-        │ └─BatchHashAgg { group_key: [b.tid], aggs: [sum(b.v)] }
-        │   └─BatchExchange { order: [], dist: HashShard(b.tid) }
-        │     └─BatchScan { table: b, columns: [b.tid, b.v], distribution: SomeShard }
-        └─BatchExchange { order: [], dist: HashShard(c.tid) }
-          └─BatchScan { table: c, columns: [c.tid, c.w], distribution: SomeShard }
+    └─BatchHashJoin { type: LeftOuter, predicate: t.id = t.id, output: [t.id, t.s, a.v, sum(b.v), c.w, string_agg(items.name, ',':Varchar order_by(items.name ASC)), count(items.id)] }
+      ├─BatchHashJoin { type: LeftOuter, predicate: t.id = c.tid, output: [t.id, t.s, a.v, sum(b.v), c.w] }
+      │ ├─BatchHashJoin { type: LeftOuter, predicate: t.id = b.tid, output: [t.id, t.s, a.v, sum(b.v)] }
+      │ │ ├─BatchExchange { order: [], dist: HashShard(t.id) }
+      │ │ │ └─BatchLookupJoin { type: LeftOuter, predicate: t.aid = a.id, output: [t.id, t.s, a.v], lookup table: a }
+      │ │ │   └─BatchExchange { order: [], dist: UpstreamHashShard(t.aid) }
+      │ │ │     └─BatchScan { table: t, columns: [t.id, t.s, t.aid], distribution: UpstreamHashShard(t.id) }
+      │ │ └─BatchHashAgg { group_key: [b.tid], aggs: [sum(b.v)] }
+      │ │   └─BatchExchange { order: [], dist: HashShard(b.tid) }
+      │ │     └─BatchScan { table: b, columns: [b.tid, b.v], distribution: SomeShard }
+      │ └─BatchExchange { order: [], dist: HashShard(c.tid) }
+      │   └─BatchScan { table: c, columns: [c.tid, c.w], distribution: SomeShard }
+      └─BatchHashAgg { group_key: [t.id], aggs: [string_agg(items.name, ',':Varchar order_by(items.name ASC)), count(items.id)] }
+        └─BatchExchange { order: [], dist: HashShard(t.id) }
+          └─BatchProject { exprs: [t.id, items.name, ',':Varchar, items.id] }
+            └─BatchLookupJoin { type: LeftOuter, predicate: JsonbArrayElementsText($1) = items.id, output: [t.id, items.id, items.name], lookup table: items }
+              └─BatchExchange { order: [], dist: UpstreamHashShard(JsonbArrayElementsText($1)) }
+                └─BatchProjectSet { select_list: [$0, JsonbArrayElementsText($1)] }
+                  └─BatchScan { table: t, columns: [t.id, t.arr], distribution: UpstreamHashShard(t.id) }
   stream_plan: |-
-    StreamMaterialize { columns: [id, s, v, sv, w, names, cnt, internal_last_seen_value(t.aid)(hidden), c._row_id(hidden)], stream_key: [id, internal_last_seen_value(t.aid), c._row_id], pk_columns: [id, internal_last_seen_value(t.aid), c._row_id], pk_conflict: NoCheck }
-    └─StreamProject { exprs: [t.id, internal_last_seen_value(t.s), a.v, sum(b.v), c.w, Case(((count filter($expr1) > 0:Int64) AND IsNotNull(t.id)), string_agg(items.name, ',':Varchar order_by(items.name ASC)) filter($expr1)) as $expr2, Case(((count filter($expr1) > 0:Int64) AND IsNotNull(t.id)), count(items.id) filter($expr1)) as $expr3, internal_last_seen_value(t.aid), c._row_id] }
-      └─StreamHashJoin { type: LeftOuter, predicate: t.id = c.tid, output: all }
-        ├─StreamHashJoin { type: LeftOuter, predicate: t.id = b.tid, output: all }
-        │ ├─StreamExchange { dist: HashShard(t.id) }
-        │ │ └─StreamHashJoin { type: LeftOuter, predicate: internal_last_seen_value(t.aid) = a.id, output: all }
-        │ │   ├─StreamExchange { dist: HashShard(internal_last_seen_value(t.aid)) }
-        │ │   │ └─StreamProject { exprs: [t.id, string_agg(items.name, ',':Varchar order_by(items.name ASC)) filter($expr1), count(items.id) filter($expr1), count filter($expr1), internal_last_seen_value(t.s), internal_last_seen_value(t.aid)] }
-        │ │   │   └─StreamHashAgg { group_key: [t.id], aggs: [string_agg(items.name, ',':Varchar order_by(items.name ASC)) filter($expr1), count(items.id) filter($expr1), count filter($expr1), internal_last_seen_value(t.s), internal_last_seen_value(t.aid), count] }
-        │ │   │     └─StreamExchange { dist: HashShard(t.id) }
-        │ │   │       └─StreamProject { exprs: [t.id, t.s, t.aid, (true:Boolean AND IsNotNull(JsonbArrayElements($4))) as $expr1, items.name, ',':Varchar, items.id, _rw_projected_row_id, JsonbArrayElementsText($4)] }
-        │ │   │         └─StreamHashJoin { type: LeftOuter, predicate: JsonbArrayElementsText($4) = items.id, output: all }
-        │ │   │           ├─StreamExchange { dist: HashShard(JsonbArrayElementsText($4)) }
-        │ │   │           │ └─StreamProjectSet { select_list: [$0, $1, $2, $3, JsonbArrayElementsText($4), JsonbArrayElements($4), GenerateSeries(1:Int32, 1:Int32)] }
-        │ │   │           │   └─StreamProject { exprs: [t.id, t.s, t.aid, true:Boolean, t.arr] }
-        │ │   │           │     └─StreamTableScan { table: t, columns: [t.id, t.s, t.aid, t.arr], stream_scan_type: SnapshotBackfill, stream_key: [t.id], pk: [id], dist: UpstreamHashShard(t.id) }
-        │ │   │           └─StreamExchange { dist: HashShard(items.id) }
-        │ │   │             └─StreamTableScan { table: items, columns: [items.id, items.name], stream_scan_type: SnapshotBackfill, stream_key: [items.id], pk: [id], dist: UpstreamHashShard(items.id) }
-        │ │   └─StreamExchange { dist: HashShard(a.id) }
-        │ │     └─StreamTableScan { table: a, columns: [a.id, a.v], stream_scan_type: SnapshotBackfill, stream_key: [a.id], pk: [id], dist: UpstreamHashShard(a.id) }
-        │ └─StreamProject { exprs: [b.tid, sum(b.v)] }
-        │   └─StreamHashAgg { group_key: [b.tid], aggs: [sum(b.v), count] }
-        │     └─StreamExchange { dist: HashShard(b.tid) }
-        │       └─StreamTableScan { table: b, columns: [b.tid, b.v, b._row_id], stream_scan_type: SnapshotBackfill, stream_key: [b._row_id], pk: [_row_id], dist: UpstreamHashShard(b._row_id) }
-        └─StreamExchange { dist: HashShard(c.tid) }
-          └─StreamTableScan { table: c, columns: [c.tid, c.w, c._row_id], stream_scan_type: SnapshotBackfill, stream_key: [c._row_id], pk: [_row_id], dist: UpstreamHashShard(c._row_id) }
+    StreamMaterialize { columns: [id, s, v, sv, w, names, cnt, t.aid(hidden), c._row_id(hidden), t.id(hidden)], stream_key: [id, t.aid, c._row_id], pk_columns: [id, t.aid, c._row_id], pk_conflict: NoCheck }
+    └─StreamExchange { dist: HashShard(t.id, t.aid, c._row_id) }
+      └─StreamHashJoin { type: LeftOuter, predicate: t.id = t.id, output: [t.id, t.s, a.v, sum(b.v), c.w, string_agg(items.name, ',':Varchar order_by(items.name ASC)), count(items.id), t.aid, c._row_id, t.id] }
+        ├─StreamHashJoin { type: LeftOuter, predicate: t.id = c.tid, output: [t.id, t.s, a.v, sum(b.v), c.w, t.aid, c._row_id] }
+        │ ├─StreamHashJoin { type: LeftOuter, predicate: t.id = b.tid, output: [t.id, t.s, a.v, sum(b.v), t.aid, b.tid] }
+        │ │ ├─StreamExchange { dist: HashShard(t.id) }
+        │ │ │ └─StreamHashJoin { type: LeftOuter, predicate: t.aid = a.id, output: [t.id, t.s, a.v, t.aid, a.id] }
+        │ │ │   ├─StreamExchange { dist: HashShard(t.aid) }
+        │ │ │   │ └─StreamTableScan { table: t, columns: [t.id, t.s, t.aid], stream_scan_type: SnapshotBackfill, stream_key: [t.id], pk: [id], dist: UpstreamHashShard(t.id) }
+        │ │ │   └─StreamExchange { dist: HashShard(a.id) }
+        │ │ │     └─StreamTableScan { table: a, columns: [a.id, a.v], stream_scan_type: SnapshotBackfill, stream_key: [a.id], pk: [id], dist: UpstreamHashShard(a.id) }
+        │ │ └─StreamProject { exprs: [b.tid, sum(b.v)] }
+        │ │   └─StreamHashAgg { group_key: [b.tid], aggs: [sum(b.v), count] }
+        │ │     └─StreamExchange { dist: HashShard(b.tid) }
+        │ │       └─StreamTableScan { table: b, columns: [b.tid, b.v, b._row_id], stream_scan_type: SnapshotBackfill, stream_key: [b._row_id], pk: [_row_id], dist: UpstreamHashShard(b._row_id) }
+        │ └─StreamExchange { dist: HashShard(c.tid) }
+        │   └─StreamTableScan { table: c, columns: [c.tid, c.w, c._row_id], stream_scan_type: SnapshotBackfill, stream_key: [c._row_id], pk: [_row_id], dist: UpstreamHashShard(c._row_id) }
+        └─StreamProject { exprs: [t.id, string_agg(items.name, ',':Varchar order_by(items.name ASC)), count(items.id)] }
+          └─StreamHashAgg { group_key: [t.id], aggs: [string_agg(items.name, ',':Varchar order_by(items.name ASC)), count(items.id), count] }
+            └─StreamExchange { dist: HashShard(t.id) }
+              └─StreamProject { exprs: [t.id, items.name, ',':Varchar, items.id, _rw_projected_row_id, JsonbArrayElementsText($1)] }
+                └─StreamHashJoin { type: LeftOuter, predicate: JsonbArrayElementsText($1) = items.id, output: [t.id, items.id, items.name, _rw_projected_row_id, JsonbArrayElementsText($1)] }
+                  ├─StreamExchange { dist: HashShard(JsonbArrayElementsText($1)) }
+                  │ └─StreamProjectSet { select_list: [$0, JsonbArrayElementsText($1)] }
+                  │   └─StreamTableScan { table: t, columns: [t.id, t.arr], stream_scan_type: SnapshotBackfill, stream_key: [t.id], pk: [id], dist: UpstreamHashShard(t.id) }
+                  └─StreamExchange { dist: HashShard(items.id) }
+                    └─StreamTableScan { table: items, columns: [items.id, items.name], stream_scan_type: SnapshotBackfill, stream_key: [items.id], pk: [id], dist: UpstreamHashShard(items.id) }
 - name: correlated subquery that reads the table again by its key
   before:
   - tables
@@ -194,31 +195,24 @@
                           └─BatchSort { order: [traw.id ASC, traw.ts DESC] }
                             └─BatchScan { table: traw, columns: [traw.id, traw.ts, traw.arr], distribution: SomeShard }
   stream_plan: |-
-    StreamMaterialize { columns: [id, s, w, names, cnt, c._row_id(hidden), traw.id(hidden)], stream_key: [id, c._row_id], pk_columns: [id, c._row_id], pk_conflict: NoCheck }
-    └─StreamExchange { dist: HashShard(traw.id, c._row_id) }
-      └─StreamHashJoin { type: LeftOuter, predicate: traw.id = traw.id, output: [traw.id, traw.s, c.w, string_agg(items.name, ',':Varchar order_by(items.name ASC)), count, c._row_id, traw.id] }
-        ├─StreamHashJoin { type: LeftOuter, predicate: traw.id = c.tid, output: [traw.id, traw.s, c.w, c._row_id] }
-        │ ├─StreamShare { id: 4 }
-        │ │ └─StreamProject { exprs: [traw.id, traw.s, traw.arr] }
-        │ │   └─StreamGroupTopN { order: [traw.ts DESC], limit: 1, offset: 0, group_key: [traw.id] }
-        │ │     └─StreamExchange { dist: HashShard(traw.id) }
-        │ │       └─StreamTableScan { table: traw, columns: [traw.id, traw.ts, traw.s, traw.arr, traw._row_id], stream_scan_type: SnapshotBackfill, stream_key: [traw._row_id], pk: [_row_id], dist: UpstreamHashShard(traw._row_id) }
-        │ └─StreamExchange { dist: HashShard(c.tid) }
-        │   └─StreamTableScan { table: c, columns: [c.tid, c.w, c._row_id], stream_scan_type: SnapshotBackfill, stream_key: [c._row_id], pk: [_row_id], dist: UpstreamHashShard(c._row_id) }
-        └─StreamHashAgg { group_key: [traw.id], aggs: [string_agg(items.name, ',':Varchar order_by(items.name ASC)), count] }
-          └─StreamExchange { dist: HashShard(traw.id) }
-            └─StreamProject { exprs: [traw.id, items.name, ',':Varchar, _rw_projected_row_id, JsonbArrayElementsText($1)] }
-              └─StreamHashJoin { type: LeftOuter, predicate: JsonbArrayElementsText($1) = items.id, output: [traw.id, items.name, _rw_projected_row_id, JsonbArrayElementsText($1), items.id] }
-                ├─StreamExchange { dist: HashShard(JsonbArrayElementsText($1)) }
-                │ └─StreamProjectSet { select_list: [$0, JsonbArrayElementsText($1)] }
-                │   └─StreamProject { exprs: [traw.id, traw.arr] }
-                │     └─StreamShare { id: 4 }
-                │       └─StreamProject { exprs: [traw.id, traw.s, traw.arr] }
-                │         └─StreamGroupTopN { order: [traw.ts DESC], limit: 1, offset: 0, group_key: [traw.id] }
-                │           └─StreamExchange { dist: HashShard(traw.id) }
-                │             └─StreamTableScan { table: traw, columns: [traw.id, traw.ts, traw.s, traw.arr, traw._row_id], stream_scan_type: SnapshotBackfill, stream_key: [traw._row_id], pk: [_row_id], dist: UpstreamHashShard(traw._row_id) }
-                └─StreamExchange { dist: HashShard(items.id) }
-                  └─StreamTableScan { table: items, columns: [items.id, items.name], stream_scan_type: SnapshotBackfill, stream_key: [items.id], pk: [id], dist: UpstreamHashShard(items.id) }
+    StreamMaterialize { columns: [id, s, w, names, cnt, c._row_id(hidden)], stream_key: [id, c._row_id], pk_columns: [id, c._row_id], pk_conflict: NoCheck }
+    └─StreamProject { exprs: [traw.id, internal_last_seen_value(traw.s), c.w, Case(((count filter($expr1) > 0:Int64) AND IsNotNull(traw.id)), string_agg(items.name, ',':Varchar order_by(items.name ASC)) filter($expr1)) as $expr2, Case(((count filter($expr1) > 0:Int64) AND IsNotNull(traw.id)), count filter($expr1)) as $expr3, c._row_id] }
+      └─StreamHashJoin { type: LeftOuter, predicate: traw.id = c.tid, output: all }
+        ├─StreamProject { exprs: [traw.id, string_agg(items.name, ',':Varchar order_by(items.name ASC)) filter($expr1), count filter($expr1), count filter($expr1), internal_last_seen_value(traw.s)] }
+        │ └─StreamHashAgg { group_key: [traw.id], aggs: [string_agg(items.name, ',':Varchar order_by(items.name ASC)) filter($expr1), count filter($expr1), count filter($expr1), internal_last_seen_value(traw.s), count] }
+        │   └─StreamExchange { dist: HashShard(traw.id) }
+        │     └─StreamProject { exprs: [traw.id, traw.s, (true:Boolean AND IsNotNull(JsonbArrayElements($3))) as $expr1, items.name, ',':Varchar, _rw_projected_row_id, JsonbArrayElementsText($3)] }
+        │       └─StreamHashJoin { type: LeftOuter, predicate: JsonbArrayElementsText($3) = items.id, output: all }
+        │         ├─StreamExchange { dist: HashShard(JsonbArrayElementsText($3)) }
+        │         │ └─StreamProjectSet { select_list: [$0, $1, $2, JsonbArrayElementsText($3), JsonbArrayElements($3), GenerateSeries(1:Int32, 1:Int32)] }
+        │         │   └─StreamProject { exprs: [traw.id, traw.s, true:Boolean, traw.arr] }
+        │         │     └─StreamGroupTopN { order: [traw.ts DESC], limit: 1, offset: 0, group_key: [traw.id] }
+        │         │       └─StreamExchange { dist: HashShard(traw.id) }
+        │         │         └─StreamTableScan { table: traw, columns: [traw.id, traw.ts, traw.s, traw.arr, traw._row_id], stream_scan_type: SnapshotBackfill, stream_key: [traw._row_id], pk: [_row_id], dist: UpstreamHashShard(traw._row_id) }
+        │         └─StreamExchange { dist: HashShard(items.id) }
+        │           └─StreamTableScan { table: items, columns: [items.id, items.name], stream_scan_type: SnapshotBackfill, stream_key: [items.id], pk: [id], dist: UpstreamHashShard(items.id) }
+        └─StreamExchange { dist: HashShard(c.tid) }
+          └─StreamTableScan { table: c, columns: [c.tid, c.w, c._row_id], stream_scan_type: SnapshotBackfill, stream_key: [c._row_id], pk: [_row_id], dist: UpstreamHashShard(c._row_id) }
 - name: shared relation - a grouped view, keyed by its group key
   before:
   - tables
@@ -227,33 +221,25 @@
     with per_t as (select tg.id, max(i.x) as mx, count(i.id) as cnt from tg cross join jsonb_array_elements_text(tg.arr) e(v) left join items i on i.id = e.v group by tg.id)
     select tg.id, tg.s, c.w, per_t.mx, per_t.cnt from tg left join c on c.tid = tg.id left join per_t on per_t.id = tg.id;
   stream_plan: |-
-    StreamMaterialize { columns: [id, s, w, mx, cnt, c._row_id(hidden), traw.id(hidden)], stream_key: [id, c._row_id], pk_columns: [id, c._row_id], pk_conflict: NoCheck }
-    └─StreamExchange { dist: HashShard(traw.id, c._row_id) }
-      └─StreamHashJoin { type: LeftOuter, predicate: traw.id = traw.id, output: [traw.id, max(traw.s), c.w, max(items.x), count(items.id), c._row_id, traw.id] }
-        ├─StreamHashJoin { type: LeftOuter, predicate: traw.id = c.tid, output: [traw.id, max(traw.s), c.w, c._row_id] }
-        │ ├─StreamShare { id: 5 }
-        │ │ └─StreamProject { exprs: [traw.id, max(traw.s), max($expr1)::Jsonb as $expr2] }
-        │ │   └─StreamHashAgg { group_key: [traw.id], aggs: [max(traw.s), max($expr1), count] }
-        │ │     └─StreamExchange { dist: HashShard(traw.id) }
-        │ │       └─StreamProject { exprs: [traw.id, traw.s, traw.arr::Varchar as $expr1, traw._row_id] }
-        │ │         └─StreamTableScan { table: traw, columns: [traw.id, traw.s, traw.arr, traw._row_id], stream_scan_type: SnapshotBackfill, stream_key: [traw._row_id], pk: [_row_id], dist: UpstreamHashShard(traw._row_id) }
-        │ └─StreamExchange { dist: HashShard(c.tid) }
-        │   └─StreamTableScan { table: c, columns: [c.tid, c.w, c._row_id], stream_scan_type: SnapshotBackfill, stream_key: [c._row_id], pk: [_row_id], dist: UpstreamHashShard(c._row_id) }
-        └─StreamProject { exprs: [traw.id, max(items.x), count(items.id)] }
-          └─StreamHashAgg { group_key: [traw.id], aggs: [max(items.x), count(items.id), count] }
-            └─StreamExchange { dist: HashShard(traw.id) }
-              └─StreamHashJoin { type: LeftOuter, predicate: JsonbArrayElementsText($1) = items.id, output: [traw.id, items.x, items.id, _rw_projected_row_id, JsonbArrayElementsText($1)] }
-                ├─StreamExchange { dist: HashShard(JsonbArrayElementsText($1)) }
-                │ └─StreamProjectSet { select_list: [$0, JsonbArrayElementsText($1)] }
-                │   └─StreamProject { exprs: [traw.id, $expr2] }
-                │     └─StreamShare { id: 5 }
-                │       └─StreamProject { exprs: [traw.id, max(traw.s), max($expr1)::Jsonb as $expr2] }
-                │         └─StreamHashAgg { group_key: [traw.id], aggs: [max(traw.s), max($expr1), count] }
-                │           └─StreamExchange { dist: HashShard(traw.id) }
-                │             └─StreamProject { exprs: [traw.id, traw.s, traw.arr::Varchar as $expr1, traw._row_id] }
-                │               └─StreamTableScan { table: traw, columns: [traw.id, traw.s, traw.arr, traw._row_id], stream_scan_type: SnapshotBackfill, stream_key: [traw._row_id], pk: [_row_id], dist: UpstreamHashShard(traw._row_id) }
-                └─StreamExchange { dist: HashShard(items.id) }
-                  └─StreamTableScan { table: items, columns: [items.id, items.x], stream_scan_type: SnapshotBackfill, stream_key: [items.id], pk: [id], dist: UpstreamHashShard(items.id) }
+    StreamMaterialize { columns: [id, s, w, mx, cnt, c._row_id(hidden)], stream_key: [id, c._row_id], pk_columns: [id, c._row_id], pk_conflict: NoCheck }
+    └─StreamProject { exprs: [traw.id, internal_last_seen_value(max(traw.s)), c.w, Case(((count filter($expr3) > 0:Int64) AND IsNotNull(traw.id)), max(items.x) filter($expr3)) as $expr4, Case(((count filter($expr3) > 0:Int64) AND IsNotNull(traw.id)), count(items.id) filter($expr3)) as $expr5, c._row_id] }
+      └─StreamHashJoin { type: LeftOuter, predicate: traw.id = c.tid, output: all }
+        ├─StreamProject { exprs: [traw.id, max(items.x) filter($expr3), count(items.id) filter($expr3), count filter($expr3), internal_last_seen_value(max(traw.s))] }
+        │ └─StreamHashAgg { group_key: [traw.id], aggs: [max(items.x) filter($expr3), count(items.id) filter($expr3), count filter($expr3), internal_last_seen_value(max(traw.s)), count] }
+        │   └─StreamExchange { dist: HashShard(traw.id) }
+        │     └─StreamProject { exprs: [traw.id, max(traw.s), (true:Boolean AND IsNotNull(JsonbArrayElements($3))) as $expr3, items.x, items.id, _rw_projected_row_id, JsonbArrayElementsText($3)] }
+        │       └─StreamHashJoin { type: LeftOuter, predicate: JsonbArrayElementsText($3) = items.id, output: all }
+        │         ├─StreamExchange { dist: HashShard(JsonbArrayElementsText($3)) }
+        │         │ └─StreamProjectSet { select_list: [$0, $1, $2, JsonbArrayElementsText($3), JsonbArrayElements($3), GenerateSeries(1:Int32, 1:Int32)] }
+        │         │   └─StreamProject { exprs: [traw.id, max(traw.s), true:Boolean, max($expr1)::Jsonb as $expr2] }
+        │         │     └─StreamHashAgg { group_key: [traw.id], aggs: [max(traw.s), max($expr1), count] }
+        │         │       └─StreamExchange { dist: HashShard(traw.id) }
+        │         │         └─StreamProject { exprs: [traw.id, traw.s, traw.arr::Varchar as $expr1, traw._row_id] }
+        │         │           └─StreamTableScan { table: traw, columns: [traw.id, traw.s, traw.arr, traw._row_id], stream_scan_type: SnapshotBackfill, stream_key: [traw._row_id], pk: [_row_id], dist: UpstreamHashShard(traw._row_id) }
+        │         └─StreamExchange { dist: HashShard(items.id) }
+        │           └─StreamTableScan { table: items, columns: [items.id, items.x], stream_scan_type: SnapshotBackfill, stream_key: [items.id], pk: [id], dist: UpstreamHashShard(items.id) }
+        └─StreamExchange { dist: HashShard(c.tid) }
+          └─StreamTableScan { table: c, columns: [c.tid, c.w, c._row_id], stream_scan_type: SnapshotBackfill, stream_key: [c._row_id], pk: [_row_id], dist: UpstreamHashShard(c._row_id) }
 - name: two stacked aggregations, the first grouped by the key and the element
   before:
   - tables
