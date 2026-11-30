@@ -343,29 +343,18 @@ mod tests {
         assert!(input.as_stream_exchange().is_some());
         assert_eq!(input.distribution(), &Distribution::HashShard(vec![1]));
 
-        // An explicit changelog key takes precedence over the CDC primary key and survives pruning.
+        // An explicit changelog key outside the stream key of the CDC scan is rejected: the scan is
+        // an upsert stream, whose deletes only carry the stream key columns.
         let changelog = LogicalChangeLog::create(scan.into(), Some(vec![1]));
-        let stream = changelog
-            .to_stream(&mut ToStreamContext::new_with_backfill_type(
-                false,
-                BackfillType::Replicated,
-            ))
-            .unwrap();
-        let input = stream.as_stream_change_log().unwrap().input();
-        assert_eq!(input.distribution(), &Distribution::HashShard(vec![1]));
-
-        let pruned = changelog.prune_col(
-            &[0, 2, 3],
-            &mut ColumnPruningContext::new(changelog.clone()),
+        let Err(err) = changelog.to_stream(&mut ToStreamContext::new_with_backfill_type(
+            false,
+            BackfillType::Replicated,
+        )) else {
+            panic!("a changelog key outside the stream key of an upsert input should be rejected");
+        };
+        assert!(
+            err.to_string()
+                .contains("KEY must be the same as or a subset of the stream key")
         );
-        let stream = pruned
-            .to_stream(&mut ToStreamContext::new_with_backfill_type(
-                false,
-                BackfillType::Replicated,
-            ))
-            .unwrap();
-        let changelog = stream.as_stream_project().unwrap().input();
-        let input = changelog.as_stream_change_log().unwrap().input();
-        assert_eq!(input.distribution(), &Distribution::HashShard(vec![1]));
     }
 }
