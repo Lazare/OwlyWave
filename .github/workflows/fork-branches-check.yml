@@ -51,6 +51,7 @@ jobs:
           - fix-last-seen-value-null
           - fix-webhook-unready-worker
           - upstream-sink-fixes
+          - upstream-backports
           - optimizer
           - selective-barriers
           - pg-cdc-native-engine
@@ -93,11 +94,20 @@ jobs:
 
       - name: Install build dependencies
         run: |
-          sudo apt-get update
-          sudo apt-get -y install --no-install-recommends \
-            build-essential pkg-config make cmake lld protobuf-compiler libprotobuf-dev \
-            curl git unzip \
-            libssl-dev libsasl2-dev python3.12 python3.12-dev libblas-dev liblapack-dev libomp-dev
+          # The package mirrors are sometimes unreachable for a few minutes: retry.
+          apt_ok=0
+          for attempt in 1 2 3 4 5; do
+            if sudo apt-get update && sudo apt-get -y install --no-install-recommends \
+              build-essential pkg-config make cmake lld protobuf-compiler libprotobuf-dev \
+              curl git unzip \
+              libssl-dev libsasl2-dev python3.12 python3.12-dev libblas-dev liblapack-dev libomp-dev; then
+              apt_ok=1
+              break
+            fi
+            echo "::warning::apt attempt $attempt failed"
+            sleep 60
+          done
+          [ "$apt_ok" = 1 ]
 
       - name: Install Rust toolchain
         run: |
