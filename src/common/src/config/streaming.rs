@@ -262,6 +262,11 @@ pub struct StreamingDeveloperConfig {
     #[serde(default = "default::developer::stream_snapshot_iter_rebuild_interval_secs")]
     pub snapshot_iter_rebuild_interval_secs: u64,
 
+    /// The size in bytes of the upstream chunks buffered by a locality provider during its
+    /// backfill above which they are applied without waiting for the next barrier.
+    #[serde(default = "default::developer::stream_locality_provider_upstream_buffer_max_bytes")]
+    pub locality_provider_upstream_buffer_max_bytes: usize,
+
     /// `IcebergListExecutor`: The interval in seconds for Iceberg source to list new files.
     #[serde(default = "default::developer::iceberg_list_interval_sec")]
     pub iceberg_list_interval_sec: u64,
