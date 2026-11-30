@@ -35,6 +35,7 @@ BRANCHES=(
   udf-volatility
   batch-resource-governance
   resource-journal-and-nofile-limit
+  barrier-stall-warning
   license
   ci-multiarch-image
   ci-validation
