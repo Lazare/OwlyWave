@@ -360,6 +360,13 @@ pub struct StreamingDeveloperConfig {
     #[serde(default = "default::developer::max_concurrent_kv_log_store_historical_read")]
     pub max_concurrent_kv_log_store_historical_read: usize,
 
+    /// A compute node writes a warning when a barrier has not been collected by all its actors on
+    /// this node for this many seconds: the epoch, the actors that hold it and where they wait
+    /// (await tree). The warning is repeated at growing intervals while the barrier stays
+    /// uncollected, and a last line says how long the stall lasted. 0 disables the warning.
+    #[serde(default = "default::developer::barrier_stall_warn_threshold_secs")]
+    pub barrier_stall_warn_threshold_secs: u64,
+
     #[serde(default, flatten)]
     #[serde_prefix_all(skip)]
     #[config_doc(omitted)]

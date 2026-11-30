@@ -59,6 +59,7 @@ jobs:
           - udf-volatility
           - batch-resource-governance
           - resource-journal-and-nofile-limit
+          - barrier-stall-warning
           - license
     env:
       CARGO_INCREMENTAL: '0'

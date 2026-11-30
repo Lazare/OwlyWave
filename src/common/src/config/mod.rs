@@ -496,6 +496,10 @@ pub mod default {
         pub fn max_concurrent_kv_log_store_historical_read() -> usize {
             0
         }
+
+        pub fn barrier_stall_warn_threshold_secs() -> u64 {
+            120
+        }
     }
 }
 
