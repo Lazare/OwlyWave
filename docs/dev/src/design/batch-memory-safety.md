@@ -179,347 +179,459 @@ still share is never copied.
 **What remains uncounted.** When a holder that adopted its share drops its slice while others still
 hold the block, its share is no longer counted until the block is freed (the consumers of a stage
 usually drop their slices together). The columns that an operator reuses in a new chunk (a
-projection of input columns into its output) are no longer attached to the count. **Bound in bytes
-and remote consumers.** The bound of `batch_exchange_buffer_max_mb` covers the time spent in the
-channels only: a slice releases its room when it leaves them, never later, since an operator that
-keeps a slice must not block the producer that it waits for. A serialized chunk that waits in the
-`GetData` stream of a remote consumer (`receiver_channel_size`, 1000 responses) is counted for its
-size and keeps the room of its chunk until gRPC takes it. **Compact mode
-(`batch_compact_shuffle_output`, default false).** The hash shuffle appends the rows of each output
-to a chunk builder of its own and sends full chunks: no chunk is pinned by the slowest consumer,
-consumers get full chunks, and the count is exact. Cost: one copy of each row, and up to one partial
-chunk per output gathered in the producer (not counted). Optional and off by default: sharing the
-block is the common case. The visibilities of the outputs are now computed in one pass over the rows
-instead of one pass per output, in both modes. **Bound in bytes (`batch_exchange_buffer_max_mb`,
-default 0 = none).** The output channels of a task hold at most this many bytes, on top of their
-bound in chunks: a producer whose consumers are slow waits earlier when its rows are wide. A chunk
-larger than the whole bound waits for the buffer to be empty. The bound is per task and shared by
-its outputs: like the bound in chunks, it can only block a producer whose consumers do not read.
+projection of input columns into its output) are no longer attached to the count.
+
+**Bound in bytes and remote consumers.** The bound of `batch_exchange_buffer_max_mb` covers the time
+spent in the channels only: a slice releases its room when it leaves them, never later, since an
+operator that keeps a slice must not block the producer that it waits for. A serialized chunk that
+waits in the `GetData` stream of a remote consumer (`receiver_channel_size`, 1000 responses) is
+counted for its size and keeps the room of its chunk until gRPC takes it.
+
+**Compact mode (`batch_compact_shuffle_output`, default false).** The hash shuffle appends the rows
+of each output to a chunk builder of its own and sends full chunks: no chunk is pinned by the
+slowest consumer, consumers get full chunks, and the count is exact. Cost: one copy of each row,
+and up to one partial chunk per output gathered in the producer (not counted). Optional and off by default: sharing the block is the common case. The visibilities
+of the outputs are now computed in one pass over the rows instead of one pass per output, in both
+modes.
+
+**Bound in bytes (`batch_exchange_buffer_max_mb`, default 0 = none).** The output channels of a task
+hold at most this many bytes, on top of their bound in chunks: a producer whose consumers are slow
+waits earlier when its rows are wide. A chunk larger than the whole bound waits for the buffer to
+be empty. The bound is per task and shared by its outputs: like the bound in chunks, it can only
+block a producer whose consumers do not read.
+
 **Not counted yet.** The rows gathered by the compact mode, the root stage channel of the frontend
-(`root_stage_channel_size`), the buffers of tonic and HTTP/2. **How much a producer pins.** A
-producer sends the slices of each block to its `Q` output queues in turn
-(`HashShuffleSender::send_chunk`, empty slices skipped) and blocks as soon as one queue is full
-(`slots` = `output_channel_size` = 64). The blocks that it keeps alive are those between the oldest
-slice still queued (in the queue of the slowest consumer) and the block being sent: at most `slots +
-1` blocks when every block has rows for every output, which is the normal case with a hash
-distribution and chunks of 1024 rows, whatever `Q` is. The local exchange memory of a producer is
-then about `(slots + 1) x chunk bytes`, and of an exchange of `P` producers about `P x (slots + 1) x
-1024 x W` for rows of width `W`: not `Q` times more, since the `Q` outputs share each block.
-Exception: with a skewed distribution, an output that gets rows from only a fraction `f` of the
-blocks holds 64 queued slices spanning about `64 / f` blocks, and the pinned window grows up to
-that, bounded by the blocking of the producer on its other queues. On the gRPC path (consumers on
-other nodes), each slice is compacted when it is serialized, and each `GetData` stream buffers up to
-`receiver_channel_size` (1000) messages of about `1024 / Q` rows: up to about `1000 x 1024 x W` per
-producer over its `Q` streams, plus the window of 64 slots, again independent of `Q`, and much
-larger than the local window. The byte bound `batch_exchange_buffer_max_mb` is what limits it: a
-serialized chunk keeps the room of its slice in the bound until gRPC takes it. **Choosing the
-parallelism of a stage from its exchanges (design only).** The frontend already lowers the
-parallelism until the reserved memory of the spillable operators fits the limit of the query
-(`batch_limits.rs`). The same loop could add the exchanges: choose the largest `P` such that
-reserved operators + sum over local exchanges of P x (slots + 1) x 1024 x W + sum over remote
-exchanges of P x min(B, 1000 x 1024 x W) <= query limit with `B` the byte bound (no bound: `1000 x
-1024 x W`), and `W` taken from the cardinality feedback when it has observed the sub-plan (bytes per
-row are not recorded yet: they would be added to the feedback store next to the row counts), else
-from the schema (fixed-size types exact, variable-size types at an assumed average). Gain: wide-row
-exchanges get a lower parallelism instead of filling the node. Risk: a wrong width estimate lowers
-the parallelism of a query that would have fit; the rule must only ever lower the parallelism chosen
-today, never raise it. ## 8. Top-n per group without order (implemented) **Problem.** `SELECT
-DISTINCT ON (k) ...` without `ORDER BY` is planned as a top-n per group with `order: [], limit: 1,
-group_key: [k]`. The executor kept a heap per group until its input ended, then emitted the heaps:
-over wide rows (a `UNION ALL` of aggregations with large `jsonb` values) it held one whole row per
-group, could not spill, and blocked a `LIMIT` above it until the whole input was read. **Mechanism
-(unconditional).** Without order, `WITH TIES` and offset, the rows of a group are all equal for the
-heap, and a full heap never replaces a row with an equal one: the heaps kept the first `limit` rows
-of each group in input order. The executor now emits these rows as they arrive: for each input chunk
-it marks the visible rows whose group has emitted fewer than `limit` rows (a count per group key,
-needed for `limit` > 1), and sends the chunk with that visibility (copied out when fewer than half
-of its rows are kept). It only keeps the group keys, counted in its memory (the table and the bytes
-of keys of variable size), and takes that memory from its query after each chunk as before. Same
-rows as the heaps, in a different output order, which a top-n per group does not guarantee anyway. A
-`LIMIT` above it stops it after its first rows. **Exchanges with several consumers.** A top-n per
-group that emits early lets the per-task `LIMIT` that the planner puts above it end its task before
-its input ends. That task drops its end of the hash exchange that feeds it, while the other tasks of
-its stage still read the same producers. A producer used to stop as soon as one of its outputs was
-closed (`SenderError`): the other consumers then never got the rest of their rows nor the end of
-their input, and the query hung (seen in the differential test). The hash, consistent hash and
-broadcast senders now skip the outputs whose consumer stopped and keep feeding the others; a
-producer stops only when every consumer stopped (`all_outputs_closed` in `hash_shuffle_channel.rs`).
-The same hang could happen before with any operator that streams under a per-task limit (a
-projection or a hash join probe above an exchange), when the sequential exchange of the limit read a
-starved task first. **Planner (`batch_streaming_unordered_group_topn`, default off).** In
-`LogicalTopN::to_batch`, the order columns that belong to the group key are dropped from the order
-of a top-n per group: they are equal within a group, so ordering by them only orders peers.
-`DISTINCT ON (k) ... ORDER BY k` and `row_number() OVER (PARTITION BY k ORDER BY k) <= n` (with
-`batch_over_window_to_topn`) become unordered and run as above. The only difference is which row of
-a group is returned among rows that are equal for the group key but differ in their sort encoding;
-SQL leaves that choice open (peers), and a query that depends on it is already nondeterministic
-across parallelisms. Streaming plans are not changed. **Gain.** Memory from one row per group (plus
-the heap) to one key per group. On a synthetic case (the executor unit test
-`test_unordered_group_top_n_memory_compared_with_heaps`: 20 000 rows of about 2 KB, 5 000 groups,
-limit 1) the heaps hold more than 10 MB when the input ends, the unordered executor less than a
-fifth of that at any time (its hash table of integer keys). ## 9. One victim when every query waits
-(implemented) **Problem.** An operator that cannot spill and finds no memory waits for other
-queries. When every active query of the node had an operator waiting (`active_queries <=
-blocked_queries`), each waiting operator concluded that nobody could release memory and failed. The
-check is made by every waiting operator on its own: when the last running query ends, all the
-waiting operators are woken at once and all of them see every query blocked; and a query with two
-waiting operators stays blocked after the first one fails. All the queries failed at the same
-instant, although the failure of one of them would have released memory for the others.
+(`root_stage_channel_size`), the buffers of tonic and HTTP/2.
+
+**How much a producer pins.** A producer sends the slices of each block to its `Q` output queues in
+turn (`HashShuffleSender::send_chunk`, empty slices skipped) and blocks as soon as one queue is
+full (`slots` = `output_channel_size` = 64). The blocks that it keeps alive are those between the
+oldest slice still queued (in the queue of the slowest consumer) and the block being sent: at most
+`slots + 1` blocks when every block has rows for every output, which is the normal case with a
+hash distribution and chunks of 1024 rows, whatever `Q` is. The local exchange memory of a
+producer is then about `(slots + 1) x chunk bytes`, and of an exchange of `P` producers about
+`P x (slots + 1) x 1024 x W` for rows of width `W`: not `Q` times more, since the `Q` outputs
+share each block. Exception: with a skewed distribution, an output that gets rows from only a
+fraction `f` of the blocks holds 64 queued slices spanning about `64 / f` blocks, and the pinned
+window grows up to that, bounded by the blocking of the producer on its other queues.
+
+On the gRPC path (consumers on other nodes), each slice is compacted when it is serialized, and
+each `GetData` stream buffers up to `receiver_channel_size` (1000) messages of about `1024 / Q`
+rows: up to about `1000 x 1024 x W` per producer over its `Q` streams, plus the window of 64
+slots, again independent of `Q`, and much larger than the local window. The byte bound
+`batch_exchange_buffer_max_mb` is what limits it: a serialized chunk keeps the room of its slice
+in the bound until gRPC takes it.
+
+**Choosing the parallelism of a stage from its exchanges (design only).** The frontend already
+lowers the parallelism until the reserved memory of the spillable operators fits the limit of the
+query (`batch_limits.rs`). The same loop could add the exchanges: choose the largest `P` such that
+
+    reserved operators
+      + sum over local exchanges of P x (slots + 1) x 1024 x W
+      + sum over remote exchanges of P x min(B, 1000 x 1024 x W)
+      <= query limit
+
+with `B` the byte bound (no bound: `1000 x 1024 x W`), and `W` taken from the cardinality feedback
+when it has observed the sub-plan (bytes per row are not recorded yet: they would be added to the
+feedback store next to the row counts), else from the schema (fixed-size types exact,
+variable-size types at an assumed average). Gain: wide-row exchanges get a lower parallelism
+instead of filling the node. Risk: a wrong width estimate lowers the parallelism of a query that
+would have fit; the rule must only ever lower the parallelism chosen today, never raise it.
+
+## 8. Top-n per group without order (implemented)
+
+**Problem.** `SELECT DISTINCT ON (k) ...` without `ORDER BY` is planned as a top-n per group with
+`order: [], limit: 1, group_key: [k]`. The executor kept a heap per group until its input ended,
+then emitted the heaps: over wide rows (a `UNION ALL` of aggregations with large `jsonb` values)
+it held one whole row per group, could not spill, and blocked a `LIMIT` above it until the whole
+input was read.
+
+**Mechanism (unconditional).** Without order, `WITH TIES` and offset, the rows of a group are all
+equal for the heap, and a full heap never replaces a row with an equal one: the heaps kept the
+first `limit` rows of each group in input order. The executor now emits these rows as they
+arrive: for each input chunk it marks the visible rows whose group has emitted fewer than `limit`
+rows (a count per group key, needed for `limit` > 1), and sends the chunk with that visibility
+(copied out when fewer than half of its rows are kept). It only keeps the group keys, counted in
+its memory (the table and the bytes of keys of variable size), and takes that memory from its
+query after each chunk as before. Same rows as the heaps, in a different output order, which a top-n per group
+does not guarantee anyway. A `LIMIT` above it stops it after its first rows.
+
+**Exchanges with several consumers.** A top-n per group that emits early lets the per-task
+`LIMIT` that the planner puts above it end its task before its input ends. That task drops its
+end of the hash exchange that feeds it, while the other tasks of its stage still read the same
+producers. A producer used to stop as soon as one of its outputs was closed (`SenderError`): the
+other consumers then never got the rest of their rows nor the end of their input, and the query
+hung (seen in the differential test). The hash, consistent hash and broadcast senders now skip
+the outputs whose consumer stopped and keep feeding the others; a producer stops only when every
+consumer stopped (`all_outputs_closed` in `hash_shuffle_channel.rs`). The same hang could happen
+before with any operator that streams under a per-task limit (a projection or a hash join probe
+above an exchange), when the sequential exchange of the limit read a starved task first.
+
+**Planner (`batch_streaming_unordered_group_topn`, default off).** In `LogicalTopN::to_batch`,
+the order columns that belong to the group key are dropped from the order of a top-n per group:
+they are equal within a group, so ordering by them only orders peers. `DISTINCT ON (k) ... ORDER
+BY k` and `row_number() OVER (PARTITION BY k ORDER BY k) <= n` (with `batch_over_window_to_topn`)
+become unordered and run as above. The only difference is which row of a group is returned among
+rows that are equal for the group key but differ in their sort encoding; SQL leaves that choice
+open (peers), and a query that depends on it is already nondeterministic across parallelisms.
+Streaming plans are not changed.
+
+**Gain.** Memory from one row per group (plus the heap) to one key per group. On a synthetic case
+(the executor unit test `test_unordered_group_top_n_memory_compared_with_heaps`: 20 000 rows of
+about 2 KB, 5 000 groups, limit 1) the heaps hold more than 10 MB when the input ends, the
+unordered executor less than a fifth of that at any time (its hash table of integer keys).
+
+## 9. One victim when every query waits (implemented)
+
+**Problem.** An operator that cannot spill and finds no memory waits for other queries. When every
+active query of the node had an operator waiting (`active_queries <= blocked_queries`), each
+waiting operator concluded that nobody could release memory and failed. The check is made by
+every waiting operator on its own: when the last running query ends, all the waiting operators are
+woken at once and all of them see every query blocked; and a query with two waiting operators
+stays blocked after the first one fails. All the queries failed at the same instant, although the
+failure of one of them would have released memory for the others.
+
 **Mechanism.** Queries are numbered when they are admitted (`MemoryBudget::activate`). When an
 operator finds every active query blocked, and no waiting operator may still get memory from the
 spillable operators of its own query (`spilling_waiters == 0`, `batch_spill_on_memory_wait`), one
 query is chosen: the youngest blocked one (highest admission number). Its operators fail with
 `MemoryWaitVictim`, whose message says that it was chosen to fail so that the others can proceed;
-any later operator of that query that needs memory fails at once. The other operators keep waiting,
-for the memory that the victim releases when its tasks end. If they are still all blocked then, a
-new victim is chosen. A query alone on the node fails as before (`NoMemoryLeft`): no other query can
-release memory. The overflow wait limit (`overflow_memory_wait_secs`) still bounds every wait. **Why
-the youngest.** It has done the least work, so failing it wastes the least. The oldest query is
-never chosen while another blocked query exists, so each round lets at least the oldest one
+any later operator of that query that needs memory fails at once. The other operators keep
+waiting, for the memory that the victim releases when its tasks end. If they are still all blocked
+then, a new victim is chosen. A query alone on the node fails as before (`NoMemoryLeft`): no other
+query can release memory. The overflow wait limit (`overflow_memory_wait_secs`) still bounds every
+wait.
+
+**Why the youngest.** It has done the least work, so failing it wastes the least. The oldest query
+is never chosen while another blocked query exists, so each round lets at least the oldest one
 progress, and no query is starved by repeated choices. Choosing by memory held was rejected: the
 counts are incomplete (section 2), a query holding little memory would not unblock the others and
 would only lead to more victims, and a query holding much memory is usually the one that worked
-longest. **Also changed.** While an operator of any query waits for its own spillable operators (the
-grace period of `batch_spill_on_memory_wait`), no other operator fails for lack of a releasing
-query: the spilling query may get its memory, finish and release it. Before, the other operators
-failed at once. **Retrying the victim (design only).** The frontend could retry a query once when it
-failed with `MemoryWaitVictim`: the error is only raised when other queries were running, so a retry
-after they end, or with an exclusive admission (wait until no other query is active on the nodes of
-the query), would run it alone. It needs a session variable, an admission mode in
-`QueryMemory::admit` that waits for `active_queries == 0`, and care for queries that already sent
-rows to the client (only retry when nothing was sent). Not implemented. ## 10. Spilling top-n per
-group (`batch_spill_group_topn`, implemented) **Problem.** A top-n per group with an order holds up
-to `limit + offset` rows per group until its input ends, and could not spill: with many groups it
-fails, and `batch_spill_on_memory_wait` finds nothing to ask of it. **Mechanism.** With the
-variable, the frontend marks the plan node (`GroupTopNNode.spill`, shown as `spill: true` in
-`EXPLAIN`) unless it is unordered (section 8), and counts it as a spillable operator of the query
-(`spillable_operator_instances`): the query reserves its part of the pool. On the compute node the
-executor counts its heaps in a meter of its own and, after each input chunk, charges what they hold
-to a spillable operator context (`spillable_operator_context`, under the spill gate). When the
-context refuses more (the pool of the query is short, or an operator that cannot spill asked the
-spillable operators to spill), the executor writes the rows of its heaps (all of them, those of the
-offset included) and then the rest of its input to 20 partitions by a hash of the group key
-(`SpillOp`, one file per partition), releases its memory, and processes the partitions one by one
-with a new executor each. A partition holds whole groups; the top-n per group of the kept rows and
-the remaining rows of a group is the top-n of the group, since a heap only drops rows that rank
-after `limit + offset` rows (or after the ties of the last one) of its group. A partition that does
-not fit either is partitioned again with another hash seed, up to three times; beyond, the rows of a
-group are kept in memory counted beyond the limit (a single group whose rows do not fit cannot be
-split). It does not spill when its heaps hold less than 1 MB, or when spilling is disabled on the
-node (`enable_spill`). **`batch_over_window_to_topn` and large groups.** With this variable, the
-top-n per group that replaces a window no longer holds its heaps in memory without bound: it spills
-like the sort that it replaces. The limit of 10 rows per group of the batch rule
-(`BATCH_MAX_TOP_N_ROWS_PER_GROUP`) was set because the top-n could not spill; with
-`batch_spill_group_topn` that reason is gone and the limit could be raised (not done: it would
-change existing plans). `rank()` (ties) stays excluded: a group with many ties is one unsplittable
-group. **Cost.** Disk writes of the kept rows and the remaining input when memory is short, and the
-reading back. Default off. ## 11. Phased start of the stages (`batch_phased_stages`, implemented)
-**Problem.** The scheduler starts every stage as soon as its children have created their tasks. In a
-query with many stages, every scan runs at once (each holding its decoded blocks, section 2) and the
-producers of the probe side of each hash join fill their output channels (section 7) while the join
-still reads its build side: memory outside the operators grows with the number of open stages, not
-with what the query needs at a given time. **Mechanism** (`scheduler/distributed/phased_stages.rs`,
-`QueryRunner::run_phased`). A hash join reads its build input (right) to the end before it reads its
-probe input (left); a nested loop join buffers its left input before it streams its right one. For
-each such join of a stage whose build side reads child stages, the stages read by its probe side,
-and every stage below them, wait until the stages of the build side have finished. The stage of the
-join itself starts as before: the workers of the tasks of its deferred children are chosen in
-advance (`StageExecution::preassign_workers`, the same choice as when scheduling them), so its
-exchanges know where to read. Once a build stage has finished, the join has read (nearly) all its
-build input; the deferred stages are then created on their workers, and a consumer that asks for the
-output of a task not created yet waits for it on the compute node (`BatchManager::wait_for_task`, at
-most `MISSING_TASK_WAIT` = 120 s). Only the sources of a deferred stage wait: the frontend sets
-`ExchangeSource.wait_for_producer` on the exchange sources whose task had its worker chosen in
-advance, the consumer forwards it in `GetDataRequest.wait_for_producer`, and the producer node (or
-the local exchange path) waits only when it is set. Any other missing task, such as a cancelled one,
-fails at once as before, with or without the variable. Example: `SELECT .. FROM f JOIN d1 ON .. JOIN
-d2 ON ..` planned as two hash joins in one stage (probe `f`, builds `d1` and `d2`): `d2` starts
-first, `d1` once `d2` has finished, `f` once both have finished. The scan of `f` and its exchange
-buffers no longer overlap the builds. **No deadlock.** - A stage only waits for stages that feed the
-build side of a join of one of its ancestors: never for an ancestor or a descendant of its own. A
-stage in the wait set of another has a strictly smaller wait set: the waits form no cycle. - A build
-stage finishes once its consumer has read all its output, which needs nothing from the deferred
-side. That holds only if every operator between the join and the build exchanges reads its inputs to
-the end (project, filter, aggregations, sort, top-n, hash join, union...); a `LIMIT` or a limited
-distinct on the build side may stop reading, so such a join is left alone. - Operators that read
-several inputs at the same time get them together: a deferred subtree starts as a whole (a union on
-the probe side starts all its inputs together), a merge sort exchange reads one child stage, and
-only hash and nested loop joins defer anything. Batch has no sort-merge join. **Stages that nobody
-reads any more.** With the variable, a stage whose consumers have all finished is stopped (its tasks
-cancelled), and recursively below it, instead of being waited for: a satisfied `LIMIT`, or the root
-stage that ended. Before, such a producer whose output was never taken (a consumer that ended before
-asking for it) blocked on its full channel, and the query waited for it until its timeout. The
-cardinality feedback ignores the counts of stopped stages (their counts are incomplete). **Not done:
-a bound on the number of running stages.** A plain bound would delay inputs that a consumer reads
-together (a union polls all its inputs, a nested loop or hash join needs its build side): the
-consumer would wait for a task that the bound holds back. The dependency order above already bounds
-what runs at once for join trees; a bound for union branches would need their consumer to read them
-one after another. **Cost.** Less pipelining: the probe side of each join starts only after its
-build side. The latency of a query grows by the time of its build sides when its probe scans are the
-slower part; queries whose builds are small are hardly affected. One more round of task creations
-per phase (a few milliseconds). Default off. ## 12. Admission by estimate
-(`batch_admission_by_estimate`, implemented) **Problem.** Admission reserves the pool of the
-spillable operators of a query (section 1); a query without spillable operator reserves nothing.
-Three queries with wide rows and many stages are admitted together and then hold several times the
-budget in exchange buffers and scans, which are counted (section 7) only once allocated.
-**Mechanism** (`scheduler/admission_estimate.rs`). The frontend estimates, from the plan, what the
-query holds beyond its operators: sum over non-root stages of tasks x min(B, (output_channel_size +
-1) x chunk_size x W) + number of table scans x 256 vnodes x 2 levels x 64 KB with `W` the width of a
-row of the output of the stage from its schema (fixed-size types exact, `varchar` 36 bytes, `jsonb`
-260 bytes, nested types 128 bytes, plus one byte per column) and `B` the bound
-`batch_exchange_buffer_max_mb` when set. Below 256 MB nothing is reserved, so small and narrow
-queries are not affected; above, the estimate is sent to every compute node in the admission request
-(`AdmitQueryRequest.extra_reservation_bytes`). The node reserves it on top of the pool, at most the
-limit of a query, the whole reservation at most its usable memory, and admits queries in arrival
-order as before: a query whose estimate does not fit beside the running ones waits. A query without
-spillable operator now goes through admission when its estimate is reserved. **Conservative.** Every
-buffer is assumed full at once and the estimate is not divided between the nodes (like the pool of
-the operators). With `batch_phased_stages`, the deferred stages do not fill their buffers while the
-builds run, so the estimate is higher than the real peak. The widths of the schema are guesses; the
-cardinality feedback does not record bytes per row yet. The parallelism is not lowered from the
-estimate (the loop of `batch_limits.rs` only counts the operators): reserving delays queries instead
-of slowing each of them. **Cost.** Queries with wide rows wait for each other instead of running
-together: higher latency under concurrency, fewer memory failures. Default off. ## 13. Storage reads
-of batch scans (implemented) **Where the memory is.** A batch table scan (`RowSeqScanExecutor`,
-`BatchTable::iter_with_encoded_key_range`) opens one storage iterator per vnode of its task, all at
-once when the order of the keys is not needed (`flatten_unordered`), and merges them when it is.
-Each vnode iterator holds one SST iterator per overlapping SST (L0) or level (a concat iterator over
-the SSTs of a level), and each SST iterator holds its current block and, with prefetch on (full
-scans without a limit), the blocks it read ahead: up to `max_prefetch_block_number` (16) blocks,
-read in one request (`SstableStore::prefetch_blocks`, `PrefetchBlockStream`), decoded at once. The
-blocks are those of the block cache (`CachePolicy::Fill(Hint::Low)` for unbounded scans) or owned
-copies. Until now nothing of this was counted in the memory of the query; the node-wide prefetch cap
-(`prefetch_buffer_capacity_mb`) counted the compressed size of the request for as long as the stream
-lived, while the decoded blocks were held (zstd on JSON: 3 to 8 times more); and blocks evicted from
-the block cache while an iterator holds them were counted nowhere. **What is counted now (always on,
-pure accounting).** - Each scan gets a memory context, child of the context of its query
-(`ScanReadMemory`, `src/storage/src/hummock/scan_memory.rs`), passed to storage through
-`ReadOptions::scan_memory` and from there to the SST iterators
-(`SstableIteratorReadOptions::scan_memory`). - Each SST iterator charges its current block
-(`Block::capacity`, the decoded size) and the decoded size of the blocks its prefetch stream still
-holds (`BlockStream::buffered_bytes`). The charge is forced (the blocks are already read: like the
-exchange buffers, a query whose scans hold more leaves less room to its spillable operators, which
-then spill) and released when the iterator moves to another block, drops its stream, or is dropped.
-A block that the block cache also holds is charged all the same: the cache may evict it at any time
-while the iterator keeps it. - The node-wide prefetch cap counts the decoded size of a request (sum
-of `uncompressed_size` of its blocks, at least the size read), and each block leaves the count when
-the iterator takes it from the stream instead of when the whole stream is dropped. - Blocks that
-leave the block cache (eviction, replacement, removal) are counted, at their cache weight, until
-they are dropped (`Block::mark_left_cache` from the cache event listener, `Drop for Block`): the
-gauge `state_store_block_cache_evicted_held_bytes` shows the memory held by iterators (streaming and
-batch) and by the disk cache writer that the block cache no longer counts. Blocks that nobody holds
-are dropped right after their eviction and leave the count at once. - A scan that held at least 8 MB
-of blocks at its peak, or that has one of the variables below set, writes one INFO line when it ends
-(`batch scan storage reads`: peak, held, prefetches given up, prefetched bytes released, the
-evicted-held gauge, its settings). **What the scan can do about it (session variables, all off by
-default).** They travel in `RowSeqScanNode` (fields 8 to 11), so they apply in the local and in the
-distributed mode. - `batch_scan_prefetch_budget_mb` (0 = none): while the blocks held by the
-iterators of the scan exceed the budget, the SST iterators drop their prefetched blocks and read one
-block at a time (`SstableStore::get`). They prefetch again once the scan holds less. -
-`batch_scan_prefetch_within_query_limit` (false): the same while the memory of the query, or the
-batch memory of the node, is over its limit (`MemoryContext::check_memory_usage`). -
-`batch_scan_release_prefetch_after_ms` (0 = never): when the output of the task has been blocked for
-this long (its consumers do not read: the send to the output channels did not complete), the scans
-of the task drop their prefetched blocks and do not prefetch until the send completes. The task
-cannot run its scans while it waits, so the blocks are dropped from outside: each SST iterator keeps
-its prefetch stream, between two reads, in a slot registered with its scan (`PrefetchSlot`), and the
-task clears the slots (`TaskScanReads::hold_back`). An iterator that is in the middle of a read
-(waiting for object storage) holds its stream outside of the slot and keeps it until its next read.
-The delay avoids dropping and reading again the prefetched blocks each time a channel is full for a
-moment. - `batch_scan_max_open_vnode_iterators` (0 = all at once): a scan that does not need the
-order of the keys opens its vnode iterators lazily, at most this many at a time
-(`try_flatten_unordered`), the next one when one is exhausted. The blocks of a scan are then bounded
-by the bound times the levels times (1 + 16) blocks, instead of 256 times. Ordered scans still merge
-all their vnodes. A scan of a whole table reports the order of its primary key (`BatchSeqScan`: no
-scan range, or one), and is then sent as `ordered`: it merges all its vnodes, all open at once, even
-when nothing above uses the order. The first measurement on CI showed it: every full scan of the
-test was ordered and the bound changed nothing. So with the variable set, the frontend also marks
-the scans whose order no operator uses (`optimizer/batch_scan_order.rs`, last step of the batch
-plan, local and distributed): a scan is marked when every path from the root to it goes through a
-hash join, a union, a hash or simple aggregation without `ORDER BY` in its calls, a sort, a top-n or
-an exchange that does not merge sorted inputs, with only projections and filters in between; every
-other operator (limit, sort aggregation, merge-sort exchange, window functions, lookup join...) is
-assumed to use the order of its input. A marked scan is sent unordered: it reads its vnodes in any
-order (a few at a time with the bound), without the merge. **Measured on CI**
-(`e2e_test/batch/scan_read_memory.slt`, single node, debug build, 30 000 rows of about 3 KB of JSON
-flushed into L0, four tasks per scan; peaks of the blocks held by one scan of one task, from the log
-lines): | Settings | Median peak | Largest peak | |---|---|---| | no change of the reads
-(`batch_scan_prefetch_within_query_limit` or `batch_scan_release_prefetch_after_ms` alone, which did
-not act; without variables only peaks of 8 MB or more are logged) | 9.7 MB | 12.5 MB | |
-`batch_scan_max_open_vnode_iterators = 8` | 1.57 MB | 12.5 MB (ordered scans) | |
-`batch_scan_max_open_vnode_iterators = 1` | 0.20 MB | 12.5 MB (ordered scans) | | all four variables
-(bound 4, budget 1 MB) | 0.78 MB | 12.5 MB (ordered scans) | | `batch_scan_prefetch_budget_mb = 1`
-alone | 9.7 MB | 12.5 MB | The peak of a full scan is mostly the current block of each SST iterator
-of each open vnode (one per L0 SST and per level): only fewer open vnode iterators reduce it. The
-prefetch budget turns prefetches into single block reads (39 270 times over the test) but does not
-lower the peak here, since the prefetch window of a vnode is small (its blocks in one SST); it
-matters with larger vnodes. The scans that keep the largest peak are the ordered ones (`ORDER BY`
-the key with a limit, a grouping on the key): they merge all their vnodes. The release of prefetched
-blocks on held back output did not trigger in this test (no consumer blocked a task for 1 ms while
-it had prefetched blocks), and no block was evicted while held (large block cache). All results were
-identical with the variables off and on. **Costs and risks.** - Counting: queries whose scans hold a
-lot of blocks now count them: their spillable operators spill earlier, and operators that cannot
-spill may wait for memory, or fail, where they did not before (the memory was there, just not
-counted). This is the purpose, but a node whose batch budget was sized on the old counts may need
-more batch memory. The cost of the counting itself is a few atomic operations per block read. -
-Prefetch cap on decoded sizes: with compressible rows the cap is reached several times sooner, so
-the node prefetches less (streaming backfills included); single block reads are slower on object
-storage. Raise `prefetch_buffer_capacity_mb` to keep the old decoded volume. - Fewer open vnode
-iterators: less parallelism in reads; a scan over many small vnodes opens them one after another
-(each open reads the first block of each SST). With prefetch on, each open iterator still streams
-its blocks. How many open iterators keep the throughput depends on the latency of the store and was
-not measured; with high-latency object storage and no prefetch a scan with few open iterators
-becomes latency bound. - No prefetch over the budget, or while held back: blocks are read one
-request each; dropping the prefetched blocks of a held-back scan may mean reading them again when
-the output moves (they may still be in the block cache). - The released prefetch only frees memory
-if nothing else holds the blocks (the block cache may keep them, counted there). **Not done.** The
-inner side of lookup joins and the other storage readers of batch (log scans, point gets) do not
-pass a scan memory: they read few blocks at a time. The per-query share used by
-`batch_scan_prefetch_within_query_limit` is the limit of the query; a finer share per scan (the
-limit divided by the number of scans of the query) would need the number of scans of the query,
-which the compute node does not know. ## 14. What a running query really holds, measured (November
-2026) **Observation.** On a node running streaming jobs, the process grew by up to about 39 GB while
-three heavy batch queries ran (data tests over deep stacks of views: dozens of full scans of tables
-with wide JSON columns, top-1 per key, hash joins, about 50 exchanges per query), while the budget
-reported about 10.7 GB taken. The budget only knew the reservations (section 1). **Reproduction**
-(`scripts/batch_memory/` on the scratch branches `scratch/batch-mem-gap*`, a temporary workflow on a
-hosted runner): a single node with 8 GB in total (batch memory 934 MB, usable 840 MB, a query limit
-of 252 MB), synthetic tables of rows of about 1.2 KB of JSON, views that deduplicate them (top-1 per
-key over a union of three scans), outer and anti joins, and four concurrent sessions running data
-tests over them (`select key ... group by key having count(*) > 1`) at a parallelism of 16. The
-process RSS, the jemalloc statistics and the batch memory counted by the node
-(`compute_batch_total_mem`) are sampled every second, the budget and what each query counts by kind
-every two seconds (a diagnostic journal), and jemalloc heap profiles are dumped while the queries
-run. | Measured, defaults (4 sessions) | MB | |---|---| | Budget taken (reservations) | 820 | | Peak
-RSS above the idle node | 4 000 to 5 200 | | Counted by the node at its peak | 2 500 to 3 700 | | of
-which the storage reads of scans (current and prefetched decoded blocks) | 2 100 to 3 600 | | of
-which the exchange buffers | 30 to 300 | | of which the operators (spillable and not) | 2 to 40 | |
-RSS above idle minus counted, median / 95th percentile over the run | 1 430 / 2 190 | The queries
-reserved their whole limit and used almost none of it in their operators; what they held was the
-blocks read by their scans and their exchange buffers, both counted (sections 7 and 13) but as
-forced counts beyond the reservations, so the budget never saw them, nothing made the holders
-release them, and new queries kept being admitted. One variable at a time (same workload, 4
-sessions; RSS above idle, median / peak): | Variable | RSS above idle | Counted, 95th percentile |
-|---|---|---| | none | 2 016 / 4 513 | 1 798 | | `batch_scan_max_open_vnode_iterators = 8` | 745 / 2
-116 | 896 | | `batch_scan_prefetch_within_query_limit` | 1 325 / 3 276 | 2 009 | |
-`batch_exchange_buffer_max_mb = 8`, `batch_compact_shuffle_output` | 1 119 / 3 272 | 1 550 | |
-`batch_phased_stages` | 786 / 2 553 | 813 | | all of the above and `batch_spill_group_topn`,
-`batch_spill_on_memory_wait` | 467 / 2 110 | 366 | In this reproduction the scans of small tables
-right after loading hold mostly the current block of many SST iterators (one per L0 SST per open
-vnode), so fewer open vnode iterators is what helps; on large compacted tables each SST iterator
-also holds up to 16 prefetched blocks, which is what `batch_scan_prefetch_within_query_limit`
-releases. **What remains uncounted.** The heap profiles at the peaks attribute the live allocations
-that no context counts to: the JSON arrays being built by scans and by chunk builders (about 400 to
-600 MB across the tasks of the four queries), and, with the local file system object store of a
-single node only, the 2 MiB read buffer of `opendal`'s file reader: every read reserves 2 MiB and
-the returned bytes share that allocation, so a block decoded without copy (uncompressed) keeps the
-whole buffer allocated. jemalloc then reports tens of gigabytes allocated while the RSS is a few
-gigabytes (untouched pages), which also misleads the memory manager of the node (it reads the
-jemalloc statistics). Deployments on S3 or Azure Blob read through HTTP and are not affected; the
-reproduction also runs on Azurite (Azure Blob) for that reason. After the queries, the RSS of the
-node stays 1 to 1.3 GB above its first idle level: memory that jemalloc keeps (dirty and muzzy
-pages, about ten seconds of decay by default) and caches that warmed up (meta cache, block cache up
-to its capacity), not batch memory still in use (the counted memory is back to zero).
+longest.
+
+**Also changed.** While an operator of any query waits for its own spillable operators (the grace
+period of `batch_spill_on_memory_wait`), no other operator fails for lack of a releasing query:
+the spilling query may get its memory, finish and release it. Before, the other operators failed
+at once.
+
+**Retrying the victim (design only).** The frontend could retry a query once when it failed with
+`MemoryWaitVictim`: the error is only raised when other queries were running, so a retry after
+they end, or with an exclusive admission (wait until no other query is active on the nodes of the
+query), would run it alone. It needs a session variable, an admission mode in `QueryMemory::admit`
+that waits for `active_queries == 0`, and care for queries that already sent rows to the client
+(only retry when nothing was sent). Not implemented.
+
+## 10. Spilling top-n per group (`batch_spill_group_topn`, implemented)
+
+**Problem.** A top-n per group with an order holds up to `limit + offset` rows per group until its
+input ends, and could not spill: with many groups it fails, and `batch_spill_on_memory_wait` finds
+nothing to ask of it.
+
+**Mechanism.** With the variable, the frontend marks the plan node (`GroupTopNNode.spill`, shown
+as `spill: true` in `EXPLAIN`) unless it is unordered (section 8), and counts it as a spillable
+operator of the query (`spillable_operator_instances`): the query reserves its part of the pool.
+On the compute node the executor counts its heaps in a meter of its own and, after each input
+chunk, charges what they hold to a spillable operator context (`spillable_operator_context`,
+under the spill gate). When the context refuses more (the pool of the query is short, or an
+operator that cannot spill asked the spillable operators to spill), the executor writes the rows
+of its heaps (all of them, those of the offset included) and then the rest of its input to 20
+partitions by a hash of the group key (`SpillOp`, one file per partition), releases its memory,
+and processes the partitions one by one with a new executor each. A partition holds whole
+groups; the top-n per group of the kept rows and the remaining rows of a group is the top-n of
+the group, since a heap only drops rows that rank after `limit + offset` rows (or after the ties
+of the last one) of its group. A partition that does not fit either is partitioned again with
+another hash seed, up to three times; beyond, the rows of a group are kept in memory counted
+beyond the limit (a single group whose rows do not fit cannot be split). It does not spill when
+its heaps hold less than 1 MB, or when spilling is disabled on the node (`enable_spill`).
+
+**`batch_over_window_to_topn` and large groups.** With this variable, the top-n per group that
+replaces a window no longer holds its heaps in memory without bound: it spills like the sort that
+it replaces. The limit of 10 rows per group of the batch rule (`BATCH_MAX_TOP_N_ROWS_PER_GROUP`)
+was set because the top-n could not spill; with `batch_spill_group_topn` that reason is gone and
+the limit could be raised (not done: it would change existing plans). `rank()` (ties) stays
+excluded: a group with many ties is one unsplittable group.
+
+**Cost.** Disk writes of the kept rows and the remaining input when memory is short, and the
+reading back. Default off.
+
+## 11. Phased start of the stages (`batch_phased_stages`, implemented)
+
+**Problem.** The scheduler starts every stage as soon as its children have created their tasks.
+In a query with many stages, every scan runs at once (each holding its decoded blocks, section 2)
+and the producers of the probe side of each hash join fill their output channels (section 7)
+while the join still reads its build side: memory outside the operators grows with the number of
+open stages, not with what the query needs at a given time.
+
+**Mechanism** (`scheduler/distributed/phased_stages.rs`, `QueryRunner::run_phased`). A hash join
+reads its build input (right) to the end before it reads its probe input (left); a nested loop
+join buffers its left input before it streams its right one. For each such join of a stage
+whose build side reads child stages, the stages read by its probe side, and every stage below
+them, wait until the stages of the build side have finished. The stage of the join itself starts
+as before: the workers of the tasks of its deferred children are chosen in advance
+(`StageExecution::preassign_workers`, the same choice as when scheduling them), so its exchanges
+know where to read. Once a build stage has finished, the join has read (nearly) all its build
+input; the deferred stages are then created on their workers, and a consumer that asks for the
+output of a task not created yet waits for it on the compute node (`BatchManager::wait_for_task`,
+at most `MISSING_TASK_WAIT` = 120 s). Only the sources of a deferred stage wait: the frontend
+sets `ExchangeSource.wait_for_producer` on the exchange sources whose task had its worker chosen
+in advance, the consumer forwards it in `GetDataRequest.wait_for_producer`, and the producer node
+(or the local exchange path) waits only when it is set. Any other missing task, such as a
+cancelled one, fails at once as before, with or without the variable.
+
+Example: `SELECT .. FROM f JOIN d1 ON .. JOIN d2 ON ..` planned as two hash joins in one stage
+(probe `f`, builds `d1` and `d2`): `d2` starts first, `d1` once `d2` has finished, `f` once both
+have finished. The scan of `f` and its exchange buffers no longer overlap the builds.
+
+**No deadlock.**
+- A stage only waits for stages that feed the build side of a join of one of its ancestors:
+  never for an ancestor or a descendant of its own. A stage in the wait set of another has a
+  strictly smaller wait set: the waits form no cycle.
+- A build stage finishes once its consumer has read all its output, which needs nothing from
+  the deferred side. That holds only if every operator between the join and the build exchanges
+  reads its inputs to the end (project, filter, aggregations, sort, top-n, hash join, union...);
+  a `LIMIT` or a limited distinct on the build side may stop reading, so such a join is left
+  alone.
+- Operators that read several inputs at the same time get them together: a deferred subtree
+  starts as a whole (a union on the probe side starts all its inputs together), a merge sort
+  exchange reads one child stage, and only hash and nested loop joins defer anything. Batch has
+  no sort-merge join.
+
+**Stages that nobody reads any more.** With the variable, a stage whose consumers have all
+finished is stopped (its tasks cancelled), and recursively below it, instead of being waited for:
+a satisfied `LIMIT`, or the root stage that ended. Before, such a producer whose output was never
+taken (a consumer that ended before asking for it) blocked on its full channel, and the query
+waited for it until its timeout. The cardinality feedback ignores the counts of stopped stages
+(their counts are incomplete).
+
+**Not done: a bound on the number of running stages.** A plain bound would delay inputs that a
+consumer reads together (a union polls all its inputs, a nested loop or hash join needs its
+build side): the consumer would wait for a task that the bound holds back. The dependency order
+above already bounds what runs at once for join trees; a bound for union branches would need
+their consumer to read them one after another.
+
+**Cost.** Less pipelining: the probe side of each join starts only after its build side. The
+latency of a query grows by the time of its build sides when its probe scans are the slower
+part; queries whose builds are small are hardly affected. One more round of task creations per
+phase (a few milliseconds). Default off.
+
+## 12. Admission by estimate (`batch_admission_by_estimate`, implemented)
+
+**Problem.** Admission reserves the pool of the spillable operators of a query (section 1); a
+query without spillable operator reserves nothing. Three queries with wide rows and many stages
+are admitted together and then hold several times the budget in exchange buffers and scans,
+which are counted (section 7) only once allocated.
+
+**Mechanism** (`scheduler/admission_estimate.rs`). The frontend estimates, from the plan, what
+the query holds beyond its operators:
+
+    sum over non-root stages of  tasks x min(B, (output_channel_size + 1) x chunk_size x W)
+    + number of table scans x 256 vnodes x 2 levels x 64 KB
+
+with `W` the width of a row of the output of the stage from its schema (fixed-size types exact,
+`varchar` 36 bytes, `jsonb` 260 bytes, nested types 128 bytes, plus one byte per column) and `B`
+the bound `batch_exchange_buffer_max_mb` when set. Below 256 MB nothing is reserved, so small and
+narrow queries are not affected; above, the estimate is sent to every compute node in the
+admission request (`AdmitQueryRequest.extra_reservation_bytes`). The node reserves it on top of
+the pool, at most the limit of a query, the whole reservation at most its usable memory, and
+admits queries in arrival order as before: a query whose estimate does not fit beside the
+running ones waits. A query without spillable operator now goes through admission when its
+estimate is reserved.
+
+**Conservative.** Every buffer is assumed full at once and the estimate is not divided between
+the nodes (like the pool of the operators). With `batch_phased_stages`, the deferred stages do
+not fill their buffers while the builds run, so the estimate is higher than the real peak. The
+widths of the schema are guesses; the cardinality feedback does not record bytes per row yet.
+The parallelism is not lowered from the estimate (the loop of `batch_limits.rs` only counts
+the operators): reserving delays queries instead of slowing each of them.
+
+**Cost.** Queries with wide rows wait for each other instead of running together: higher latency
+under concurrency, fewer memory failures. Default off.
+
+## 13. Storage reads of batch scans (implemented)
+
+**Where the memory is.** A batch table scan (`RowSeqScanExecutor`, `BatchTable::iter_with_encoded_key_range`)
+opens one storage iterator per vnode of its task, all at once when the order of the keys is not
+needed (`flatten_unordered`), and merges them when it is. Each vnode iterator holds one SST
+iterator per overlapping SST (L0) or level (a concat iterator over the SSTs of a level), and each
+SST iterator holds its current block and, with prefetch on (full scans without a limit), the
+blocks it read ahead: up to `max_prefetch_block_number` (16) blocks, read in one request
+(`SstableStore::prefetch_blocks`, `PrefetchBlockStream`), decoded at once. The blocks are those of
+the block cache (`CachePolicy::Fill(Hint::Low)` for unbounded scans) or owned copies. Until now
+nothing of this was counted in the memory of the query; the node-wide prefetch cap
+(`prefetch_buffer_capacity_mb`) counted the compressed size of the request for as long as the
+stream lived, while the decoded blocks were held (zstd on JSON: 3 to 8 times more); and blocks
+evicted from the block cache while an iterator holds them were counted nowhere.
+
+**What is counted now (always on, pure accounting).**
+
+- Each scan gets a memory context, child of the context of its query (`ScanReadMemory`,
+  `src/storage/src/hummock/scan_memory.rs`), passed to storage through `ReadOptions::scan_memory`
+  and from there to the SST iterators (`SstableIteratorReadOptions::scan_memory`).
+- Each SST iterator charges its current block (`Block::capacity`, the decoded size) and the
+  decoded size of the blocks its prefetch stream still holds (`BlockStream::buffered_bytes`). The
+  charge is forced (the blocks are already read: like the exchange buffers, a query whose scans
+  hold more leaves less room to its spillable operators, which then spill) and released when the
+  iterator moves to another block, drops its stream, or is dropped. A block that the block cache
+  also holds is charged all the same: the cache may evict it at any time while the iterator
+  keeps it.
+- The node-wide prefetch cap counts the decoded size of a request (sum of `uncompressed_size` of
+  its blocks, at least the size read), and each block leaves the count when the iterator takes it
+  from the stream instead of when the whole stream is dropped.
+- Blocks that leave the block cache (eviction, replacement, removal) are counted, at their cache
+  weight, until they are dropped (`Block::mark_left_cache` from the cache event listener, `Drop for
+  Block`): the gauge `state_store_block_cache_evicted_held_bytes` shows the memory held by
+  iterators (streaming and batch) and by the disk cache writer that the block cache no longer
+  counts. Blocks that nobody holds are dropped right after their eviction and leave the count at
+  once.
+- A scan that held at least 8 MB of blocks at its peak, or that has one of the variables below
+  set, writes one INFO line when it ends (`batch scan storage reads`: peak, held, prefetches
+  given up, prefetched bytes released, the evicted-held gauge, its settings).
+
+**What the scan can do about it (session variables, all off by default).** They travel in
+`RowSeqScanNode` (fields 8 to 11), so they apply in the local and in the distributed mode.
+
+- `batch_scan_prefetch_budget_mb` (0 = none): while the blocks held by the iterators of the scan
+  exceed the budget, the SST iterators drop their prefetched blocks and read one block at a time
+  (`SstableStore::get`). They prefetch again once the scan holds less.
+- `batch_scan_prefetch_within_query_limit` (false): the same while the memory of the query, or
+  the batch memory of the node, is over its limit (`MemoryContext::check_memory_usage`).
+- `batch_scan_release_prefetch_after_ms` (0 = never): when the output of the task has been blocked
+  for this long (its consumers do not read: the send to the output channels did not complete), the
+  scans of the task drop their prefetched blocks and do not prefetch until the send completes. The
+  task cannot run its scans while it waits, so the blocks are dropped from outside: each SST
+  iterator keeps its prefetch stream, between two reads, in a slot registered with its scan
+  (`PrefetchSlot`), and the task clears the slots (`TaskScanReads::hold_back`). An iterator that
+  is in the middle of a read (waiting for object storage) holds its stream outside of the slot and
+  keeps it until its next read. The delay avoids dropping and reading again the prefetched blocks
+  each time a channel is full for a moment.
+- `batch_scan_max_open_vnode_iterators` (0 = all at once): a scan that does not need the order
+  of the keys opens its vnode iterators lazily, at most this many at a time
+  (`try_flatten_unordered`), the next one when one is exhausted. The blocks of a scan are then
+  bounded by the bound times the levels times (1 + 16) blocks, instead of 256 times. Ordered
+  scans still merge all their vnodes.
+
+  A scan of a whole table reports the order of its primary key (`BatchSeqScan`: no scan range,
+  or one), and is then sent as `ordered`: it merges all its vnodes, all open at once, even when
+  nothing above uses the order. The first measurement on CI showed it: every full scan of the
+  test was ordered and the bound changed nothing. So with the variable set, the frontend also
+  marks the scans whose order no operator uses (`optimizer/batch_scan_order.rs`, last step of
+  the batch plan, local and distributed): a scan is marked when every path from the root to it
+  goes through a hash join, a union, a hash or simple aggregation without `ORDER BY` in its calls, a sort,
+  a top-n or an exchange that does not merge sorted inputs, with only projections and filters in
+  between; every other operator (limit, sort aggregation, merge-sort exchange, window functions,
+  lookup join...) is assumed to use the order of its input. A marked scan is sent unordered: it
+  reads its vnodes in any order (a few at a time with the bound), without the merge.
+
+**Measured on CI** (`e2e_test/batch/scan_read_memory.slt`, single node, debug build, 30 000 rows
+of about 3 KB of JSON flushed into L0, four tasks per scan; peaks of the blocks held by one scan
+of one task, from the log lines):
+
+| Settings | Median peak | Largest peak |
+|---|---|---|
+| no change of the reads (`batch_scan_prefetch_within_query_limit` or `batch_scan_release_prefetch_after_ms` alone, which did not act; without variables only peaks of 8 MB or more are logged) | 9.7 MB | 12.5 MB |
+| `batch_scan_max_open_vnode_iterators = 8` | 1.57 MB | 12.5 MB (ordered scans) |
+| `batch_scan_max_open_vnode_iterators = 1` | 0.20 MB | 12.5 MB (ordered scans) |
+| all four variables (bound 4, budget 1 MB) | 0.78 MB | 12.5 MB (ordered scans) |
+| `batch_scan_prefetch_budget_mb = 1` alone | 9.7 MB | 12.5 MB |
+
+The peak of a full scan is mostly the current block of each SST iterator of each open vnode
+(one per L0 SST and per level): only fewer open vnode iterators reduce it. The prefetch budget
+turns prefetches into single block reads (39 270 times over the test) but does not lower the
+peak here, since the prefetch window of a vnode is small (its blocks in one SST); it matters with
+larger vnodes. The scans that keep the largest peak are the ordered ones (`ORDER BY` the key with
+a limit, a grouping on the key): they merge all their vnodes. The release of prefetched blocks on
+held back output did not trigger in this test (no consumer blocked a task for 1 ms while it had
+prefetched blocks), and no block was evicted while held (large block cache). All results were
+identical with the variables off and on.
+
+**Costs and risks.**
+
+- Counting: queries whose scans hold a lot of blocks now count them: their spillable operators
+  spill earlier, and operators that cannot spill may wait for memory, or fail, where they did not
+  before (the memory was there, just not counted). This is the purpose, but a node whose batch
+  budget was sized on the old counts may need more batch memory. The cost of the counting itself is
+  a few atomic operations per block read.
+- Prefetch cap on decoded sizes: with compressible rows the cap is reached several times sooner,
+  so the node prefetches less (streaming backfills included); single block reads are slower on
+  object storage. Raise `prefetch_buffer_capacity_mb` to keep the old decoded volume.
+- Fewer open vnode iterators: less parallelism in reads; a scan over many small vnodes opens them
+  one after another (each open reads the first block of each SST). With prefetch on, each open
+  iterator still streams its blocks. How many open iterators keep the throughput depends on the
+  latency of the store and was not measured; with high-latency object storage and no prefetch a
+  scan with few open iterators becomes latency bound.
+- No prefetch over the budget, or while held back: blocks are read one request each; dropping the
+  prefetched blocks of a held-back scan may mean reading them again when the output moves (they may
+  still be in the block cache).
+- The released prefetch only frees memory if nothing else holds the blocks (the block cache may
+  keep them, counted there).
+
+**Not done.** The inner side of lookup joins and the other storage readers of batch (log scans,
+point gets) do not pass a scan memory: they read few blocks at a time. The per-query share used
+by `batch_scan_prefetch_within_query_limit` is the limit of the query; a finer share per scan
+(the limit divided by the number of scans of the query) would need the number of scans of the
+query, which the compute node does not know.
+
+## 14. What a running query really holds, measured (November 2026)
+
+**Observation.** On a node running streaming jobs, the process grew by up to about 39 GB while three
+heavy batch queries ran (data tests over deep stacks of views: dozens of full scans of tables with
+wide JSON columns, top-1 per key, hash joins, about 50 exchanges per query), while the budget
+reported about 10.7 GB taken. The budget only knew the reservations (section 1).
+
+**Reproduction** (`scripts/batch_memory/`, run on hosted runners): a single node with 8 GB in total
+(batch memory 934 MB, usable 840 MB, a query limit of 252 MB), synthetic tables of rows of about 1.2
+KB of JSON, views that deduplicate them (top-1 per key over a union of three scans), outer and anti
+joins, and four concurrent sessions running data tests over them (`select key ... group by key
+having count(*) > 1`) at a parallelism of 16. The process RSS, the jemalloc statistics and the batch
+memory counted by the node (`compute_batch_total_mem`) are sampled every second, the budget and what
+each query counts by kind every two seconds (a diagnostic journal of a scratch build), and jemalloc
+heap profiles are dumped while the queries run.
+
+| Measured, defaults (4 sessions) | MB |
+|---|---|
+| Budget taken (reservations) | 820 |
+| Peak RSS above the idle node | 4 000 to 5 200 |
+| Counted by the node at its peak | 2 500 to 3 700 |
+| of which the storage reads of scans (current and prefetched decoded blocks) | 2 100 to 3 600 |
+| of which the exchange buffers | 30 to 300 |
+| of which the operators (spillable and not) | 2 to 40 |
+| RSS above idle minus counted, median / 95th percentile over the run | 1 430 / 2 190 |
+
+The queries reserved their whole limit and used almost none of it in their operators; what they held
+was the blocks read by their scans and their exchange buffers, both counted (sections 7 and 13) but
+as forced counts beyond the reservations, so the budget never saw them, nothing made the holders
+release them, and new queries kept being admitted.
+
+One variable at a time (same workload, 4 sessions; RSS above idle, median / peak):
+
+| Variable | RSS above idle | Counted, 95th percentile |
+|---|---|---|
+| none | 2 016 / 4 513 | 1 798 |
+| `batch_scan_max_open_vnode_iterators = 8` | 745 / 2 116 | 896 |
+| `batch_scan_prefetch_within_query_limit` | 1 325 / 3 276 | 2 009 |
+| `batch_exchange_buffer_max_mb = 8`, `batch_compact_shuffle_output` | 1 119 / 3 272 | 1 550 |
+| `batch_phased_stages` | 786 / 2 553 | 813 |
+| all of the above and `batch_spill_group_topn`, `batch_spill_on_memory_wait` | 467 / 2 110 | 366 |
+
+In this reproduction the scans of small tables right after loading hold mostly the current block of
+many SST iterators (one per L0 SST per open vnode), so fewer open vnode iterators is what helps; on
+large compacted tables each SST iterator also holds up to 16 prefetched blocks, which is what
+`batch_scan_prefetch_within_query_limit` releases.
+
+**What remains uncounted.** The heap profiles at the peaks attribute the live allocations that no
+context counts to the JSON arrays being built by scans and by chunk builders (about 400 to 600 MB
+across the tasks of the four queries) and, with the local file system object store of a single node
+only, to the 2 MiB read buffer of the `opendal` file reader: every read reserves 2 MiB and the
+returned bytes share that allocation, so a block decoded without copy (uncompressed) keeps the whole
+buffer allocated. jemalloc then reports tens of gigabytes allocated while the RSS is a few gigabytes
+(untouched pages), which also misleads the memory manager of the node (it reads the jemalloc
+statistics). Deployments on S3 or Azure Blob read through HTTP and are not affected. The
+measurements above come from the file system backend (Azurite, tried as an Azure Blob stand-in,
+refused connections under this load); the RSS is not inflated like the jemalloc statistics, and the
+attribution above leaves these buffers out. After the queries, the RSS of the node stays 1 to 1.3 GB
+above its first idle level: memory that jemalloc keeps (dirty and muzzy pages, about ten seconds of
+decay by default) and caches that warmed up (meta cache, block cache up to its capacity), not batch
+memory still in use (the counted memory is back to zero).
 
 **Changes.**
 
@@ -531,9 +643,10 @@ to its capacity), not batch memory still in use (the counted memory is back to z
    reserves nothing, yet its pool is its whole limit). An operator taking memory beyond the pool
    of its query sees what the other queries count beyond theirs (not its own query: its exchange
    buffers fill because the operator does not read while it waits). The waits check it every
-   second; the logs of the waits show it (`counted_beyond_reservations_mb`). In the reproduction
-   the next queries then waited for their turn (51 admissions waited) instead of starting while
-   the node was already over its budget; the queries that already run are bounded by 2 and 3.
+   second; the logs of the waits show it (`counted_beyond_reservations_mb`). It bounds what the
+   node admits, not what the queries already running hold: in the reproduction, four sessions
+   whose queries were admitted together peaked as high with it as without; the running queries
+   are bounded by 2 and 3.
 2. *One chunk in the channels of a task while its query is over its limit* (`OutputBuffer::hold`).
    The output channels of a task hold up to `output_channel_size` chunks per output, counted but
    never refused. While the query (or the node) is over its limit, a task sends its next chunk only
@@ -557,8 +670,11 @@ to its capacity), not batch memory still in use (the counted memory is back to z
   node, bounded by its capacity, not batch memory. Page cache does not count in the RSS.
 - Memory freed but kept by jemalloc for a few seconds.
 
-The batch memory of the node should therefore leave room beyond its usable part (`total_mb` minus
-`usable_mb`, 10 % by default) for these: in the reproduction they were about 30 % of the counted
-batch memory at the peaks before the changes. A node that runs heavy concurrent batch queries
-next to streaming should keep `memory_usable_ratio` at 0.9 or lower and rely on the admission of
-change 1 to queue queries rather than on a larger batch share.
+In the reproduction, what no context counts was of the same order as what is counted (median
+1.4 GB beside 0.6 GB counted, 2.2 GB beside 1.8 GB at the 95th percentile), and mostly followed
+the scans (fewer open vnode iterators lowered both). The margin between the usable batch memory
+and the batch memory of the node (`memory_usable_ratio`, 10 % by default) does not cover it: a
+node that runs heavy concurrent batch queries next to streaming should plan for about twice its
+batch memory (`total_mb`) in the RSS above streaming, or lower `memory_usable_ratio` (0.5 leaves
+room for an uncounted part as large as the counted one), and bound the scans of the heaviest
+sessions with `batch_scan_max_open_vnode_iterators`.
