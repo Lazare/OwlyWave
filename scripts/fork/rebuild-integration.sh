@@ -27,6 +27,7 @@ BRANCHES=(
   fix-last-seen-value-null
   fix-webhook-unready-worker
   upstream-sink-fixes
+  upstream-backports
   optimizer
   selective-barriers
   pg-cdc-native-engine
