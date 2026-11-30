@@ -223,6 +223,11 @@ jobs:
         if: ${{ !cancelled() && steps.build.outcome == 'success' && matrix.part == 'main' }}
         run: scripts/selective_barriers/ci_validate.sh sink-chaos
 
+      - name: Final delete of a Postgres upsert sink that lags or recovers (SLT)
+        id: sink_final_delete
+        if: ${{ !cancelled() && steps.build.outcome == 'success' && matrix.part == 'main' }}
+        run: scripts/selective_barriers/ci_validate.sh sink-final-delete
+
       - name: Selective barrier suite with chaos (off, on, on with checkpoint_frequency = 30)
         id: suite
         if: ${{ !cancelled() && steps.build.outcome == 'success' && matrix.part == 'main' }}
@@ -259,6 +264,7 @@ jobs:
             echo "| Connectors and sinks, off, checkpoint_frequency = 12 (reference) | ${{ steps.matrix_off_cf12.outcome }} |"
             echo "| Sinks into tables (SLT) | ${{ steps.sink_into_table.outcome }} |"
             echo "| Decoupled sink chaos | ${{ steps.sink_chaos.outcome }} |"
+            echo "| Final delete of a Postgres upsert sink | ${{ steps.sink_final_delete.outcome }} |"
             echo "| Suite with chaos | ${{ steps.suite.outcome }} |"
             echo "| Streaming SLT | ${{ steps.streaming.outcome }} |"
             echo "| Batch SLT | ${{ steps.batch.outcome }} |"
