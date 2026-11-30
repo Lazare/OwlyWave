@@ -772,7 +772,7 @@ below measure it). When both the first and the extended variables are set, a joi
 extended form refuses for its own conditions is rewritten by the first form, which applies the same
 guard (the new variables never undo a fold of the first form).
 
-State measured on Actions (`streaming/plan_reduction_state_bench`, run 46321163188, debug build,
+State measured on Actions (`bench/plan_reduction_state_bench`, run 46321163188, debug build,
 50k rows of `t` with a 900-byte `jsonb` and a 32-byte string, an element table of 1000 rows; bytes of
 keys and values of the internal tables from `rw_table_stats`):
 
