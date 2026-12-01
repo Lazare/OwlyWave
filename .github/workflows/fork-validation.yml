@@ -260,7 +260,7 @@ jobs:
         if: ${{ !cancelled() && steps.build.outcome == 'success' && matrix.part == 'main' }}
         run: scripts/selective_barriers/ci_validate.sh batch
 
-      - name: User-defined functions and their volatility (SLT)
+      - name: User-defined functions and their purity options (SLT)
         id: udf
         if: ${{ !cancelled() && steps.build.outcome == 'success' && matrix.part == 'main' }}
         run: scripts/selective_barriers/ci_validate.sh udf

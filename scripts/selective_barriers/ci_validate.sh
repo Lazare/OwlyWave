@@ -10,7 +10,7 @@
 #   batch                 batch SLT with selective barriers on
 #   after-upgrade <profile>   restart the cluster of a previous `matrix <profile>` on the same
 #                         data with the binary of the current tree, and check every object
-#   udf                   SLT of embedded user-defined functions and of their volatility
+#   udf                   SLT of embedded user-defined functions and of their purity options
 #                         (needs a build with ENABLE_UDF=true and the WASM test module)
 #   sink-into-table       SLT of sinks into tables with selective barriers on
 #   cdc-postgres [file..] SLT of Postgres CDC against the Postgres of PGHOST, with the Debezium
@@ -278,6 +278,7 @@ step_udf() {
   fresh selbar-on || return 1
   run_slt udf "$log" -p $PORT -d dev \
     './e2e_test/streaming/impure_expr_materialize.slt' \
+    './e2e_test/streaming/udf_purity_fork.slt' \
     './e2e_test/udf/tests/scalar/javascript.slt' \
     './e2e_test/udf/tests/scalar/python.slt' \
     './e2e_test/udf/tests/scalar/wasm.slt' \
