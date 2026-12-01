@@ -156,8 +156,10 @@ struct LastSeenState {
 
 impl EstimateSize for LastSeenState {
     fn estimated_heap_size(&self) -> usize {
+        // The buffer of `changes` is allocated for its capacity (four entries on the first
+        // change), not for its length.
         self.base.estimated_heap_size()
-            + std::mem::size_of_val(self.changes.as_slice())
+            + self.changes.capacity() * std::mem::size_of::<(Datum, i64)>()
             + self
                 .changes
                 .iter()
@@ -307,5 +309,20 @@ mod tests {
         state.apply(Op::UpdateDelete, int(7));
         state.apply(Op::UpdateInsert, None);
         assert_eq!(result(&state), None);
+    }
+
+    #[test]
+    fn test_last_seen_value_estimated_heap_size() {
+        use risingwave_common_estimate_size::EstimateSize;
+
+        let mut state = LastSeenState::default();
+        assert_eq!(state.estimated_heap_size(), 0);
+        state.apply(Op::Insert, int(2));
+        // The whole buffer of the changes, not only the entry in use.
+        assert!(state.changes.capacity() >= 1);
+        assert_eq!(
+            state.estimated_heap_size(),
+            state.changes.capacity() * std::mem::size_of::<(Option<ScalarImpl>, i64)>()
+        );
     }
 }

@@ -248,11 +248,20 @@ impl<S: StateStore, Strtg: Strategy> Debug for AggGroup<S, Strtg> {
 
 impl<S: StateStore, Strtg: Strategy> EstimateSize for AggGroup<S, Strtg> {
     fn estimated_heap_size(&self) -> usize {
-        // TODO(rc): should include the size of `prev_inter_states` and `prev_outputs`
-        self.states
+        // The buffer of `states`, what each state holds, and the rows kept next to the states:
+        // the group key and, once the group has been flushed, a copy of its intermediate states
+        // and of its outputs. The table pk projection of the group key is shared.
+        let states_heap_size: usize = self
+            .states
             .iter()
             .map(|state| state.estimated_heap_size())
-            .sum()
+            .sum();
+        self.states.capacity() * std::mem::size_of::<AggState>()
+            + states_heap_size
+            + (self.ctx.group_key.as_ref())
+                .map_or(0, |group_key| group_key.row_prefix.estimated_heap_size())
+            + self.prev_inter_states.estimated_heap_size()
+            + self.prev_outputs.estimated_heap_size()
     }
 }
 
