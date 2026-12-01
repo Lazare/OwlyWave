@@ -3,7 +3,8 @@
 # started by risedev, with Postgres, a Kafka API (Redpanda) and MySQL in containers, then the tests
 # of `scripts/selective_barriers` (connector and sink matrix, sinks into tables, chaos tests of
 # selective barriers, `docs/dev/src/design/selective-barriers.md`), the streaming, batch and UDF
-# SLT; the streaming SLT runs on a second runner of the same job. Another job upgrades in place:
+# SLT, and SLT of Postgres CDC with the Debezium based engine and the native one; the streaming
+# SLT runs on a second runner of the same job. Another job upgrades in place:
 # it creates sources, sinks and functions with the binary of the deployed commit, restarts on the
 # same data with the binary of the commit under test and checks every object. A last job runs the
 # unit tests of the main crates.
@@ -227,6 +228,11 @@ jobs:
         if: ${{ !cancelled() && steps.build.outcome == 'success' && matrix.part == 'main' }}
         run: scripts/selective_barriers/ci_validate.sh sink-into-table
 
+      - name: Postgres CDC with both engines (SLT)
+        id: cdc_postgres
+        if: ${{ !cancelled() && steps.build.outcome == 'success' && matrix.part == 'main' }}
+        run: scripts/selective_barriers/ci_validate.sh cdc-postgres
+
       - name: Decoupled sink chaos
         id: sink_chaos
         if: ${{ !cancelled() && steps.build.outcome == 'success' && matrix.part == 'main' }}
@@ -272,6 +278,7 @@ jobs:
             echo "| Connectors and sinks, on, checkpoint_frequency = 12 | ${{ steps.matrix_on_cf12.outcome }} |"
             echo "| Connectors and sinks, off, checkpoint_frequency = 12 (reference) | ${{ steps.matrix_off_cf12.outcome }} |"
             echo "| Sinks into tables (SLT) | ${{ steps.sink_into_table.outcome }} |"
+            echo "| Postgres CDC with both engines (SLT) | ${{ steps.cdc_postgres.outcome }} |"
             echo "| Decoupled sink chaos | ${{ steps.sink_chaos.outcome }} |"
             echo "| Final delete of a Postgres upsert sink | ${{ steps.sink_final_delete.outcome }} |"
             echo "| Suite with chaos | ${{ steps.suite.outcome }} |"
