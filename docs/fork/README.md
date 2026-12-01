@@ -7,7 +7,9 @@ top of that tag, with its justification:
 - [`evolutions/`](evolutions/): one file per feature, engine change, optimizer rule (or tightly
   related rule family), operational change or tool;
 - [`corrections/`](corrections/): one file per correctness fix of upstream code (maintained
-  separately).
+  separately);
+- [`upgrades/`](upgrades/): what an operator must know before upgrading a cluster in place across
+  a change of persisted format.
 
 Links to design notes point to `docs/dev/src/design/`. Those notes live on the branches that carry
 the corresponding code (the `fork/*` branches and the integration branches), so the links resolve
@@ -26,7 +28,7 @@ of `scripts/fork/rebuild-integration.sh <tag> <integration branch> [remote]` (on
 `fork/ci-validation`): fixes of upstream code first (`fork/fix-snapshot-backfill`,
 `fork/fix-batch-hash-agg-spill`, `fork/fix-last-seen-value-null`, `fork/fix-webhook-unready-worker`,
 `fork/optimizer`), then features (`fork/selective-barriers`, `fork/pg-cdc-native-engine`,
-`fork/postgres-sink-group`, `fork/sink-append-only-force-compaction`, `fork/udf-volatility`,
+`fork/postgres-sink-group`, `fork/sink-append-only-force-compaction`, `fork/upstream-udf-purity`,
 `fork/batch-resource-governance`, `fork/resource-journal-and-nofile-limit`, `fork/license`), then
 tooling (`fork/ci-multiarch-image`, `fork/ci-validation`), and this documentation (`fork/docs`)
 last. Between two upstream versions, a change is committed on the `fork/*` branch concerned and
@@ -77,7 +79,7 @@ in any image), **in progress** (no published code).
 | [Native Postgres CDC engine](evolutions/pg-cdc-native-engine.md) | feature | `fork/pg-cdc-native-engine` | integrated | source option `cdc.engine` (`debezium`) |
 | [Postgres sink groups](evolutions/postgres-sink-group.md) | feature | `fork/postgres-sink-group` | integrated | `postgres` connection, `sink_order = 'last'`, `pool.max_size` (4) |
 | [`force_compaction` for `force_append_only` sinks](evolutions/sink-append-only-force-compaction.md) | feature | `fork/sink-append-only-force-compaction` | integrated | sink option `force_compaction` (false) |
-| [UDF volatility](evolutions/udf-volatility.md) | feature | `fork/udf-volatility` | integrated | `IMMUTABLE` / `STABLE` / `VOLATILE` |
+| [UDF purity](evolutions/udf-purity.md) (upstream mechanism, replaces UDF volatility; [upgrade note](upgrades/udf-purity.md)) | feature | `fork/upstream-udf-purity` | candidate (rc12) | `IMMUTABLE`, `WITH (unsafe_skip_materializing_exprs = true)` (false) |
 | [Batch resource governance](evolutions/batch-resource-governance.md) | engine | `fork/batch-resource-governance` | integrated | `[batch]` memory ratios and limits, `overflow_memory_wait_secs` (300), `[storage] batch_read_stale_snapshot_from_meta` (false) |
 | [Resource journal and open file limit](evolutions/resource-journal-and-nofile-limit.md) | operations | `fork/resource-journal-and-nofile-limit` | integrated | `RW_RESOURCE_JOURNAL_INTERVAL_SECS` (60) |
 | [Barrier stall warning](evolutions/barrier-stall-warning.md) | operations | `fork/barrier-stall-warning` | candidate | `[streaming.developer] barrier_stall_warn_threshold_secs` (120, 0 disables) |
