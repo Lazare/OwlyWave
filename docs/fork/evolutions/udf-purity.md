@@ -41,11 +41,12 @@ Backported on the tag, upstream authorship kept:
 - the planner test harness of #27263 (`CREATE FUNCTION` in planner tests), without its optimizer
   change.
 
-Not backported: #26830 ("do not pushdown volatile predicate into aggregate"), which one planner
-case of #26733 relies on. It keeps every impure predicate above an aggregation, and `now()` counts
-as impure: a temporal filter on a group key would stay above the aggregation, whose state would
-then no longer be bounded by the filter. The fork keeps the behavior of v3.1.2 (the filter is
-pushed below the aggregation) and the expected plan of that one case is the one of v3.1.2.
+Also on the branch: #26830 ("do not pushdown volatile predicate into aggregate"), which one planner
+case of #26733 relies on, with one fork adaptation. Upstream keeps every impure predicate above an
+aggregation, and counts `now()` as impure: a temporal filter on a group key would stay above the
+aggregation, whose state would then no longer be bounded by the filter. In the fork a predicate
+whose only impurity is `now()` is still pushed below the aggregation, as in v3.1.2; see the
+correction note `volatile-predicate-pushed-below-aggregation.md`.
 
 Upstream rules that come with it:
 

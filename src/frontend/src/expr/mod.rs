@@ -294,6 +294,11 @@ impl ExprImpl {
         is_impure(self)
     }
 
+    /// Whether `NOW()` is the only source of impurity of the expression, if any.
+    pub fn is_pure_or_now(&self) -> bool {
+        is_pure_or_now(self)
+    }
+
     pub fn needs_materialization(&self) -> bool {
         needs_materialization(self)
     }
