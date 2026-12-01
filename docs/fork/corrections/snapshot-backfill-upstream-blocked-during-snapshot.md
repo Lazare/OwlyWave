@@ -74,9 +74,42 @@ never finishes. Seen in the validation (run 46496746432): a materialized view of
 outer joins over an empty table, normally created in 16 seconds, stayed in the log store phase
 for 40 minutes with a growing lag (debug build, every barrier a checkpoint). A deployment that
 prefers a short hand-off stall can lower the limit in `[streaming]`, knowing this risk; the
-warning of `fork/barrier-stall-warning` names the creating job when its barriers lag. The limit
-is unrelated to the check of #27828, which applies to `in_flight_barrier_nums` times
-`snapshot_backfill_barrier_amplification_factor` (at least 2).
+warning of `fork/barrier-stall-warning` names the creating job when its barriers lag, and the
+snapshot backfill lag warning of the meta node (`docs/fork/evolutions/snapshot-backfill-lag-warning.md`)
+says when a creating job stops catching up. The limit is unrelated to the check of #27828, which
+applies to `in_flight_barrier_nums` times `snapshot_backfill_barrier_amplification_factor` (at
+least 2).
+
+A criterion on the job's own lag was evaluated for rc12 and not shipped (branch
+`work/snapshot-backfill-handoff-criterion`, commits `c7e4a731f5`..`cb089af118`, validation runs
+46514934828 and 46521333096 on `proto/handoff-criterion-ci`, debug builds). The limit counts every
+pending barrier of the job graph, including barriers the job has collected but that wait for the
+commit of the database graph; the alternative counted only the barriers the job has not
+collected, and within the limit of 100 it handed a lagging job off only when the job was caught up
+(at most one uncollected barrier) or when its lag had not decreased for a window
+(`snapshot_backfill_finish_wait_converging_secs`, 10 s, widened to three times the longest
+interval between two of its barriers). It did what it was meant to in the simple cases: the slow
+job above was created with a longest `FLUSH` of 1.6 s (15.9 s with the current criterion); the
+99-way join over an empty table was created in 19 to 52 s at 1 s barriers with every barrier a
+checkpoint (22 s without the wait, 27 s with 5 s: the spread is the runner); a light job was handed
+off 14 s after its snapshot while the database graph had barriers in flight for minutes (`FLUSH`
+up to 180 s). It failed the two acceptance conditions:
+
+- in the concurrent-creation scenario (five jobs, one heavy, a burst of updates; 2 s barriers,
+  checkpoint every 15), two light jobs whose lag stopped decreasing during the burst were handed
+  off with burst work left: commit lag of the database up to 127 s and about 3 minutes late,
+  against 38 to 81 s and at most 29 s with a limit of 2 under the current count (and at least
+  16 minutes with 100). The trend cannot tell a burst from a job that will never catch up before
+  the window ends, and a window long enough for a burst makes every lagging creation wait as long;
+- the recovery scenario of `c5a3f514ba` (`scripts/snapshot_backfill/recovered_caught_up_job.sh`)
+  needs a job that stays caught up in the log store phase across a checkpoint. With the current
+  count a limit of 0 produces that state (a collected barrier counts itself); with the
+  alternative a caught-up job is always handed off at the next barrier, so the state could not be
+  produced and the scenario failed.
+
+So the criterion stays the upstream count with the limit of 100, and a job that cannot catch up
+and is more than 100 barriers behind stays outside the database graph, as upstream: the lag
+warning reports it.
 
 ## Tests
 
