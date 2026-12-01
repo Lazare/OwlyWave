@@ -51,6 +51,7 @@ jobs:
           - fix-last-seen-value-null
           - fix-webhook-unready-worker
           - fix-e2e-compaction-group-race
+          - fix-system-params-lock-deadlock
           - upstream-sink-fixes
           - upstream-backports
           - optimizer
@@ -62,6 +63,8 @@ jobs:
           - batch-resource-governance
           - resource-journal-and-nofile-limit
           - barrier-stall-warning
+          - block-cache-exact-buffers
+          - memory-manager-exhausted-warning
           - license
     env:
       CARGO_INCREMENTAL: '0'
