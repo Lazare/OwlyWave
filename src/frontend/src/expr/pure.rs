@@ -23,6 +23,8 @@ use crate::expr::FunctionCall;
 #[derive(Default)]
 pub(crate) struct ImpureAnalyzer {
     impure: Option<Cow<'static, str>>,
+    /// Do not count `NOW()` as impure, see [`is_pure_or_now`].
+    ignore_now: bool,
 }
 
 impl ImpureAnalyzer {
@@ -102,7 +104,9 @@ impl ExprVisitor for ImpureAnalyzer {
     }
 
     fn visit_now(&mut self, _: &super::Now) {
-        self.impure = Some("NOW or PROCTIME".into());
+        if !self.ignore_now {
+            self.impure = Some("NOW or PROCTIME".into());
+        }
     }
 
     fn visit_secret_ref(&mut self, secret_ref: &super::SecretRef) {
@@ -447,6 +451,23 @@ pub fn is_impure(expr: &ExprImpl) -> bool {
     let mut a = ImpureAnalyzer::default();
     a.visit_expr(expr);
     a.is_impure()
+}
+
+/// Returns `true` if `NOW()` is the only source of impurity of the expression, if any.
+///
+/// `NOW()` is not a function of its input, hence impure, but it has one value for a whole batch
+/// query and one value per epoch in a streaming job: evaluating it once per input row instead of
+/// once per group gives the same result. A predicate that is impure only through `NOW()` can
+/// therefore be moved across an operator that changes the number of rows, unlike `random()` or a
+/// volatile user-defined function. `PROCTIME()` is a function call, not a `Now` node, and stays
+/// impure here.
+pub fn is_pure_or_now(expr: &ExprImpl) -> bool {
+    let mut a = ImpureAnalyzer {
+        ignore_now: true,
+        ..Default::default()
+    };
+    a.visit_expr(expr);
+    !a.is_impure()
 }
 
 pub fn is_impure_func_call(func_call: &FunctionCall) -> bool {
