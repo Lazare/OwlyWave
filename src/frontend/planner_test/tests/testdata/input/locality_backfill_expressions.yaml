@@ -140,7 +140,7 @@
     select a.k::varchar || '-x' as g, count(*) from a join b on a.k = b.k group by a.k::varchar || '-x';
   expected_outputs:
     - stream_plan
-- name: "integer division, not order preserving"
+- name: "integer division, monotone but not strictly"
   sql: |
     set enable_locality_backfill = true;
     set locality_backfill_mode = always;
@@ -234,5 +234,25 @@
       union all
       select k, x * id as s from t
     ) u group by k, s;
+  expected_outputs:
+    - stream_plan
+- name: "date_trunc, monotone but not strictly"
+  sql: |
+    set enable_locality_backfill = true;
+    set locality_backfill_mode = always;
+    set locality_backfill_through_expressions = order_preserving;
+    create table a (ts timestamp primary key, x int);
+    create table b (id int primary key, ts timestamp, v int);
+    select date_trunc('day', a.ts) as d, count(*) from a join b on a.ts = b.ts group by date_trunc('day', a.ts);
+  expected_outputs:
+    - stream_plan
+- name: "left, monotone but not strictly"
+  sql: |
+    set enable_locality_backfill = true;
+    set locality_backfill_mode = always;
+    set locality_backfill_through_expressions = order_preserving;
+    create table a (s varchar primary key, x int);
+    create table b (id int primary key, s varchar, v int);
+    select left(a.s, 3) as p, count(*) from a join b on a.s = b.s group by left(a.s, 3);
   expected_outputs:
     - stream_plan

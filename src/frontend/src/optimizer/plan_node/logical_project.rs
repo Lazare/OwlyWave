@@ -505,6 +505,14 @@ impl ToStream for LogicalProject {
 /// string. Not for `numeric` and float arithmetic (rounding), casts to strings (`'10' < '9'`),
 /// a constant suffix of a string (`'a' || 'x' > 'ab' || 'x'`), hashes, `%`, `/`, `extract`,
 /// `abs`, `lower`, user functions...
+///
+/// Monotone expressions that are not strictly monotone (`k / 10`, `date_trunc`, `floor`, `left`
+/// or `substr` from the first character) are left out on purpose: the input is distributed by
+/// the hash of the column, so the rows of one value of `expr`, which come from many values of the
+/// column, are spread over every vnode that holds one of them. A locality provider (and a join
+/// fed by providers) emits its rows vnode after vnode: the consumer gets them in that many runs
+/// spread over the whole backfill instead of one. A table scan reads its vnodes side by side,
+/// which gives only a rough order across vnodes, not one run per value.
 fn is_strictly_monotone_in_one_column(expr: &ExprImpl) -> bool {
     use risingwave_common::types::{DataType, Int256, ScalarImpl};
 
