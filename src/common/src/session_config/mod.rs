@@ -1231,7 +1231,9 @@ pub struct SessionConfig {
     /// key of a join below it, in the order of the key (an aggregation grouped by the join key, a
     /// join on the same key, ...), uses the locality that the join gets on its key from its
     /// inputs, instead of a locality provider that buffers the whole output of the join. Also
-    /// through a `UNION ALL` of such joins. Defaults to true.
+    /// through a `UNION ALL` of such joins, and through a shared sub-plan whose input has the
+    /// locality as it is (an aggregation or a join that gets it from its own inputs). Defaults
+    /// to true.
     #[parameter(default = true, flags = "SESSION_INIT")]
     locality_backfill_through_joins: bool,
 
