@@ -1265,6 +1265,17 @@ pub struct SessionConfig {
     #[parameter(default = true, flags = "SESSION_INIT")]
     locality_backfill_through_monotone_expressions: bool,
 
+    /// With locality backfill, a hash aggregation with an aggregate call that keeps its input in
+    /// a state table (`min` or `max` on an input that may retract rows, `string_agg`,
+    /// `array_agg`, `first_value`...) gets no locality provider when the one it would get buffers
+    /// anything else than a table scan (a join, a union, an aggregation...): the aggregation
+    /// then receives its input as the operators below produce it, at the pace of the barriers,
+    /// instead of the sorted re-emission of the whole buffered input in a few huge epochs after
+    /// every backfill below is done. The operators below keep their own locality. False: such an
+    /// aggregation gets a locality provider like any other. Defaults to false.
+    #[parameter(default = false, flags = "SESSION_INIT")]
+    locality_backfill_skip_provider_below_materialized_agg: bool,
+
     /// Duration in seconds before notifying the user that a long-running DDL operation (e.g., DROP TABLE, CANCEL JOBS)
     /// is still running. Set to 0 to disable notifications. Defaults to 30 seconds.
     #[parameter(default = 30u32)]
