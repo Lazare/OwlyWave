@@ -554,6 +554,65 @@ impl LogicalJoin {
         self.right().as_logical_now().is_some()
             && self.dynamic_filter_candidate(self.on()).is_some()
     }
+
+    /// `locality_backfill_through_joins`: whether the output of this join has the locality of the
+    /// output `columns` once `logical_rewrite_for_stream` has enforced the locality of the join
+    /// key on its inputs (on the left input only for a temporal join, whose right side is looked
+    /// up and never drives the output).
+    ///
+    /// The inputs are distributed by the whole join key and deliver the rows of one key value
+    /// together, so the join emits the rows of one key value together too: when the left rows of
+    /// that value arrive, and when the right ones do. The rows of one value of `columns` are then
+    /// emitted together if `columns` determine the whole join key ("cover" it): columns outside
+    /// the key only refine the groups inside a run of one key value, while a strict part of a
+    /// multi-column key has its rows spread over every vnode. The order of `columns` does not
+    /// matter. A key column of either side covers its position on the matched rows, both sides
+    /// being equal there. A row whose side is padded with `NULL`s is grouped by the columns of its
+    /// other side alone: they must cover the key, or be absent from `columns` (all the padded
+    /// rows then fall into one group).
+    fn provides_join_key_locality(&self, columns: &[usize]) -> bool {
+        let eq_indexes = self.eq_indexes();
+        if columns.is_empty() || eq_indexes.is_empty() {
+            return false;
+        }
+        let o2i = self.core.o2i_col_mapping();
+        let i2l = self.core.i2l_col_mapping();
+        let i2r = self.core.i2r_col_mapping();
+        let mut left_cols = vec![];
+        let mut right_cols = vec![];
+        for &col in columns {
+            let Some(internal) = o2i.try_map(col) else {
+                return false;
+            };
+            if let Some(left_col) = i2l.try_map(internal) {
+                left_cols.push(left_col);
+            } else if let Some(right_col) = i2r.try_map(internal) {
+                right_cols.push(right_col);
+            } else {
+                return false;
+            }
+        }
+        let left_covers = eq_indexes.iter().all(|(l, _)| left_cols.contains(l));
+        let right_covers = eq_indexes.iter().all(|(_, r)| right_cols.contains(r));
+        let either_covers = eq_indexes
+            .iter()
+            .all(|(l, r)| left_cols.contains(l) || right_cols.contains(r));
+        match self.join_type() {
+            JoinType::Inner | JoinType::AsofInner => either_covers,
+            JoinType::LeftOuter | JoinType::AsofLeftOuter => {
+                left_covers || (left_cols.is_empty() && right_covers)
+            }
+            JoinType::RightOuter => right_covers || (right_cols.is_empty() && left_covers),
+            JoinType::FullOuter => {
+                either_covers
+                    && (left_covers || left_cols.is_empty())
+                    && (right_covers || right_cols.is_empty())
+            }
+            JoinType::LeftSemi | JoinType::LeftAnti => left_covers,
+            JoinType::RightSemi | JoinType::RightAnti => right_covers,
+            JoinType::Unspecified => false,
+        }
+    }
 }
 
 impl PlanTreeNodeBinary<Logical> for LogicalJoin {
@@ -1967,8 +2026,20 @@ impl ToStream for LogicalJoin {
     }
 
     fn try_better_locality(&self, columns: &[usize]) -> Option<PlanRef> {
-        // Only propagate locality for temporal-filter.
         if !self.temporal_filter_candidate() {
+            // `locality_backfill_through_joins`: like `LogicalAgg`, return the join itself without
+            // asking its inputs. `logical_rewrite_for_stream` enforces the locality of the join key
+            // on both inputs anyway; asking them now would miss the locality that the join gets
+            // from that enforcement, since its inputs do not have it yet at this moment.
+            if self
+                .ctx()
+                .session_ctx()
+                .config()
+                .locality_backfill_through_joins()
+                && self.provides_join_key_locality(columns)
+            {
+                return Some(self.clone().into());
+            }
             return None;
         }
 
