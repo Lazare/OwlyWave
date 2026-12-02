@@ -85,10 +85,26 @@ SELECT "audit"."sink_log"($1::text, $2::text);  -- $1 = 'info', $2 = the content
   duplicate it). A batch written twice after a connection failure during its commit (see above)
   may also be logged twice.
 - The name is written as in SQL: `function` or `schema.function`, unquoted parts folded to lower
-  case, double quotes around a part that is not a plain identifier. It is checked when the
-  connection and the sink are created: syntax, and the existence of a function taking
-  `(text, text)` (`to_regprocedure`). Its arguments are bound parameters, never inlined in the
-  statement.
+  case, double quotes around a part that is not a plain identifier; its syntax is checked at
+  creation. The function takes `(text, text)`. Its arguments are bound parameters, never inlined
+  in the statement.
+- Events, logged with the same function and a content `{"event": ..., ...}`:
+  - `CREATE CONNECTION` / `ALTER CONNECTION` (meta node, `validate_connection`) calls it once
+    with `{"event": "initialization", "connection": "<name>"}` (the name is absent on `ALTER`).
+    Any error of the Postgres server (missing function, error raised by the function) refuses
+    the connection.
+  - `CREATE SINK` (meta node, `Sink::validate`) calls it first, before any other check, with
+    `{"event": "created", "sink": "<name>", "table": "<schema>.<table>"}`; an error refuses the
+    sink. A sink without connection may set `log_function` in its own options: this call is then
+    the test of its function. If a later check of the sink fails, it logs
+    `{"event": "creation_failed", "sink": ..., "table": ..., "error": "<message>"}` with the
+    severity `error`. A failure after the validation (later in the DDL) is not logged.
+  - `DROP SINK`, and a sink dropped by a cascade, calls it with `{"event": "dropped", "sink": ...,
+    "table": ...}` from the meta node, after the catalog deletion and before the actors of the
+    sink are stopped. An error is a warning: the drop is not refused. A sink cancelled while it is
+    still being created does not log its drop.
+- The options of a connection are copied into its sinks when they are created: changing
+  `log_function` with `ALTER CONNECTION` does not change the function of existing sinks.
 - Without `log_function`, nothing is called.
 
 ## Ordering
@@ -200,9 +216,12 @@ Not covered: a sink created before this rule keeps its placement until it is rec
 
 - Unit tests of the registry (`sink_group.rs`) and of the pool sharing (`postgres_pool.rs`).
 - Unit tests of the log function (`postgres_log.rs`): name parsing, counters, content.
-- `e2e_test/streaming/sink_group/log_function.slt`: the name checks of `CREATE CONNECTION`, the
-  counters of an upsert and of an append-only sink after inserts, an update and a delete, the
-  severity, no zero counter, and no log for the sink of a connection without log function.
+- `e2e_test/streaming/sink_group/log_function.slt`: `CREATE CONNECTION` refused for a bad name, a
+  missing function or a function that raises an error, and its initialization message; the
+  `created` messages, a sink without connection refused by its function, a `creation_failed`
+  message; the counters of an upsert sink, of a sink without connection and of an append-only
+  sink after inserts, an update and a delete; the severity, no zero counter, no log for the sink
+  of a connection without log function; the `dropped` messages of `DROP SINK` and of a cascade.
 - `e2e_test/streaming/sink_group/creating_member.slt` (run by the streaming SLT of the validation
   workflow, which has a Postgres server): a `last` sink receiving data keeps writing, and a
   materialized view keeps updating, while a new member of its group is created with a slow snapshot

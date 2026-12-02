@@ -34,12 +34,27 @@
 //! may write its log even when the transaction that called it is rolled back, so a call inside
 //! the transaction could log a batch that is then rolled back. A failed call does not fail the
 //! sink: it is reported as a warning, and the data of the batch stays committed.
+//!
+//! The same function logs the events of the group and of its sinks (see [`event_content`]):
+//!
+//! - `CREATE CONNECTION` (and `ALTER CONNECTION`) calls it once with
+//!   `{"event": "initialization", "connection": "<name>"}`: an error of the Postgres server
+//!   refuses the connection.
+//! - `CREATE SINK` calls it first, before any other check, with
+//!   `{"event": "created", "sink": "<name>", "table": "<schema>.<table>"}`: an error refuses the
+//!   sink. For a sink without connection, this call is also the test of the function. If a later
+//!   check of the sink fails, the sink logs `{"event": "creation_failed", ..., "error": "..."}`
+//!   with the severity `error`.
+//! - `DROP SINK` (also a sink dropped by a cascade) calls it with `{"event": "dropped", ...}`
+//!   before the sink stops. An error there is only a warning: the sink is dropped anyway.
 
-use anyhow::{Context, anyhow, bail};
+use anyhow::{Context, bail};
 use risingwave_common::array::{Op, StreamChunk};
 
-/// Severity of the log of a committed batch.
+/// Severity of the log of a committed batch and of the events.
 pub const LOG_SEVERITY_INFO: &str = "info";
+/// Severity of the log of a failed creation.
+pub const LOG_SEVERITY_ERROR: &str = "error";
 
 /// The name of the option that gives the log function.
 pub const LOG_FUNCTION_OPTION: &str = "log_function";
@@ -115,24 +130,39 @@ pub fn log_statement(quoted_name: &str) -> String {
     format!("SELECT {quoted_name}($1::text, $2::text)")
 }
 
-/// Checks that the log function exists and takes two `text` arguments.
-pub async fn check_log_function_exists(
+/// Calls the log function once, outside any transaction, and returns the error of the Postgres
+/// server if any.
+pub async fn call_log_function(
     client: &tokio_postgres::Client,
     quoted_name: &str,
+    severity: &str,
+    content: &str,
 ) -> anyhow::Result<()> {
-    let signature = format!("{quoted_name}(text, text)");
-    let exists: bool = client
-        .query_one("SELECT to_regprocedure($1) IS NOT NULL", &[&signature])
+    client
+        .execute(&log_statement(quoted_name), &[&severity, &content])
         .await
-        .context("failed to look up the log function")?
-        .get(0);
-    if !exists {
-        return Err(anyhow!(
-            "the log function {signature} does not exist in the Postgres database \
-             (option `{LOG_FUNCTION_OPTION}`)"
-        ));
-    }
+        .with_context(|| {
+            format!(
+                "the log function {quoted_name} (option `{LOG_FUNCTION_OPTION}`) failed for \
+                 {content}"
+            )
+        })?;
     Ok(())
+}
+
+/// The content of the log of an event: a JSON object `{"event": "<event>", <fields>}`, with the
+/// fields in the given order.
+pub fn event_content(event: &str, fields: &[(&str, &str)]) -> String {
+    let mut content = format!("{{\"event\": {}", json_string(event));
+    for (name, value) in fields {
+        content.push_str(&format!(", {}: {}", json_string(name), json_string(value)));
+    }
+    content.push('}');
+    content
+}
+
+fn json_string(value: &str) -> String {
+    serde_json::to_string(value).expect("a string is always serializable")
 }
 
 /// Number of rows of each kind that a batch writes.
@@ -172,10 +202,7 @@ impl BatchCounts {
         if counters.iter().all(|(_, count)| *count == 0) {
             return None;
         }
-        let mut content = format!(
-            "{{\"table\": {}",
-            serde_json::to_string(table).expect("a string is always serializable")
-        );
+        let mut content = format!("{{\"table\": {}", json_string(table));
         for (name, count) in counters {
             if count > 0 {
                 content.push_str(&format!(", \"{name}\": {count}"));
@@ -233,6 +260,18 @@ mod tests {
         assert_eq!(
             log_statement(r#""audit"."sink_log""#),
             r#"SELECT "audit"."sink_log"($1::text, $2::text)"#
+        );
+    }
+
+    #[test]
+    fn test_event_content() {
+        assert_eq!(
+            event_content("created", &[("sink", "s\"1"), ("table", "public.t")]),
+            r#"{"event": "created", "sink": "s\"1", "table": "public.t"}"#
+        );
+        assert_eq!(
+            event_content("initialization", &[]),
+            r#"{"event": "initialization"}"#
         );
     }
 
