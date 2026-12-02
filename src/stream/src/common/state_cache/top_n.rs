@@ -202,3 +202,59 @@ impl<K: Ord + EstimateSize, V: EstimateSize> StateCacheFiller for &mut TopNState
     }
 }
 
+#[cfg(test)]
+mod tests {
+    use risingwave_common::array::Op;
+
+    use super::*;
+
+    fn batch(ops: &[(Op, i32)]) -> Vec<(Op, i32, i32)> {
+        ops.iter().map(|(op, key)| (*op, *key, *key * 10)).collect()
+    }
+
+    /// A cache synced with an empty table knows the row count of the table: it keeps the keys
+    /// inserted after its last one, and stays synced when every entry is deleted.
+    #[test]
+    fn test_init_empty_tracks_the_row_count() {
+        let mut cache = TopNStateCache::<i32, i32>::new(2);
+        cache.init_empty();
+        assert!(cache.is_synced());
+        cache.apply_batch(batch(&[(Op::Insert, 5), (Op::Insert, 7)]));
+        assert_eq!(cache.values().copied().collect::<Vec<_>>(), vec![50, 70]);
+        cache.apply_batch(batch(&[(Op::Delete, 5), (Op::Delete, 7)]));
+        assert!(cache.is_synced());
+        assert_eq!(cache.get_table_row_count(), &Some(0));
+        cache.apply_batch(batch(&[(Op::Insert, 3)]));
+        assert_eq!(cache.values().copied().collect::<Vec<_>>(), vec![30]);
+
+        // Beyond the capacity the cache keeps the smallest keys, and needs the table once the
+        // ones it holds are deleted.
+        cache.apply_batch(batch(&[(Op::Insert, 1), (Op::Insert, 2)]));
+        assert_eq!(cache.values().copied().collect::<Vec<_>>(), vec![10, 20]);
+        cache.apply_batch(batch(&[(Op::Delete, 1), (Op::Delete, 2)]));
+        assert!(!cache.is_synced());
+        assert_eq!(cache.get_table_row_count(), &Some(1));
+    }
+
+    /// Without a known row count, a cache that becomes empty needs the table.
+    #[test]
+    fn test_unknown_row_count_resyncs_when_empty() {
+        let mut cache = TopNStateCache::<i32, i32>::new(2);
+        cache.begin_syncing().finish();
+        cache.apply_batch(batch(&[(Op::Insert, 5), (Op::Insert, 7)]));
+        // The key after the last one is not kept: the table might hold keys between them.
+        assert_eq!(cache.values().copied().collect::<Vec<_>>(), vec![50]);
+        cache.apply_batch(batch(&[(Op::Delete, 5)]));
+        assert!(!cache.is_synced());
+    }
+
+    /// The delete of a key that an empty table does not hold leaves the row count unknown.
+    #[test]
+    fn test_inconsistent_delete_forgets_the_row_count() {
+        let mut cache = TopNStateCache::<i32, i32>::new(2);
+        cache.init_empty();
+        cache.apply_batch(batch(&[(Op::Delete, 5)]));
+        assert_eq!(cache.get_table_row_count(), &None);
+        assert!(!cache.is_synced());
+    }
+}

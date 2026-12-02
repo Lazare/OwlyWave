@@ -315,6 +315,14 @@ impl<K: HashKey, S: StateStore> HashAggExecutor<K, S> {
         })
     }
 
+    /// Reads the state tables for every new group, like the aggregations built before
+    /// `assume_new_groups_empty` existed. For the tests that compare both.
+    #[cfg(test)]
+    pub(super) fn read_new_groups_for_test(mut self) -> Self {
+        self.inner.assume_new_groups_empty = false;
+        self
+    }
+
     /// Flushes like the aggregations built before `keep_inexact_groups_dirty` existed: every
     /// dirty group once the threshold is reached. For the tests that show what it protects from.
     #[cfg(test)]
@@ -917,5 +925,7 @@ impl<K: HashKey, S: StateStore> HashAggExecutor<K, S> {
     }
 }
 
+#[cfg(test)]
+mod new_group_tests;
 #[cfg(test)]
 mod tests;
