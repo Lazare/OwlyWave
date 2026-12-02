@@ -267,7 +267,7 @@
               └─StreamLocalityProvider { locality_columns: [b.k] }
                 └─StreamExchange { dist: HashShard(b.k) }
                   └─StreamTableScan { table: b, columns: [b.k, b.id], stream_scan_type: SnapshotBackfill, stream_key: [b.id], pk: [id], dist: UpstreamHashShard(b.id) }
-- name: concatenation with a constant, order_preserving
+- name: cast to a string with a constant suffix, injective but not order preserving
   sql: |
     set enable_locality_backfill = true;
     set locality_backfill_mode = always;
