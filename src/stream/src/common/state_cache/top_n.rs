@@ -85,7 +85,9 @@ impl<K: Ord + EstimateSize, V: EstimateSize> TopNStateCache<K, V> {
     /// Delete an entry with the assumption that the cache is SYNCED.
     fn delete_synced(&mut self, key: &K) -> Option<V> {
         let old_val = self.cache.remove(key);
-        self.table_row_count = self.table_row_count.map(|n| n - 1);
+        // A delete of an entry the table does not hold (an inconsistent input) leaves the row
+        // count unknown rather than wrong.
+        self.table_row_count = self.table_row_count.and_then(|n| n.checked_sub(1));
         if self.cache.is_empty() && !self.row_count_matched() {
             // The cache becomes empty, but there're still rows in the table, so mark it as not
             // synced.
@@ -123,6 +125,14 @@ impl<K: Ord + EstimateSize, V: EstimateSize> StateCache for TopNStateCache<K, V>
         self.synced = false;
         self.cache.clear();
         self
+    }
+
+    /// The row count is known from then on: entries inserted after the last one in the cache are
+    /// kept while it matches, and the cache stays synced when it becomes empty.
+    fn init_empty(&mut self) {
+        self.cache.clear();
+        self.table_row_count = Some(0);
+        self.synced = true;
     }
 
     fn insert(&mut self, key: Self::Key, value: Self::Value) -> Option<Self::Value> {
@@ -191,3 +201,4 @@ impl<K: Ord + EstimateSize, V: EstimateSize> StateCacheFiller for &mut TopNState
         self.synced = true;
     }
 }
+
