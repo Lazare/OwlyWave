@@ -440,6 +440,18 @@ impl ToStream for LogicalProject {
         if columns.is_empty() {
             return None;
         }
+        // A column computed from constants only holds the same value in every row (a constant
+        // tag of the branches of a union, the constant key of a cross join written as a join on
+        // `1 = 1`...): it does not split the rows into groups, and is left out.
+        let columns = columns
+            .iter()
+            .copied()
+            .filter(|&col| !self.exprs()[col].is_const())
+            .collect_vec();
+        if columns.is_empty() {
+            // All the rows fall into one group.
+            return Some(self.clone().into());
+        }
 
         let expressions = self
             .ctx()
