@@ -446,35 +446,49 @@ impl ToStream for LogicalProject {
             .session_ctx()
             .config()
             .locality_backfill_through_expressions();
+        let map_column = |col: usize| {
+            // First try the original o2i mapping for direct InputRef
+            if let Some(input_col) = self.o2i_col_mapping().try_map(col) {
+                return Some(input_col);
+            }
+
+            // If not a direct InputRef, check if it's a pure function with single InputRef
+            // (`locality_backfill_through_expressions`).
+            let expr = &self.exprs()[col];
+            let keeps_locality = match expressions {
+                LocalityBackfillExpressions::SingleColumn => expr.is_pure(),
+                LocalityBackfillExpressions::OrderPreserving => {
+                    expr.is_pure() && is_strictly_monotone_in_one_column(expr)
+                }
+                LocalityBackfillExpressions::None => false,
+            };
+            if keeps_locality {
+                let input_refs = expr.collect_input_refs(self.input().schema().len());
+                // Check if expression references exactly one input column
+                if input_refs.count_ones(..) == 1 {
+                    return input_refs.ones().next();
+                }
+            }
+
+            None
+        };
+        // The input columns of the longest prefix of `columns` that maps to the input.
         let input_columns = columns
             .iter()
-            .map(|&col| {
-                // First try the original o2i mapping for direct InputRef
-                if let Some(input_col) = self.o2i_col_mapping().try_map(col) {
-                    return Some(input_col);
-                }
-
-                // If not a direct InputRef, check if it's a pure function with single InputRef
-                // (`locality_backfill_through_expressions`).
-                let expr = &self.exprs()[col];
-                let keeps_locality = match expressions {
-                    LocalityBackfillExpressions::SingleColumn => expr.is_pure(),
-                    LocalityBackfillExpressions::OrderPreserving => {
-                        expr.is_pure() && is_strictly_monotone_in_one_column(expr)
-                    }
-                    LocalityBackfillExpressions::None => false,
-                };
-                if keeps_locality {
-                    let input_refs = expr.collect_input_refs(self.input().schema().len());
-                    // Check if expression references exactly one input column
-                    if input_refs.count_ones(..) == 1 {
-                        return input_refs.ones().next();
-                    }
-                }
-
-                None
-            })
-            .collect::<Option<Vec<usize>>>()?;
+            .map_while(|&col| map_column(col))
+            .collect_vec();
+        // With `order_preserving`, a non-empty prefix is enough when the other columns do not map
+        // to the input: input rows that arrive in runs of one value of the prefix bring all the
+        // rows of one value of `columns` inside one run, since the prefix columns map to their
+        // input columns one to one (a column reference or a strictly monotone expression). The
+        // consumer, whose state is keyed by `columns`, then writes it run after run, in the order
+        // of the prefix. The other modes keep the upstream rule (every column must map).
+        let prefix_is_enough = expressions == LocalityBackfillExpressions::OrderPreserving;
+        if input_columns.is_empty()
+            || (input_columns.len() < columns.len() && !prefix_is_enough)
+        {
+            return None;
+        }
 
         let new_input = self.input().try_better_locality(&input_columns)?;
         Some(self.clone_with_input(new_input).into())
