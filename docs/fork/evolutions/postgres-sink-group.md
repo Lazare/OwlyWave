@@ -54,13 +54,18 @@ CREATE SINK s_marker FROM marker WITH (
   an upsert sink (which cannot tell new rows from updated ones). No call when the batch wrote
   nothing. The call runs after the commit, outside the transaction of the batch, because a log
   function may write even when its transaction is rolled back; a failed call is only a warning.
+  The same function logs events: `initialization` when the connection is created (an error
+  refuses the connection), `created` first when a sink is created (an error refuses the sink;
+  for a sink without connection, which may set `log_function` itself, this is the test of the
+  function), `creation_failed` (severity `error`) when a later check of the sink fails, and
+  `dropped` when a sink is dropped, also by a cascade (an error is only a warning).
 
 ## Configuration
 
 - Connection type `postgres` with `host`, `port`, `user`, `password`, `database`, `ssl_mode`,
   `ssl.root.cert`, `tcp.keepalive.*`, `pool.max_size` (default 4), `log_function` (optional:
-  `function` or `schema.function`, written as in SQL; checked at creation to exist with arguments
-  `(text, text)`).
+  `function` or `schema.function`, written as in SQL, arguments `(text, text)`; called at
+  creation with an initialization message, which must succeed).
 - Sink option `connection = <name>`; the frontend adds the reserved option `sink_group`.
 - Sink option `sink_order = 'last'`, which requires a connection and a decoupled sink
   (`sink_decouple`, the default).
@@ -93,7 +98,8 @@ Integrated in `integration/v3.1.2`; present in rc4 to rc8.
   member of its group is created with a slow snapshot backfill.
 - Unit tests of the log function (`postgres_log.rs`) and
   `e2e_test/streaming/sink_group/log_function.slt` (name checks, counters of an upsert and of an
-  append-only sink, severity, no zero counter, no log without `log_function`).
+  append-only sink, severity, no zero counter, no log without `log_function`, the
+  `initialization`, `created`, `creation_failed` and `dropped` events, refusals by the function).
 
 ## Limits and risks
 
