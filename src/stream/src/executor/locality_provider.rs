@@ -227,9 +227,9 @@ pub struct LocalityProviderExecutor<S: StateStore> {
     system_params: SystemParamsReaderRef,
 
     /// The number of barrier intervals during which the backfill may emit snapshot rows without
-    /// having received a barrier (`stream_locality_provider_wait_barrier_multiple_times`, `0`:
-    /// no bound). After that the snapshot waits, and only the upstream is read, until the next
-    /// barrier.
+    /// having received a barrier (`stream_locality_provider_wait_barrier_multiple_times`, `0`,
+    /// the default: no bound). After that the snapshot waits, and only the upstream is read,
+    /// until the next barrier.
     ///
     /// The backfill emits snapshot rows whenever its upstream has no message, as fast as its
     /// downstream takes them: what it emits in an epoch grows with the time its next barrier
@@ -246,6 +246,10 @@ pub struct LocalityProviderExecutor<S: StateStore> {
     /// between two barriers that are on time. The rows not emitted stay in the state table of
     /// the provider. Nothing changes while the barriers are on time. Sources do the same with
     /// their connectors (`WAIT_BARRIER_MULTIPLE_TIMES`).
+    ///
+    /// The bound is off by default: the waits make the backfill itself longer, by a fourth to
+    /// almost twice as long when the object store is slow (5 to 20 ms per read), for epochs a few
+    /// times smaller. It is meant for a node whose epochs grow too long during such backfills.
     wait_barrier_multiple_times: u32,
 }
 
