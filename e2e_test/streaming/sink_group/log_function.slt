@@ -158,6 +158,15 @@ INSERT INTO sgl_a VALUES (1, 1), (2, 2);
 statement ok
 FLUSH;
 
+# Wait until the sinks have written the inserts before the update and the delete: a sink that
+# lags behind compacts the changes of several epochs (an insert and a delete of the same row then
+# cancel out), and the counters below would depend on timing.
+system ok retry 30 backoff 1s
+PGDATABASE=sink_group_log psql -tAc "SELECT (SELECT count(*) FROM target) || '/' || (SELECT count(*) FROM direct_target) || '/' || (SELECT count(*) FROM appended)"
+----
+3/3/2
+
+
 statement ok
 UPDATE sgl_t SET v = 20 WHERE id = 2;
 
@@ -169,22 +178,19 @@ FLUSH;
 
 # The data is written.
 system ok retry 30 backoff 1s
-test "$(PGDATABASE=sink_group_log psql -tAc "SELECT string_agg(id || ':' || v, ',' ORDER BY id) FROM target")" = "1:1,2:20"
+PGDATABASE=sink_group_log psql -tAc "SELECT (SELECT string_agg(id || ':' || v, ',' ORDER BY id) FROM target) || '/' || (SELECT string_agg(id || ':' || v, ',' ORDER BY id) FROM direct_target) || '/' || (SELECT count(*) FROM unlogged_target)"
+----
+1:1,2:20/1:1,2:20/2
 
-system ok retry 30 backoff 1s
-test "$(PGDATABASE=sink_group_log psql -tAc 'SELECT count(*) FROM unlogged_target')" = "2"
 
 # The upsert sink cannot tell new rows from updated ones: 3 inserts + 1 update = 4 upserts, and
 # 1 delete (the old version of the updated row is not counted as a delete).
 system ok retry 30 backoff 1s
-test "$(PGDATABASE=sink_group_log psql -tAc "SELECT coalesce(sum((content->>'upserts')::int), 0) || '/' || coalesce(sum((content->>'deletes')::int), 0) FROM audit.entries WHERE NOT content ? 'event' AND content->>'table' = 'public.target'")" = "4/1"
-
-system ok retry 30 backoff 1s
-test "$(PGDATABASE=sink_group_log psql -tAc "SELECT coalesce(sum((content->>'upserts')::int), 0) || '/' || coalesce(sum((content->>'deletes')::int), 0) FROM audit.entries WHERE NOT content ? 'event' AND content->>'table' = 'public.direct_target'")" = "4/1"
-
-# The append-only sink counts inserts.
-system ok retry 30 backoff 1s
-test "$(PGDATABASE=sink_group_log psql -tAc "SELECT coalesce(sum((content->>'inserts')::int), 0) FROM audit.entries WHERE NOT content ? 'event' AND content->>'table' = 'public.appended'")" = "2"
+PGDATABASE=sink_group_log psql -tAc "SELECT t, coalesce(sum((content->>'inserts')::int), 0), coalesce(sum((content->>'upserts')::int), 0), coalesce(sum((content->>'deletes')::int), 0) FROM (VALUES ('public.target'), ('public.direct_target'), ('public.appended')) v(t) LEFT JOIN audit.entries ON NOT content ? 'event' AND content->>'table' = t GROUP BY t ORDER BY t"
+----
+public.appended|2|0|0
+public.direct_target|0|4|1
+public.target|0|4|1
 
 # Batch logs: severity `info`, no counter of another kind, no counter at zero, no other table
 # (the sink of the connection without log function logs nothing).
