@@ -4,7 +4,7 @@
 |---|---|
 | Kind | optimizer (keys and functional dependencies), catalog, SQL option |
 | Branch | `work/injective-functions-agg-removal` |
-| Status | prototype |
+| Status | prototype in rc15 |
 | Variables | `streaming_extended_unique_keys`, `batch_extended_unique_keys` (false); `CREATE FUNCTION ... WITH (unsafe_assume_injective = true)` |
 
 ## Summary
