@@ -45,7 +45,15 @@ cmd_restore() {
     # Newest first; expired artifacts can no longer be downloaded.
     found=$(api "actions/artifacts?name=$name&per_page=20" | python3 -I -c '
 import json, sys
-arts = [a for a in json.load(sys.stdin).get("artifacts", []) if not a["expired"]]
+# Only artifacts uploaded by runs of a branch of this repository: in a public repository, a pull
+# request from a fork runs its own workflow files and could upload an artifact of the same name
+# holding forged compiler outputs.
+arts = [
+    a for a in json.load(sys.stdin).get("artifacts", [])
+    if not a["expired"]
+    and (a.get("workflow_run") or {}).get("head_repository_id") is not None
+    and a["workflow_run"]["head_repository_id"] == a["workflow_run"].get("repository_id")
+]
 arts.sort(key=lambda a: a["created_at"], reverse=True)
 if arts:
     a = arts[0]
