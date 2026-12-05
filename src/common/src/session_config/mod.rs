@@ -831,6 +831,23 @@ pub struct SessionConfig {
     #[parameter(default = false, flags = "SESSION_INIT")]
     batch_full_outer_join_keys: bool,
 
+    // `StreamMaterialize::with_proven_functional_dependencies`, `TableScan::functional_dependency`
+    // (`*_mv_functional_dependencies`).
+    /// Record in the catalog of a new materialized view the functional dependencies that the
+    /// planner proved for its rows (planning metadata, like its cardinality: its primary key and
+    /// its storage do not change), and give them to the scans of such a view in the plan of a new
+    /// streaming job, for the rules that rely on functional dependencies
+    /// (`streaming_reduce_group_keys`, and with `streaming_extended_unique_keys` the rules that
+    /// rely on unique keys). Defaults to false.
+    #[parameter(default = false, flags = "SESSION_INIT")]
+    streaming_mv_functional_dependencies: bool,
+
+    /// Give the functional dependencies recorded in the catalog of a materialized view (see
+    /// `streaming_mv_functional_dependencies`) to the scans of the view in batch queries. Defaults
+    /// to false.
+    #[parameter(default = false, flags = "SESSION_INIT")]
+    batch_mv_functional_dependencies: bool,
+
     // Rule `AggUnionNullBranchRule` (`*_prune_null_union_branches`).
     /// In the plan of a new streaming job, remove the branches of a `UNION ALL` that only feed
     /// `NULL` to the aggregation above (`sum`, `min`, `max`, `count(x)`... ignore them, no
