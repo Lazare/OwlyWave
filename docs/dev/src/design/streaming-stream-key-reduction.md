@@ -1,6 +1,9 @@
-# Reducing the physical stream key of streaming jobs (design, not implemented)
+# Reducing the physical stream key of streaming jobs
 
-Status: design note for decision. Nothing described here is implemented. The keys and functional
+Status: decided on 2026-12-05 (section 9). A first version is implemented behind
+`streaming_reduce_stream_key`: R2, R3 and the constants of R1, at the top of the plan of a
+materialized view only (see `docs/fork/evolutions/stream-key-reduction.md` and
+`rule/stream_key_reduction.rs`). The rest of this note describes the design as proposed. The keys and functional
 dependencies of `streaming_extended_unique_keys`, `streaming_expand_branch_keys`,
 `streaming_full_outer_join_keys` and `streaming_mv_functional_dependencies` are *planning facts
 that hold at barriers*; this note is about the *stream key* that operators, exchanges and the
@@ -177,3 +180,14 @@ Order proposed: 1, 2, 7, then R2+R3 (unblocks the top aggregation of section 5),
    current key, see the note under section 3), or only with the proof?
 6. Record the never-`NULL` columns of materialized views in the catalog (needed by R4 and by the
    keys of full outer joins over views)?
+
+Decisions (2026-12-05): 1. R1 to R3 first, R4 to R6 later. 2. R6 accepted later, behind its own
+variable. 3. The validity of an exchange is restated on message facts, never on
+`functional_dependency()`. 4. The derived key of upsert sinks is not reduced. 5. No R4 without the
+proof that a compared column is never `NULL`. 6. The never-`NULL` columns of materialized views are
+recorded in the catalog.
+
+Differences between the first version and section 8: no plan property was added. The facts are
+computed where they are needed, on the logical plan rewritten for streaming, by one function
+(`key_determined`), and a single projection at the top of the plan carries the reduced key; the
+stream keys inside the plan are unchanged. The equalities of R1 are not used yet.
