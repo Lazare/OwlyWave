@@ -4,6 +4,7 @@
 # per virtual node, and the join is on the salt.
 - id: setup_off
   sql: |
+    set streaming_allow_cross_join = false;
     create table f (k int primary key, g int, x int);
     create table c (name varchar primary key, rate int, lo int);
   expected_outputs: []
@@ -229,7 +230,7 @@
   expected_outputs:
   - stream_plan
 
-# `streaming_allow_cross_join` (off by default): a join without equality is planned as the join on
+# `streaming_allow_cross_join` (on by default since rc19): a join without equality is planned as the join on
 # a constant key that users write by hand, in one actor, or with its small side copied to every
 # actor when `streaming_broadcast_small_join_side` applies.
 - name: cross join - refused without the variable

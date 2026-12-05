@@ -133,10 +133,13 @@ stmt("SET RW_IMPLICIT_FLUSH TO true")
 stmt(f"create table {A} (id int primary key, k int, x int)")
 stmt(f"create table {B} (id int primary key, id1 int, id2 int, y int)")
 stmt(f"create table {N} (k int, v int)")
-out.append("# Without the variable, a join on an `OR` of equalities can not be planned.\n")
+out.append("# Without the variable (and without `streaming_allow_cross_join`, which would plan it as a\n"
+           "# cross join on a constant key), a join on an `OR` of equalities can not be planned.\n")
 stmt(f"set {VAR} = false")
+stmt("set streaming_allow_cross_join = false")
 out.append(f"statement error nested-loop join\ncreate materialized view sojt_refused as "
            f"select a.id, b.id as bid from {A} a join {B} b on a.id = b.id1 or a.id = b.id2;\n")
+stmt("set streaming_allow_cross_join = true")
 out.append("# Rows present before the materialized views are created: they go through the backfill.\n")
 first_data()
 

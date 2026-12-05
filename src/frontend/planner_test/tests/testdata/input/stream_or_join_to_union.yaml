@@ -17,6 +17,7 @@
   before: [setup_off]
   sql: |
     set streaming_or_join_to_union = false;
+    set streaming_allow_cross_join = false;
     select a.id, b.y from a join b on a.id = b.id1 or a.id = b.id2;
   expected_outputs:
   - stream_error

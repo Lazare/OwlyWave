@@ -33,15 +33,22 @@ statement ok
 create materialized view cfs_m6 as select id from cfs_a where not exists (select max(y) from cfs_c where cfs_c.k = cfs_a.k);
 
 # A correlated NOT IN without equality keeps the anti join on `=` in streaming jobs (with a
-# notice), unless asked to be exact, which is not plannable.
+# notice), unless asked to be exact, which is not plannable without `streaming_allow_cross_join`
+# (on by default since rc19, it plans the exact anti join on a constant key).
 statement ok
 create materialized view cfs_m7 as select id from cfs_a where x not in (select y from cfs_c where cfs_c.k > cfs_a.k);
 
 statement ok
 set streaming_exact_not_in_without_equality = true;
 
+statement ok
+set streaming_allow_cross_join = false;
+
 statement error nested-loop
 create materialized view cfs_m8 as select id from cfs_a where x not in (select y from cfs_c where cfs_c.k > cfs_a.k);
+
+statement ok
+set streaming_allow_cross_join = true;
 
 statement ok
 set streaming_exact_not_in_without_equality = false;
