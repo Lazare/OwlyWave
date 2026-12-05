@@ -64,6 +64,9 @@ pub struct StreamMaterialize {
 }
 
 impl StreamMaterialize {
+    /// See [`Self::with_proven_functional_dependencies`].
+    const MAX_PROVEN_FUNCTIONAL_DEPENDENCIES: usize = 256;
+
     pub fn new(input: PlanRef, table: TableCatalog) -> Result<Self> {
         Self::new_with_staging_and_progress(input, table, None, None)
     }
@@ -812,9 +815,6 @@ impl StreamMaterialize {
         self.table.proven_functional_dependencies = recorded;
         self
     }
-
-    /// See [`Self::with_proven_functional_dependencies`].
-    const MAX_PROVEN_FUNCTIONAL_DEPENDENCIES: usize = 256;
 
     pub fn table(&self) -> &TableCatalog {
         &self.table
