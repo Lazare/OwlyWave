@@ -199,6 +199,8 @@ jobs:
         id: sccache_pack
         if: ${{ !cancelled() }}
         run: |
+          df -h /
+          du -sh target "$SCCACHE_DIR" 2>/dev/null || true
           sccache --show-stats | tee "$RUNNER_TEMP/sccache-stats.txt"
           {
             echo "### Compiler cache"
