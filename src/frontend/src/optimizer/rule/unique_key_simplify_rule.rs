@@ -38,7 +38,9 @@ use crate::optimizer::plan_node::{
     LogicalAgg, LogicalFilter, LogicalJoin, LogicalProject, LogicalScan, PlanNodeId,
     PlanTreeNodeBinary, PlanTreeNodeUnary,
 };
-use crate::optimizer::property::{extended_keys_enabled, union_discriminators};
+use crate::optimizer::property::{
+    expand_branch_keys_enabled, expand_branches, extended_keys_enabled, union_discriminators,
+};
 
 /// A set of columns on which no two rows agree. The empty set means at most one row.
 type Key = BTreeSet<usize>;
@@ -179,11 +181,36 @@ fn derive_unique_keys(plan: &PlanRef, memo: &mut HashMap<PlanNodeId, Vec<Key>>) 
         if extended_keys_enabled(&plan.ctx()) {
             keys.extend(injective_keys(project, &input_keys));
         }
+        // Fork: the keys of the `UNION ALL` of the branches of an `Expand` below.
+        if let Some(branches) = expand_branches(plan) {
+            for key in union_keys(&branches, memo) {
+                if !keys.contains(&key) {
+                    keys.push(key);
+                }
+            }
+        }
         return keys;
+    }
+    if let Some(expand) = plan.as_logical_expand() {
+        // Fork: one copy of each input row per column subset, numbered by the flag (the last
+        // column): a key of the input, on the input columns that every copy holds (the second
+        // half of the output), with the flag.
+        if !expand_branch_keys_enabled(&plan.ctx()) {
+            return vec![];
+        }
+        let input_len = expand.input().schema().len();
+        return unique_keys(&expand.input(), memo)
+            .into_iter()
+            .map(|key| {
+                let mut key = shift_key(&key, input_len);
+                key.insert(2 * input_len);
+                key
+            })
+            .collect();
     }
     if let Some(union) = plan.as_logical_union() {
         return if extended_keys_enabled(&plan.ctx()) && union.all() {
-            union_keys(plan, memo)
+            union_keys(&plan.inputs(), memo)
         } else {
             vec![]
         };
@@ -416,9 +443,8 @@ fn injective_keys(project: &LogicalProject, input_keys: &[Key]) -> Vec<Key> {
 /// Fork: the keys of a `UNION ALL` whose branches a column tells apart (see
 /// `property::union_discriminators`): a key of every branch, with such a column, is a key of the
 /// union (two rows that agree on it come from the same branch).
-fn union_keys(plan: &PlanRef, memo: &mut HashMap<PlanNodeId, Vec<Key>>) -> Vec<Key> {
-    let inputs = plan.inputs().to_vec();
-    let discriminators = union_discriminators(&inputs);
+fn union_keys(inputs: &[PlanRef], memo: &mut HashMap<PlanNodeId, Vec<Key>>) -> Vec<Key> {
+    let discriminators = union_discriminators(inputs);
     if discriminators.is_empty() {
         return vec![];
     }

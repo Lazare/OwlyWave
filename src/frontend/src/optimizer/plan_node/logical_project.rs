@@ -28,13 +28,15 @@ use super::{
 use crate::error::Result;
 use crate::expr::{Expr, ExprImpl, ExprRewriter, ExprVisitor, InputRef, collect_input_refs};
 use crate::optimizer::plan_node::expr_visitable::ExprVisitable;
-use crate::optimizer::plan_node::generic::GenericPlanRef;
+use crate::optimizer::plan_node::generic::{GenericPlanNode, GenericPlanRef};
 use crate::optimizer::plan_node::logical_union::{required_hash_key, union_takes_required_dist};
 use crate::optimizer::plan_node::stream::StreamPlanNodeMetadata;
 use crate::optimizer::plan_node::{
     ColumnPruningContext, PredicatePushdownContext, RewriteStreamContext, ToStreamContext,
 };
-use crate::optimizer::property::{Distribution, Order, RequiredDist, StreamKind};
+use crate::optimizer::property::{
+    Distribution, Order, RequiredDist, StreamKind, expand_branch_functional_dependency,
+};
 use crate::session::current;
 use crate::utils::{ColIndexMapping, ColIndexMappingRewriteExt, Condition, Substitute};
 
@@ -57,7 +59,18 @@ impl LogicalProject {
     }
 
     pub fn with_core(core: generic::Project<PlanRef>) -> Self {
-        let base = PlanBase::new_logical_with_core(&core);
+        // Fork: the dependencies that the branches of an `Expand` below give, as the `UNION ALL`
+        // of these branches would (see `property::expand_branches`).
+        let base = match expand_branch_functional_dependency(&core.exprs, &core.input) {
+            Some(branch_fd) => {
+                let mut fd = core.functional_dependency();
+                for dependency in branch_fd.into_dependencies() {
+                    fd.add_functional_dependency(dependency);
+                }
+                PlanBase::new_logical(core.ctx(), core.schema(), core.stream_key(), fd)
+            }
+            None => PlanBase::new_logical_with_core(&core),
+        };
         LogicalProject { base, core }
     }
 

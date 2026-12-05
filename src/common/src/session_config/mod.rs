@@ -802,6 +802,21 @@ pub struct SessionConfig {
     #[parameter(default = false, flags = "SESSION_INIT")]
     batch_extended_unique_keys: bool,
 
+    // `property::expand_branches` (`*_expand_branch_keys`).
+    /// With `streaming_extended_unique_keys`, also derive unique keys and functional dependencies
+    /// through an `Expand` (the single read of the branches of a `UNION ALL` over one input that
+    /// `streaming_merge_union_scans` makes): its flag tells the copies of a row apart, and a
+    /// projection above it gets the keys and dependencies of the `UNION ALL` of its branches (a
+    /// column that holds a different constant per flag, or a call of an injective function with a
+    /// different constant argument per flag). Defaults to false.
+    #[parameter(default = false, flags = "SESSION_INIT")]
+    streaming_expand_branch_keys: bool,
+
+    /// The same as `streaming_expand_branch_keys`, for batch queries (with
+    /// `batch_extended_unique_keys`). Defaults to false.
+    #[parameter(default = false, flags = "SESSION_INIT")]
+    batch_expand_branch_keys: bool,
+
     // Rule `AggUnionNullBranchRule` (`*_prune_null_union_branches`).
     /// In the plan of a new streaming job, remove the branches of a `UNION ALL` that only feed
     /// `NULL` to the aggregation above (`sum`, `min`, `max`, `count(x)`... ignore them, no
