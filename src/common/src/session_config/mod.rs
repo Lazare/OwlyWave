@@ -920,9 +920,19 @@ pub struct SessionConfig {
     /// that tells the branches of a `UNION ALL` apart instead of the branch number, without the
     /// key columns that hold a constant. The hidden columns that the view no longer needs are not
     /// stored. With `streaming_preserve_mv_key`, an aggregation at the top of the view whose group
-    /// key is such a key is no longer kept for the key. Not for sinks. Defaults to false.
+    /// key is such a key is no longer kept for the key. Not for sinks. A reduction that would cost
+    /// the view one more exchange is not done (see `streaming_reduce_stream_key_with_exchange`).
+    /// Defaults to false.
     #[parameter(default = false, flags = "SESSION_INIT")]
     streaming_reduce_stream_key: bool,
+
+    /// With `streaming_reduce_stream_key`, reduce the key of a materialized view also when its
+    /// rows are then no longer distributed by columns of the key, so that the view shuffles them
+    /// once more than without the reduction (one more exchange). Without this variable, the
+    /// columns that the rows are distributed by are kept in the key instead, as hidden columns if
+    /// they were, and the key is left as it is when that is no gain. Defaults to false.
+    #[parameter(default = false, flags = "SESSION_INIT")]
+    streaming_reduce_stream_key_with_exchange: bool,
 
     // `StreamMaterialize::rewrite_input` (`streaming_mv_distribution_guard`).
     /// In the plan of a new materialized view whose rows keep the hash distribution of a join

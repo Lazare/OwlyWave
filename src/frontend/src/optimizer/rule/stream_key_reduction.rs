@@ -44,8 +44,8 @@ use std::collections::BTreeSet;
 use fixedbitset::FixedBitSet;
 
 use super::column_facts_simplify_rule::column_facts;
-use super::prelude::{PlanRef, *};
-use crate::expr::{Expr, ExprImpl, ExprRewriter, InputRef, message_determined_columns};
+use super::prelude::PlanRef;
+use crate::expr::{ExprImpl, ExprRewriter, InputRef, message_determined_columns};
 use crate::optimizer::optimizer_context::OptimizerContextRef;
 use crate::optimizer::plan_node::generic::GenericPlanRef;
 use crate::optimizer::plan_node::{LogicalProject, PlanTreeNodeUnary};
@@ -239,6 +239,10 @@ pub(crate) fn key_determined(plan: &PlanRef, columns: &Columns, rewritten: bool)
 pub(crate) struct ReducedPlan {
     pub plan: PlanRef,
     pub column_of: Vec<Option<usize>>,
+    /// The visible columns of the new plan.
+    pub out_fields: FixedBitSet,
+    /// Whether the new key is the one that the caller preferred.
+    pub preferred: bool,
 }
 
 /// Re-keys the plan of a new materialized view, rewritten for streaming: a projection of its
@@ -246,10 +250,14 @@ pub(crate) struct ReducedPlan {
 /// stream key of `plan` message by message (see the module).
 ///
 /// The key tried first is `preferred`, visible columns given by the caller (the primary key that
-/// the view has without the plan reductions, for `streaming_preserve_mv_key`). Otherwise: the
+/// the view has without the plan reductions, for `streaming_preserve_mv_key`), unless it holds
+/// more columns than the stream key (a plan reduction made the key narrower). Otherwise: the
 /// visible columns of the stream key that do not hold a constant, alone, then with one more
 /// visible column; and only when the stream key has hidden columns or constant ones, that is
 /// when the new key is not the old one.
+///
+/// `keep` are columns that the new plan must still output, as hidden columns if they were, and
+/// that are added to the new key: the columns that the rows are distributed by.
 ///
 /// `None` when no such key is found, and for a projection with an expression that is not pure
 /// (other rewrites then rebuild it).
@@ -257,19 +265,29 @@ pub(crate) fn reduce_top_stream_key(
     plan: &PlanRef,
     out_fields: &FixedBitSet,
     preferred: Option<Vec<usize>>,
+    keep: &[usize],
 ) -> Option<ReducedPlan> {
     let key: Vec<usize> = plan.stream_key()?.to_vec();
     let visible: Vec<usize> = out_fields.ones().collect();
+    // The columns of the new plan: the visible ones, then the ones to keep besides.
+    let mut kept = visible.clone();
+    for &column in keep {
+        if !kept.contains(&column) {
+            kept.push(column);
+        }
+    }
     let constants = column_facts(plan).constant_columns();
     let old_key: Columns = key.iter().copied().collect();
 
     let mut candidates: Vec<Columns> = vec![];
-    if let Some(preferred) = preferred
-        && !preferred.is_empty()
-        && preferred.iter().all(|column| out_fields.contains(*column))
-    {
-        candidates.push(preferred.into_iter().collect());
-    }
+    let preferred: Option<Columns> = preferred
+        .filter(|preferred| {
+            !preferred.is_empty()
+                && preferred.len() <= old_key.len()
+                && preferred.iter().all(|column| out_fields.contains(*column))
+        })
+        .map(|preferred| preferred.into_iter().collect());
+    candidates.extend(preferred.clone());
     let reducible = key
         .iter()
         .any(|column| !out_fields.contains(*column) || constants.contains(column));
@@ -292,15 +310,29 @@ pub(crate) fn reduce_top_stream_key(
     }
     let new_key = candidates
         .into_iter()
-        .find(|candidate| *candidate != old_key && key_determined(plan, candidate, true))?;
+        .map(|mut candidate| {
+            candidate.extend(keep.iter().copied());
+            candidate
+        })
+        .find(|candidate| {
+            *candidate != old_key
+                // With columns kept for the distribution, the key must not be wider, and either
+                // narrower or with fewer hidden columns to output.
+                && (keep.is_empty()
+                    || (candidate.len() <= old_key.len()
+                        && (candidate.len() < old_key.len() || kept.len() < plan.schema().len())))
+                && key_determined(plan, candidate, true)
+        })?;
 
     let mut column_of = vec![None; plan.schema().len()];
-    for (new, &old) in visible.iter().enumerate() {
+    for (new, &old) in kept.iter().enumerate() {
         column_of[old] = Some(new);
     }
+    let mut new_out_fields = FixedBitSet::with_capacity(kept.len());
+    new_out_fields.insert_range(..visible.len());
     let reduced_key: Vec<usize> = new_key
         .iter()
-        .map(|&column| column_of[column].expect("a visible column"))
+        .map(|&column| column_of[column].expect("a column of the new plan"))
         .collect();
     let project = match plan.as_logical_project() {
         // The projection at the top of the plan itself, without its hidden columns.
@@ -312,14 +344,14 @@ pub(crate) fn reduce_top_stream_key(
             {
                 return None;
             }
-            let exprs = visible
+            let exprs = kept
                 .iter()
                 .map(|&column| project.exprs()[column].clone())
                 .collect();
             LogicalProject::new(project.input(), exprs)
         }
         None => {
-            let exprs = visible
+            let exprs = kept
                 .iter()
                 .map(|&column| {
                     InputRef::new(column, plan.schema()[column].data_type.clone()).into()
@@ -331,5 +363,7 @@ pub(crate) fn reduce_top_stream_key(
     Some(ReducedPlan {
         plan: project.with_reduced_stream_key(reduced_key).into(),
         column_of,
+        out_fields: new_out_fields,
+        preferred: preferred.is_some_and(|preferred| preferred == new_key),
     })
 }
