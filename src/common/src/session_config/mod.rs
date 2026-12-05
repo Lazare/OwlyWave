@@ -838,7 +838,8 @@ pub struct SessionConfig {
     /// its storage do not change), and give them to the scans of such a view in the plan of a new
     /// streaming job, for the rules that rely on functional dependencies
     /// (`streaming_reduce_group_keys`, and with `streaming_extended_unique_keys` the rules that
-    /// rely on unique keys). Defaults to false.
+    /// rely on unique keys). The columns of the view that are never `NULL` are recorded and used
+    /// the same way. Defaults to false.
     #[parameter(default = false, flags = "SESSION_INIT")]
     streaming_mv_functional_dependencies: bool,
 
@@ -911,6 +912,17 @@ pub struct SessionConfig {
     /// true.
     #[parameter(default = true, flags = "SESSION_INIT")]
     streaming_preserve_mv_key: bool,
+
+    // `rule::stream_key_reduction` (`streaming_reduce_stream_key`).
+    /// In the plan of a new materialized view, use as the primary key of the view, instead of the
+    /// stream key of its plan, visible columns that determine that stream key for every row taken
+    /// alone: a call of a function declared `unsafe_assume_injective` on the key columns, a column
+    /// that tells the branches of a `UNION ALL` apart instead of the branch number, without the
+    /// key columns that hold a constant. The hidden columns that the view no longer needs are not
+    /// stored. With `streaming_preserve_mv_key`, an aggregation at the top of the view whose group
+    /// key is such a key is no longer kept for the key. Not for sinks. Defaults to false.
+    #[parameter(default = false, flags = "SESSION_INIT")]
+    streaming_reduce_stream_key: bool,
 
     // `StreamMaterialize::rewrite_input` (`streaming_mv_distribution_guard`).
     /// In the plan of a new materialized view whose rows keep the hash distribution of a join
