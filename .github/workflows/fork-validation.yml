@@ -156,7 +156,7 @@ jobs:
           # The entries are compressed by sccache already.
           compression-level: 0
           if-no-files-found: error
-          retention-days: 7
+          retention-days: 3
 
       - name: Upload outputs and logs
         if: ${{ always() }}
@@ -597,7 +597,7 @@ jobs:
           path: ${{ runner.temp }}/sccache.tar
           compression-level: 0
           if-no-files-found: error
-          retention-days: 7
+          retention-days: 3
 
       # Creates the sources, tables, views, sinks and functions that the upgrade must keep
       # working. A scenario may fail on the base version (e.g. one that checks a later change):
@@ -783,7 +783,7 @@ jobs:
           path: ${{ runner.temp }}/sccache.tar
           compression-level: 0
           if-no-files-found: error
-          retention-days: 7
+          retention-days: 3
 
       - name: Summary
         if: ${{ always() }}
