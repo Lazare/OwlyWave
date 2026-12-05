@@ -1,4 +1,4 @@
-# Differential test of `streaming_reduce_stream_key`: every query is
+# Differential test of `streaming_reduce_stream_key`, `streaming_reduce_stream_key_with_exchange`: every query is
 # materialized twice, with and without the variable, and both materialized views must hold the
 # rows of the batch query, with the same multiplicities, after the backfill and after each round of
 # changes.
@@ -58,6 +58,9 @@ insert into rsk_n values (1, 'x', 1), (2, 'x', 2), (1, 'y', 3), (11, '', 4);
 
 statement ok
 set streaming_reduce_stream_key = false;
+
+statement ok
+set streaming_reduce_stream_key_with_exchange = false;
 
 statement ok
 create materialized view rsk_vh_off as select rsk_hid('ns', id, array['k']) as bid, amount, tag from rsk_a;
@@ -123,6 +126,9 @@ statement ok
 set streaming_reduce_stream_key = true;
 
 statement ok
+set streaming_reduce_stream_key_with_exchange = true;
+
+statement ok
 create materialized view rsk_vh_on as select rsk_hid('ns', id, array['k']) as bid, amount, tag from rsk_a;
 
 statement ok
@@ -184,6 +190,9 @@ create materialized view rsk_kept_join_on as select rsk_hid('ns', a.id, array['k
 
 statement ok
 set streaming_reduce_stream_key = false;
+
+statement ok
+set streaming_reduce_stream_key_with_exchange = false;
 
 statement ok
 set batch_extended_unique_keys = true;
@@ -1869,6 +1878,9 @@ drop function rsk_hid_inner;
 
 statement ok
 set streaming_reduce_stream_key = default;
+
+statement ok
+set streaming_reduce_stream_key_with_exchange = default;
 
 statement ok
 set batch_extended_unique_keys = default;

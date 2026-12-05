@@ -24,6 +24,20 @@
     create function _hid(p_prefix varchar, p_key varchar, p_extra varchar[], p_disc bigint) returns varchar language sql as $$ select substr(md5(p_prefix || array_to_string(array[p_key] || p_extra, ',') || ',' || p_disc), 1, 20) $$ with (unsafe_assume_injective = true);
     create function hid(p_prefix varchar, p_key varchar, p_extra varchar[]) returns varchar language sql as $$ select _hid(p_prefix, p_key, p_extra, 0::bigint) $$;
     create function plain(p_key varchar) returns varchar language sql as $$ select substr(md5(p_key), 1, 20) $$;
+- id: setup_exchange
+  sql: |
+    set streaming_simplify_on_unique_key = true;
+    set streaming_preserve_mv_key = true;
+    set streaming_merge_union_scans = true;
+    set streaming_extended_unique_keys = true;
+    set streaming_expand_branch_keys = true;
+    set streaming_reduce_stream_key = true;
+    set streaming_reduce_stream_key_with_exchange = true;
+    create table a (id varchar primary key, amount int, c1 int, c2 int, tag varchar);
+    create table b (id varchar primary key, a_id varchar, x int);
+    create function _hid(p_prefix varchar, p_key varchar, p_extra varchar[], p_disc bigint) returns varchar language sql as $$ select substr(md5(p_prefix || array_to_string(array[p_key] || p_extra, ',') || ',' || p_disc), 1, 20) $$ with (unsafe_assume_injective = true);
+    create function hid(p_prefix varchar, p_key varchar, p_extra varchar[]) returns varchar language sql as $$ select _hid(p_prefix, p_key, p_extra, 0::bigint) $$;
+    create function plain(p_key varchar) returns varchar language sql as $$ select substr(md5(p_key), 1, 20) $$;
 - id: setup_no_preserve
   sql: |
     set streaming_simplify_on_unique_key = true;
@@ -112,16 +126,15 @@
           └─StreamExchange { dist: HashShard(b.id, 1:Int32) }
             └─StreamProject { exprs: [InternalInjective(Substr(Md5(ConcatOp(ConcatOp(ConcatOp('ns':Varchar, ArrayToString(ArrayCat(Array(b.id), ARRAY[k2]:List(Varchar)), ',':Varchar)), ',':Varchar), '0':Varchar)), 1:Int32, 20:Int32), 6:Int64, 'ns':Varchar, b.id, ARRAY[k2]:List(Varchar), 0:Int64) as $expr2, b.x, b.id, 1:Int32] }
               └─StreamTableScan { table: b, columns: [b.id, b.x], stream_scan_type: SnapshotBackfill, stream_key: [b.id], pk: [id], dist: UpstreamHashShard(b.id) }
-- name: injective call of the key instead of the hidden key
+- name: no exchange added - injective call of the key instead of the hidden key
   before:
   - setup
   sql: |
     select hid('ns', id, array['k']) as bid, amount from a;
   stream_plan: |-
-    StreamMaterialize { columns: [bid, amount], stream_key: [bid], pk_columns: [bid], pk_conflict: NoCheck }
-    └─StreamExchange { dist: HashShard($expr1) }
-      └─StreamProject { exprs: [InternalInjective(Substr(Md5(ConcatOp(ConcatOp(ConcatOp('ns':Varchar, ArrayToString(ArrayCat(Array(a.id), ARRAY[k]:List(Varchar)), ',':Varchar)), ',':Varchar), '0':Varchar)), 1:Int32, 20:Int32), 6:Int64, 'ns':Varchar, a.id, ARRAY[k]:List(Varchar), 0:Int64) as $expr1, a.amount] }
-        └─StreamTableScan { table: a, columns: [a.id, a.amount], stream_scan_type: SnapshotBackfill, stream_key: [a.id], pk: [id], dist: UpstreamHashShard(a.id) }
+    StreamMaterialize { columns: [bid, amount, a.id(hidden)], stream_key: [a.id], pk_columns: [a.id], pk_conflict: NoCheck }
+    └─StreamProject { exprs: [InternalInjective(Substr(Md5(ConcatOp(ConcatOp(ConcatOp('ns':Varchar, ArrayToString(ArrayCat(Array(a.id), ARRAY[k]:List(Varchar)), ',':Varchar)), ',':Varchar), '0':Varchar)), 1:Int32, 20:Int32), 6:Int64, 'ns':Varchar, a.id, ARRAY[k]:List(Varchar), 0:Int64) as $expr1, a.amount, a.id] }
+      └─StreamTableScan { table: a, columns: [a.id, a.amount], stream_scan_type: SnapshotBackfill, stream_key: [a.id], pk: [id], dist: UpstreamHashShard(a.id) }
 - name: off - injective call of the key instead of the hidden key
   before:
   - setup_off
@@ -131,22 +144,20 @@
     StreamMaterialize { columns: [bid, amount, a.id(hidden)], stream_key: [a.id], pk_columns: [a.id], pk_conflict: NoCheck }
     └─StreamProject { exprs: [InternalInjective(Substr(Md5(ConcatOp(ConcatOp(ConcatOp('ns':Varchar, ArrayToString(ArrayCat(Array(a.id), ARRAY[k]:List(Varchar)), ',':Varchar)), ',':Varchar), '0':Varchar)), 1:Int32, 20:Int32), 6:Int64, 'ns':Varchar, a.id, ARRAY[k]:List(Varchar), 0:Int64) as $expr1, a.amount, a.id] }
       └─StreamTableScan { table: a, columns: [a.id, a.amount], stream_scan_type: SnapshotBackfill, stream_key: [a.id], pk: [id], dist: UpstreamHashShard(a.id) }
-- name: union at the top - the constant column instead of the branch number
+- name: no exchange added - union at the top - the constant column instead of the branch number
   before:
   - setup
   sql: |
     select 'k1' as kind, id, amount from a union all select 'k2' as kind, id, x as amount from b;
   stream_plan: |-
-    StreamMaterialize { columns: [kind, id, amount], stream_key: [kind, id], pk_columns: [kind, id], pk_conflict: NoCheck }
-    └─StreamExchange { dist: HashShard('k1':Varchar, a.id) }
-      └─StreamProject { exprs: ['k1':Varchar, a.id, a.amount] }
-        └─StreamUnion { all: true }
-          ├─StreamExchange { dist: HashShard(a.id, 0:Int32) }
-          │ └─StreamProject { exprs: ['k1':Varchar, a.id, a.amount, 0:Int32] }
-          │   └─StreamTableScan { table: a, columns: [a.id, a.amount], stream_scan_type: SnapshotBackfill, stream_key: [a.id], pk: [id], dist: UpstreamHashShard(a.id) }
-          └─StreamExchange { dist: HashShard(b.id, 1:Int32) }
-            └─StreamProject { exprs: ['k2':Varchar, b.id, b.x, 1:Int32] }
-              └─StreamTableScan { table: b, columns: [b.id, b.x], stream_scan_type: SnapshotBackfill, stream_key: [b.id], pk: [id], dist: UpstreamHashShard(b.id) }
+    StreamMaterialize { columns: [kind, id, amount, $src(hidden)], stream_key: [id, $src], pk_columns: [id, $src], pk_conflict: NoCheck }
+    └─StreamUnion { all: true }
+      ├─StreamExchange { dist: HashShard(a.id, 0:Int32) }
+      │ └─StreamProject { exprs: ['k1':Varchar, a.id, a.amount, 0:Int32] }
+      │   └─StreamTableScan { table: a, columns: [a.id, a.amount], stream_scan_type: SnapshotBackfill, stream_key: [a.id], pk: [id], dist: UpstreamHashShard(a.id) }
+      └─StreamExchange { dist: HashShard(b.id, 1:Int32) }
+        └─StreamProject { exprs: ['k2':Varchar, b.id, b.x, 1:Int32] }
+          └─StreamTableScan { table: b, columns: [b.id, b.x], stream_scan_type: SnapshotBackfill, stream_key: [b.id], pk: [id], dist: UpstreamHashShard(b.id) }
 - name: off - union at the top - the constant column instead of the branch number
   before:
   - setup_off
@@ -184,20 +195,19 @@
     StreamMaterialize { columns: [kind, id, n], stream_key: [id], pk_columns: [id], pk_conflict: NoCheck }
     └─StreamProject { exprs: ['k':Varchar, a.id, 1:Int64] }
       └─StreamTableScan { table: a, columns: [a.id], stream_scan_type: SnapshotBackfill, stream_key: [a.id], pk: [id], dist: UpstreamHashShard(a.id) }
-- name: the visible key column and an injective call of the hidden one
+- name: no exchange added - the visible key column and an injective call of the hidden one
   before:
   - setup
   sql: |
     select b.id, hid('ns', a.id, array['k']) as aid, b.x from a join b on a.id = b.a_id;
   stream_plan: |-
-    StreamMaterialize { columns: [id, aid, x], stream_key: [id, aid], pk_columns: [id, aid], pk_conflict: NoCheck }
-    └─StreamExchange { dist: HashShard(b.id, $expr1) }
-      └─StreamProject { exprs: [b.id, InternalInjective(Substr(Md5(ConcatOp(ConcatOp(ConcatOp('ns':Varchar, ArrayToString(ArrayCat(Array(a.id), ARRAY[k]:List(Varchar)), ',':Varchar)), ',':Varchar), '0':Varchar)), 1:Int32, 20:Int32), 6:Int64, 'ns':Varchar, a.id, ARRAY[k]:List(Varchar), 0:Int64) as $expr1, b.x] }
-        └─StreamHashJoin { type: Inner, predicate: a.id = b.a_id, output: [a.id, b.id, b.x] }
-          ├─StreamExchange { dist: HashShard(a.id) }
-          │ └─StreamTableScan { table: a, columns: [a.id], stream_scan_type: SnapshotBackfill, stream_key: [a.id], pk: [id], dist: UpstreamHashShard(a.id) }
-          └─StreamExchange { dist: HashShard(b.a_id) }
-            └─StreamTableScan { table: b, columns: [b.id, b.a_id, b.x], stream_scan_type: SnapshotBackfill, stream_key: [b.id], pk: [id], dist: UpstreamHashShard(b.id) }
+    StreamMaterialize { columns: [id, aid, x, a.id(hidden)], stream_key: [a.id, id], pk_columns: [a.id, id], pk_conflict: NoCheck }
+    └─StreamProject { exprs: [b.id, InternalInjective(Substr(Md5(ConcatOp(ConcatOp(ConcatOp('ns':Varchar, ArrayToString(ArrayCat(Array(a.id), ARRAY[k]:List(Varchar)), ',':Varchar)), ',':Varchar), '0':Varchar)), 1:Int32, 20:Int32), 6:Int64, 'ns':Varchar, a.id, ARRAY[k]:List(Varchar), 0:Int64) as $expr1, b.x, a.id] }
+      └─StreamHashJoin { type: Inner, predicate: a.id = b.a_id, output: [a.id, b.id, b.x] }
+        ├─StreamExchange { dist: HashShard(a.id) }
+        │ └─StreamTableScan { table: a, columns: [a.id], stream_scan_type: SnapshotBackfill, stream_key: [a.id], pk: [id], dist: UpstreamHashShard(a.id) }
+        └─StreamExchange { dist: HashShard(b.a_id) }
+          └─StreamTableScan { table: b, columns: [b.id, b.a_id, b.x], stream_scan_type: SnapshotBackfill, stream_key: [b.id], pk: [id], dist: UpstreamHashShard(b.id) }
 - name: kept - a function that is not declared injective
   before:
   - setup
@@ -274,3 +284,43 @@
               └─StreamExpand { column_subsets: [[a.amount, a.c1, a.c2, a.tag], [a.amount, a.c1, a.c2, a.tag]] }
                 └─StreamFilter { predicate: ((a.c1 > 0:Int32) OR (a.c2 > 0:Int32)) }
                   └─StreamTableScan { table: a, columns: [a.amount, a.c1, a.c2, a.tag, a.id], stream_scan_type: SnapshotBackfill, stream_key: [a.id], pk: [id], dist: UpstreamHashShard(a.id) }
+- name: with exchange - injective call of the key instead of the hidden key
+  before:
+  - setup_exchange
+  sql: |
+    select hid('ns', id, array['k']) as bid, amount from a;
+  stream_plan: |-
+    StreamMaterialize { columns: [bid, amount], stream_key: [bid], pk_columns: [bid], pk_conflict: NoCheck }
+    └─StreamExchange { dist: HashShard($expr1) }
+      └─StreamProject { exprs: [InternalInjective(Substr(Md5(ConcatOp(ConcatOp(ConcatOp('ns':Varchar, ArrayToString(ArrayCat(Array(a.id), ARRAY[k]:List(Varchar)), ',':Varchar)), ',':Varchar), '0':Varchar)), 1:Int32, 20:Int32), 6:Int64, 'ns':Varchar, a.id, ARRAY[k]:List(Varchar), 0:Int64) as $expr1, a.amount] }
+        └─StreamTableScan { table: a, columns: [a.id, a.amount], stream_scan_type: SnapshotBackfill, stream_key: [a.id], pk: [id], dist: UpstreamHashShard(a.id) }
+- name: with exchange - union at the top - the constant column instead of the branch number
+  before:
+  - setup_exchange
+  sql: |
+    select 'k1' as kind, id, amount from a union all select 'k2' as kind, id, x as amount from b;
+  stream_plan: |-
+    StreamMaterialize { columns: [kind, id, amount], stream_key: [kind, id], pk_columns: [kind, id], pk_conflict: NoCheck }
+    └─StreamExchange { dist: HashShard('k1':Varchar, a.id) }
+      └─StreamProject { exprs: ['k1':Varchar, a.id, a.amount] }
+        └─StreamUnion { all: true }
+          ├─StreamExchange { dist: HashShard(a.id, 0:Int32) }
+          │ └─StreamProject { exprs: ['k1':Varchar, a.id, a.amount, 0:Int32] }
+          │   └─StreamTableScan { table: a, columns: [a.id, a.amount], stream_scan_type: SnapshotBackfill, stream_key: [a.id], pk: [id], dist: UpstreamHashShard(a.id) }
+          └─StreamExchange { dist: HashShard(b.id, 1:Int32) }
+            └─StreamProject { exprs: ['k2':Varchar, b.id, b.x, 1:Int32] }
+              └─StreamTableScan { table: b, columns: [b.id, b.x], stream_scan_type: SnapshotBackfill, stream_key: [b.id], pk: [id], dist: UpstreamHashShard(b.id) }
+- name: with exchange - the visible key column and an injective call of the hidden one
+  before:
+  - setup_exchange
+  sql: |
+    select b.id, hid('ns', a.id, array['k']) as aid, b.x from a join b on a.id = b.a_id;
+  stream_plan: |-
+    StreamMaterialize { columns: [id, aid, x], stream_key: [id, aid], pk_columns: [id, aid], pk_conflict: NoCheck }
+    └─StreamExchange { dist: HashShard(b.id, $expr1) }
+      └─StreamProject { exprs: [b.id, InternalInjective(Substr(Md5(ConcatOp(ConcatOp(ConcatOp('ns':Varchar, ArrayToString(ArrayCat(Array(a.id), ARRAY[k]:List(Varchar)), ',':Varchar)), ',':Varchar), '0':Varchar)), 1:Int32, 20:Int32), 6:Int64, 'ns':Varchar, a.id, ARRAY[k]:List(Varchar), 0:Int64) as $expr1, b.x] }
+        └─StreamHashJoin { type: Inner, predicate: a.id = b.a_id, output: [a.id, b.id, b.x] }
+          ├─StreamExchange { dist: HashShard(a.id) }
+          │ └─StreamTableScan { table: a, columns: [a.id], stream_scan_type: SnapshotBackfill, stream_key: [a.id], pk: [id], dist: UpstreamHashShard(a.id) }
+          └─StreamExchange { dist: HashShard(b.a_id) }
+            └─StreamTableScan { table: b, columns: [b.id, b.a_id, b.x], stream_scan_type: SnapshotBackfill, stream_key: [b.id], pk: [id], dist: UpstreamHashShard(b.id) }

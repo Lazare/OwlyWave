@@ -17,7 +17,7 @@ Usage: python3 e2e_test/streaming/reduce_stream_key.gen.py e2e_test/streaming/re
 import sys
 
 P = 'rsk_'
-VARS = ['streaming_reduce_stream_key']
+VARS = ['streaming_reduce_stream_key', 'streaming_reduce_stream_key_with_exchange']
 BATCH_VARS = ['batch_extended_unique_keys', 'batch_simplify_on_unique_key']
 COMMON = [('streaming_parallelism', '4'), ('streaming_simplify_on_unique_key', 'true'),
           ('streaming_preserve_mv_key', 'true'), ('streaming_merge_union_scans', 'true'),
