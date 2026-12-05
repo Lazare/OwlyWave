@@ -32,8 +32,8 @@ use crate::optimizer::plan_node::generic::GenericPlanRef;
 use crate::optimizer::plan_node::{
     LogicalFilter, LogicalPlanRef as PlanRef, LogicalProject, PlanTreeNodeUnary,
 };
-use crate::utils::Condition;
 use crate::optimizer::property::FunctionalDependencySet;
+use crate::utils::Condition;
 
 /// Whether the extended derivations of unique keys and functional dependencies (unions whose
 /// branches a column tells apart, outer joins on a unique side, calls of injective functions,
