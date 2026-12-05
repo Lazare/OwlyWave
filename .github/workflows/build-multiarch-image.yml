@@ -222,7 +222,7 @@ jobs:
           # The entries are compressed by sccache already.
           compression-level: 0
           if-no-files-found: error
-          retention-days: 7
+          retention-days: 3
 
       - uses: actions/upload-artifact@v4
         with:
