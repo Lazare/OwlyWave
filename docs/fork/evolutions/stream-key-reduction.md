@@ -5,7 +5,7 @@
 | Kind | optimizer (stream key of a streaming job), catalog |
 | Branch | `work/keys-stage-b` |
 | Status | prototype |
-| Variables | `streaming_reduce_stream_key` (false) |
+| Variables | `streaming_reduce_stream_key`, `streaming_reduce_stream_key_with_exchange` (false) |
 | Design note | [`streaming-stream-key-reduction.md`](../../dev/src/design/streaming-stream-key-reduction.md) |
 
 ## Summary
@@ -38,6 +38,18 @@ select bid, max(amount), count(*) from (
 before: Materialize(pk: bid) <- HashAgg(bid) <- Exchange <- Project <- Filter <- Expand <- Scan(t)
 after:  Materialize(pk: bid) <- Exchange(bid) <- Project(reduced key: bid) <- Filter <- Expand <- Scan(t)
 ```
+
+## One more exchange, or not
+
+The rows of a view are usually distributed by columns of its old key (the key of the table that
+a projection reads, the branch key of a union). A view keyed by other columns must be distributed
+by them: one more exchange, a shuffle of every change of the view. By default this is not paid:
+the columns that the rows are distributed by are added to the new key (a superset of a stream key
+is one), kept as hidden columns if they were, and the key is left as it is when the result is
+neither narrower nor free of hidden columns. `streaming_reduce_stream_key_with_exchange` accepts
+the exchange. The key asked for by `streaming_preserve_mv_key` (the key of the view without the
+plan reductions, when the operator that gave it is removed) is always used: the exchange by that
+key was already there, below the removed operator.
 
 ## Correctness
 
