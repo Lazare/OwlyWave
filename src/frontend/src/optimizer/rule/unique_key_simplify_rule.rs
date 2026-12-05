@@ -38,10 +38,10 @@ use crate::optimizer::plan_node::{
     LogicalAgg, LogicalFilter, LogicalJoin, LogicalProject, LogicalScan, PlanNodeId,
     PlanTreeNodeBinary, PlanTreeNodeUnary,
 };
-use crate::utils::Condition;
 use crate::optimizer::property::{
     expand_branch_keys_enabled, expand_branches, extended_keys_enabled, union_discriminators,
 };
+use crate::utils::Condition;
 
 /// A set of columns on which no two rows agree. The empty set means at most one row.
 type Key = BTreeSet<usize>;
