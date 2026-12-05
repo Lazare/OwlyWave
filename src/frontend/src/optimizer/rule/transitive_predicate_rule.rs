@@ -18,6 +18,7 @@ use risingwave_common::types::DataType;
 use risingwave_pb::plan_common::JoinType;
 
 use super::column_facts_simplify_rule::column_facts;
+use super::group_key_filter_pushdown::is_infallible;
 use super::prelude::{PlanRef, *};
 use crate::expr::{
     Expr, ExprImpl, ExprRewriter, ExprType, FunctionCall, InputRef, Literal, default_rewrite_expr,
@@ -66,7 +67,9 @@ const MAX_IN_LIST: usize = 64;
 /// Only the keys compared with `=` on columns of the same type are used, and the keys compared with
 /// `IS NOT DISTINCT FROM` when both columns are never `NULL`. Only deterministic predicates are
 /// copied: input references, literals and pure functions, no `now()`, sub-query or user-defined
-/// function. Duplicates and retractions are not a concern: a deterministic row filter keeps or
+/// function; and only predicates that cannot raise an error (`is_infallible`: comparisons, `IN`
+/// lists, null and boolean tests, `AND`, `OR`, `NOT`, `CASE`, `COALESCE`, casts that cannot
+/// fail), since a copy is evaluated on rows of the other side that the original never saw. Duplicates and retractions are not a concern: a deterministic row filter keeps or
 /// drops a row the same way whenever it is inserted or deleted. A predicate is not copied when the
 /// other side already holds it, nor `k IS NOT NULL` (implied by `=`), so applying the rule again
 /// adds nothing: it is applied bottom-up, then predicate pushdown moves the new filters into the
@@ -359,7 +362,14 @@ fn copy_through_keys(
     }
     let mut derived: Vec<ExprImpl> = vec![];
     for predicate in from {
-        if is_not_null_test(predicate) || !respects_column_equality(predicate) {
+        // A copy is evaluated on rows of the other side that the original predicate never saw:
+        // only a predicate that cannot raise an error is copied (`100 / k > 1` is not: it would
+        // fail a batch query in strict mode, or report an error in a streaming job, on a row
+        // that the original plan never evaluated).
+        if is_not_null_test(predicate)
+            || !respects_column_equality(predicate)
+            || !is_infallible(predicate)
+        {
             continue;
         }
         let refs = predicate.collect_input_refs(from_len);

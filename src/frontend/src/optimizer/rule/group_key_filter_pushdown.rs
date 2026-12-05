@@ -94,8 +94,8 @@ fn reads_only_group_columns(expr: &ExprImpl, group: &[usize], schema: &Schema) -
 /// Whether `expr` cannot raise an error: columns, literals, comparisons, `IN` lists, null and
 /// boolean tests, `AND`, `OR`, `NOT`, `CASE`, `COALESCE`, and the casts that cannot fail (to
 /// `varchar` from a type whose text form does not depend on the session, between integers to a
-/// wider one). Conservative: other functions may fail.
-fn is_infallible(expr: &ExprImpl) -> bool {
+/// wider one). Conservative: other functions may fail. Also used by `TransitivePredicateRule`.
+pub(super) fn is_infallible(expr: &ExprImpl) -> bool {
     match expr {
         ExprImpl::InputRef(_) | ExprImpl::Literal(_) => true,
         ExprImpl::FunctionCall(call) => {

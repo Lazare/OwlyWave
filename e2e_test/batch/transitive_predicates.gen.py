@@ -80,6 +80,11 @@ CASES = [
     ('indf_kept', 'id int, sid int',
      f"select o.id, s.sid from (select * from {O} where id > 12) o "
      f"join {S} s on s.order_id is not distinct from o.id"),
+    # A predicate that may raise an error is not copied: `100 / s.order_id` would divide by zero
+    # on the row of `tpb_s` whose `order_id` is 0, which matches no row of `tpb_o`, and fail the
+    # query (strict mode).
+    ('fallible_kept', 'id int, sid int',
+     f"select o.id, s.sid from (select * from {O} where 100 / id > 1) o join {S} s on s.order_id = o.id"),
 ]
 
 out = []
@@ -126,6 +131,8 @@ out.append("""# Differential test of `batch_transitive_predicates`: every query 
 # of queries there and regenerate rather than editing by hand.
 """)
 stmt("SET RW_IMPLICIT_FLUSH TO true")
+# The variable is on by default since rc19: the runs without it turn it off.
+stmt(f"set {VAR} = false")
 stmt("set batch_cost_based_join_ordering = true")
 stmt(f"create table {O} (id int primary key, region varchar, amount int, k numeric, f float8)")
 stmt(f"create table {S} (sid int primary key, order_id int, region varchar, w int, k numeric, f float8)")
@@ -148,7 +155,8 @@ stmt(f"insert into {O} values (1, 'EU', 3, 1.0, -0.0), (11, 'EU', 7, 1.00, 0.0),
      f"(13, 'US', 6, 2, 1), (14, null, 8, null, null), (15, 'EU', null, 1.0, 2), (16, 'A', 2, 3, -0.0)")
 stmt(f"insert into {S} values (1, 11, 'EU', 1, 1.00, 0.0), (2, 11, 'EU', 2, 1.0, -0.0), (3, 12, 'EU', 3, 1.5, 0.5), "
      f"(4, 12, 'US', 4, 1.50, 0.5), (5, 1, 'EU', 5, 1, 0), (6, null, 'EU', 6, null, null), "
-     f"(7, 13, null, 7, 2.0, 1), (8, 16, 'A', 8, 3, 0), (9, 11, 'B', 9, 1.0, 1), (10, 40, 'EU', 10, 9, 9)")
+     f"(7, 13, null, 7, 2.0, 1), (8, 16, 'A', 8, 3, 0), (9, 11, 'B', 9, 1.0, 1), (10, 40, 'EU', 10, 9, 9), "
+     f"(16, 0, 'Z', 16, 0, 0)")
 stmt(f"insert into {S2} values ('EU', 11, 110), ('EU', 12, 120), ('US', 13, 130), ('EU', 1, 10), "
      f"('EU', 15, 150), ('A', 16, 160)")
 stmt(f"insert into {C} values (1, 11, 'c11'), (2, 12, 'c12'), (3, 12, 'c12b'), (4, 1, 'c1'), "
@@ -185,6 +193,7 @@ stmt(f"drop view {EU}")
 for table in (TD, TC, TB, TA, C, S2, S, O):
     stmt(f"drop table {table}")
 stmt("set batch_cost_based_join_ordering = false")
+stmt(f"set {VAR} = true")
 
 open(sys.argv[1], 'w').write("\n".join(out))
 print(len(CASES), 'cases,', sum(1 for o in out if o.startswith(('statement', 'query'))), 'records')
