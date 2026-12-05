@@ -76,6 +76,9 @@ jobs:
       CARGO_PROFILE_TEST_DEBUG: '0'
       # Size limit of the compiler cache; the least recently used entries go first.
       SCCACHE_CACHE_SIZE: 6G
+      # The server keeps its statistics until the end of the job (a link can last more than
+      # the default idle timeout of 10 minutes).
+      SCCACHE_IDLE_TIMEOUT: '0'
       # One branch saves the compiler cache for the next runs: the branches share the tag and
       # most of their dependencies, and an artifact name is unique within a run.
       SAVE_SCCACHE: ${{ matrix.branch == 'selective-barriers' }}
@@ -191,6 +194,8 @@ jobs:
         run: cargo build --locked -p risingwave_cmd_all
 
       - name: Pack the compiler cache
+        # The cache only saves time: failing to save it does not fail the job.
+        continue-on-error: true
         id: sccache_pack
         if: ${{ !cancelled() }}
         run: |
@@ -207,6 +212,8 @@ jobs:
           fi
 
       - name: Save the compiler cache
+        # The cache only saves time: failing to save it does not fail the job.
+        continue-on-error: true
         if: ${{ !cancelled() && env.SAVE_SCCACHE == 'true' && steps.binary.outcome == 'success' }}
         uses: actions/upload-artifact@v4
         with:
