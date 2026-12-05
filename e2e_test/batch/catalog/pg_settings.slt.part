@@ -44,6 +44,7 @@ user batch_extended_unique_keys
 user batch_factor_union_join
 user batch_fold_key_self_join
 user batch_fold_null_contradictions
+user batch_full_outer_join_keys
 user batch_group_key_star_joins
 user batch_hnsw_ef_search
 user batch_inline_values_join
@@ -158,6 +159,7 @@ user streaming_factor_union_join
 user streaming_fold_key_self_join
 user streaming_fold_null_contradictions
 user streaming_force_filter_inside_join
+user streaming_full_outer_join_keys
 user streaming_group_key_star_joins
 user streaming_inline_values_join
 user streaming_join_encoding

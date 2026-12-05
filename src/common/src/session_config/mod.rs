@@ -817,6 +817,20 @@ pub struct SessionConfig {
     #[parameter(default = false, flags = "SESSION_INIT")]
     batch_expand_branch_keys: bool,
 
+    // `full_outer_join_columns` (`*_full_outer_join_keys`).
+    /// For the rules that rely on unique keys and functional dependencies
+    /// (`streaming_simplify_on_unique_key`, `streaming_reduce_group_keys`...): a full outer join
+    /// whose two sides are unique on the columns that it compares is unique on these columns of
+    /// both sides (when one of them is never `NULL`), and on their `coalesce(l.k, r.k)` when the
+    /// condition holds nothing else and no compared pair can be `NULL` on both sides. Defaults to
+    /// false.
+    #[parameter(default = false, flags = "SESSION_INIT")]
+    streaming_full_outer_join_keys: bool,
+
+    /// The same as `streaming_full_outer_join_keys`, for batch queries. Defaults to false.
+    #[parameter(default = false, flags = "SESSION_INIT")]
+    batch_full_outer_join_keys: bool,
+
     // Rule `AggUnionNullBranchRule` (`*_prune_null_union_branches`).
     /// In the plan of a new streaming job, remove the branches of a `UNION ALL` that only feed
     /// `NULL` to the aggregation above (`sum`, `min`, `max`, `count(x)`... ignore them, no
