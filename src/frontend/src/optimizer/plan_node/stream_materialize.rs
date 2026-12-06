@@ -106,7 +106,7 @@ impl StreamMaterialize {
                     .filter(|(_, c)| *c < len)
                     .map(|&(k, c)| (k, self.table.columns[c].column_id()))
                     .collect();
-                (!columns.is_empty()).then(|| ProvenInclusion {
+                (!columns.is_empty()).then_some(ProvenInclusion {
                     table_id: inclusion.table_id,
                     columns,
                     covers: inclusion.covers,

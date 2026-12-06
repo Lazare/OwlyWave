@@ -24,6 +24,7 @@ use risingwave_common::catalog::{
 use risingwave_common::hash::{VnodeCount, VnodeCountCompat};
 use risingwave_common::id::{JobId, SourceId};
 use risingwave_common::util::epoch::Epoch;
+use risingwave_common::util::iter_util::ZipEqFast;
 use risingwave_common::util::sort_util::ColumnOrder;
 use risingwave_connector::source::cdc::external::ExternalCdcTableType;
 use risingwave_pb::catalog::table::{
@@ -845,7 +846,7 @@ fn proven_inclusions_from_protobuf(
             let columns: Vec<(ColumnId, ColumnId)> = inclusion
                 .table_column_ids
                 .iter()
-                .zip(&inclusion.column_ids)
+                .zip_eq_fast(&inclusion.column_ids)
                 .filter(|(_, id)| ids.contains(id))
                 .map(|(&of_table, &of_view)| (ColumnId::new(of_table), ColumnId::new(of_view)))
                 .collect();

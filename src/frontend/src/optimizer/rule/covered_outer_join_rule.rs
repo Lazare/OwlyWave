@@ -822,27 +822,28 @@ fn scan_inclusions(scan: &LogicalScan) -> Inclusions {
     inclusions
 }
 
+/// An inclusion read from the catalog: the relation, the pairs (column of the relation, column of
+/// the view), covers, within.
+type RecordedInclusion = (TableId, Vec<(ColumnId, ColumnId)>, bool, bool);
+
 /// The inclusions between the rows of a scanned materialized view and those of other relations,
 /// as (relation, pairs (column of the relation, column of the view), covers, within): the ones
 /// recorded in the catalog of the view, and the chains of them (the view covers `m`, and `m`
 /// records that it covers `s`: the view covers `s`), followed in the catalog as it is now, so
 /// that a chain never relies on the former query of a view that was altered.
-fn recorded_inclusions(
-    scan: &LogicalScan,
-) -> Vec<(TableId, Vec<(ColumnId, ColumnId)>, bool, bool)> {
+fn recorded_inclusions(scan: &LogicalScan) -> Vec<RecordedInclusion> {
     let table = scan.table();
     if table.proven_inclusions.is_empty() {
         return vec![];
     }
-    let mut result: Vec<(TableId, Vec<(ColumnId, ColumnId)>, bool, bool)> = table
+    let mut result: Vec<RecordedInclusion> = table
         .proven_inclusions
         .iter()
         .map(|i| (i.table_id, i.columns.clone(), i.covers, i.within))
         .collect();
     let session = scan.ctx().session_ctx().clone();
     let reader = session.env().catalog_reader().read_guard();
-    let mut seen: HashSet<(TableId, Vec<(ColumnId, ColumnId)>, bool, bool)> =
-        result.iter().cloned().collect();
+    let mut seen: HashSet<RecordedInclusion> = result.iter().cloned().collect();
     let mut frontier = result.clone();
     for _ in 0..MAX_CHAIN {
         let mut next = vec![];
