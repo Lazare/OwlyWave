@@ -1039,13 +1039,17 @@ impl LogicalPlanRoot {
                     let unreduced = to_stream(&plan)?;
                     // Rows distributed by columns that all hold a constant are on one virtual
                     // node: the exchange by the reduced key is then worth its cost.
-                    let constant_dist = unreduced
-                        .distribution()
-                        .dist_column_indices_opt()
-                        .is_some_and(|dist| {
-                            let constants = message_constant_columns(&plan);
-                            !dist.is_empty() && dist.iter().all(|c| constants.contains(c))
-                        });
+                    // Only with `streaming_mv_distribution_guard`, which accepts an exchange for
+                    // that reason.
+                    let constant_dist =
+                        ctx.session_ctx().config().streaming_mv_distribution_guard()
+                            && unreduced
+                                .distribution()
+                                .dist_column_indices_opt()
+                                .is_some_and(|dist| {
+                                    let constants = message_constant_columns(&plan);
+                                    !dist.is_empty() && dist.iter().all(|c| constants.contains(c))
+                                });
                     if !needs_exchange(&unreduced) && !constant_dist {
                         let dist: Vec<usize> = unreduced
                             .distribution()
@@ -1062,6 +1066,18 @@ impl LogicalPlanRoot {
                             reduced = None;
                             stream_plan = unreduced;
                         }
+                    }
+                }
+                // The preferred key is used whatever the exchange (the operator that gave that key
+                // to the view was below one), except when it brings nothing: neither a narrower
+                // key nor fewer columns.
+                if reduced.as_ref().is_some_and(|r| r.preferred && !r.gain)
+                    && needs_exchange(&stream_plan)
+                {
+                    let unreduced = to_stream(&plan)?;
+                    if !needs_exchange(&unreduced) {
+                        reduced = None;
+                        stream_plan = unreduced;
                     }
                 }
                 if let Some(reduced) = reduced {
@@ -1334,6 +1350,7 @@ impl LogicalPlanRoot {
                 all: true,
                 inputs: union_inputs,
                 source_col: None,
+                extra_stream_key: vec![],
             },
             dist,
         )

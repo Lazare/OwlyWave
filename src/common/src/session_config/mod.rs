@@ -808,13 +808,13 @@ pub struct SessionConfig {
     /// `streaming_merge_union_scans` makes): its flag tells the copies of a row apart, and a
     /// projection above it gets the keys and dependencies of the `UNION ALL` of its branches (a
     /// column that holds a different constant per flag, or a call of an injective function with a
-    /// different constant argument per flag). Defaults to false.
-    #[parameter(default = false, flags = "SESSION_INIT")]
+    /// different constant argument per flag). Defaults to true.
+    #[parameter(default = true, flags = "SESSION_INIT")]
     streaming_expand_branch_keys: bool,
 
     /// The same as `streaming_expand_branch_keys`, for batch queries (with
-    /// `batch_extended_unique_keys`). Defaults to false.
-    #[parameter(default = false, flags = "SESSION_INIT")]
+    /// `batch_extended_unique_keys`). Defaults to true.
+    #[parameter(default = true, flags = "SESSION_INIT")]
     batch_expand_branch_keys: bool,
 
     // `full_outer_join_columns` (`*_full_outer_join_keys`).
@@ -823,12 +823,12 @@ pub struct SessionConfig {
     /// whose two sides are unique on the columns that it compares is unique on these columns of
     /// both sides (when one of them is never `NULL`), and on their `coalesce(l.k, r.k)` when the
     /// condition holds nothing else and no compared pair can be `NULL` on both sides. Defaults to
-    /// false.
-    #[parameter(default = false, flags = "SESSION_INIT")]
+    /// true.
+    #[parameter(default = true, flags = "SESSION_INIT")]
     streaming_full_outer_join_keys: bool,
 
-    /// The same as `streaming_full_outer_join_keys`, for batch queries. Defaults to false.
-    #[parameter(default = false, flags = "SESSION_INIT")]
+    /// The same as `streaming_full_outer_join_keys`, for batch queries. Defaults to true.
+    #[parameter(default = true, flags = "SESSION_INIT")]
     batch_full_outer_join_keys: bool,
 
     // `StreamMaterialize::with_proven_functional_dependencies`, `TableScan::functional_dependency`
@@ -901,6 +901,14 @@ pub struct SessionConfig {
     #[parameter(default = true, flags = "SESSION_INIT")]
     streaming_distributed_union: bool,
 
+    /// With `streaming_distributed_union`, shuffle the inputs of a `UNION ALL` directly by the
+    /// columns that the operator above needs also when they are not all part of the stream key
+    /// of the union: they are added to it (a stream key with more columns is still one). The
+    /// operator above holds these columns in its own key (the group key of an aggregation or a
+    /// top-n, the key of a join). Defaults to true.
+    #[parameter(default = true, flags = "SESSION_INIT")]
+    streaming_distributed_union_widen_key: bool,
+
     // `optimize_below_key_operator` and `StreamMaterialize` (`streaming_preserve_mv_key`).
     /// In the plan of a new streaming job, keep the key that the job would have without the plan
     /// reductions of the other `streaming_*` variables, when it is still a valid key: the
@@ -922,8 +930,8 @@ pub struct SessionConfig {
     /// stored. With `streaming_preserve_mv_key`, an aggregation at the top of the view whose group
     /// key is such a key is no longer kept for the key. Not for sinks. A reduction that would cost
     /// the view one more exchange is not done (see `streaming_reduce_stream_key_with_exchange`).
-    /// Defaults to false.
-    #[parameter(default = false, flags = "SESSION_INIT")]
+    /// Defaults to true.
+    #[parameter(default = true, flags = "SESSION_INIT")]
     streaming_reduce_stream_key: bool,
 
     /// With `streaming_reduce_stream_key`, reduce the key of a materialized view also when its
@@ -938,8 +946,8 @@ pub struct SessionConfig {
     /// In the plan of a new streaming job, a side of a join whose stream key holds, besides its
     /// join columns, only columns fixed to a constant (a table read with `id = 'x'` on its key) is
     /// keyed by its join columns: the join, and the jobs that read a view made of it, no longer
-    /// carry the key columns of that side in their stream key. Defaults to false.
-    #[parameter(default = false, flags = "SESSION_INIT")]
+    /// carry the key columns of that side in their stream key. Defaults to true.
+    #[parameter(default = true, flags = "SESSION_INIT")]
     streaming_reduce_join_stream_key: bool,
 
     // `StreamMaterialize::rewrite_input` (`streaming_mv_distribution_guard`).

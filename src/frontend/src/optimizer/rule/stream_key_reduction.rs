@@ -47,7 +47,7 @@ use risingwave_pb::plan_common::JoinType;
 use super::column_facts_simplify_rule::column_facts;
 use super::never_true_predicate_rule::is_simple_type;
 use super::prelude::PlanRef;
-use crate::expr::{ExprImpl, ExprRewriter, InputRef, message_determined_columns};
+use crate::expr::{Expr, ExprImpl, ExprRewriter, ExprType, InputRef, message_determined_columns};
 use crate::optimizer::optimizer_context::OptimizerContextRef;
 use crate::optimizer::plan_node::generic::GenericPlanRef;
 use crate::optimizer::plan_node::{LogicalProject, PlanTreeNodeBinary, PlanTreeNodeUnary};
@@ -81,6 +81,210 @@ fn determined_inputs(exprs: &[ExprImpl], columns: &Columns, input_len: usize) ->
         determined.union_with(&message_determined_columns(&exprs[column], input_len));
     }
     determined.ones().collect()
+}
+
+/// The two input columns of `coalesce(a, b)`.
+fn is_coalesce_of_two_columns(expr: &ExprImpl) -> Option<(usize, usize)> {
+    let ExprImpl::FunctionCall(call) = expr else {
+        return None;
+    };
+    if call.func_type() != ExprType::Coalesce || call.inputs().len() != 2 {
+        return None;
+    }
+    Some((
+        call.inputs()[0].as_input_ref()?.index(),
+        call.inputs()[1].as_input_ref()?.index(),
+    ))
+}
+
+/// The sets of columns of a logical plan that hold the same value in every message: compared
+/// with `=` by a filter or by the condition of an inner join (simple types, whose equal values
+/// are indistinguishable), through projections of columns and shared sub-plans.
+pub(crate) fn message_equal_columns(plan: &PlanRef) -> Vec<Columns> {
+    fn merge(classes: &mut Vec<Columns>, a: usize, b: usize) {
+        let mut merged = Columns::from([a, b]);
+        classes.retain(|class| {
+            if class.contains(&a) || class.contains(&b) {
+                merged.extend(class.iter().copied());
+                false
+            } else {
+                true
+            }
+        });
+        classes.push(merged);
+    }
+    let schema = plan.schema();
+    let simple = |column: usize| is_simple_type(&schema[column].data_type);
+    if let Some(filter) = plan.as_logical_filter() {
+        let mut classes = message_equal_columns(&filter.input());
+        for conjunct in &filter.predicate().conjunctions {
+            if let Some((a, b)) = conjunct.as_eq_cond()
+                && simple(a.index())
+                && simple(b.index())
+            {
+                merge(&mut classes, a.index(), b.index());
+            }
+        }
+        return classes;
+    }
+    if let Some(share) = plan.as_logical_share() {
+        return message_equal_columns(&share.input());
+    }
+    if let Some(project) = plan.as_logical_project() {
+        // The output columns that are columns of one class of the input, or the same column.
+        let input_classes = message_equal_columns(&project.input());
+        let refs: Vec<Option<usize>> = project
+            .exprs()
+            .iter()
+            .map(|expr| expr.as_input_ref().map(|r| r.index()))
+            .collect();
+        let mut classes: Vec<Columns> = vec![];
+        for (a, ra) in refs.iter().enumerate() {
+            for (b, rb) in refs.iter().enumerate().skip(a + 1) {
+                if let (Some(ra), Some(rb)) = (ra, rb)
+                    && (ra == rb
+                        || input_classes
+                            .iter()
+                            .any(|class| class.contains(ra) && class.contains(rb)))
+                {
+                    merge(&mut classes, a, b);
+                }
+            }
+        }
+        return classes;
+    }
+    if let Some(join) = plan.as_logical_join() {
+        if join.join_type() != JoinType::Inner {
+            return vec![];
+        }
+        let left_len = join.left().schema().len();
+        let mut internal: Vec<Columns> = message_equal_columns(&join.left());
+        internal.extend(
+            message_equal_columns(&join.right())
+                .into_iter()
+                .map(|class| class.into_iter().map(|c| c + left_len).collect()),
+        );
+        let left_schema = join.left().schema().clone();
+        let right_schema = join.right().schema().clone();
+        for (l, r) in join.eq_indexes() {
+            if is_simple_type(&left_schema[l].data_type)
+                && is_simple_type(&right_schema[r].data_type)
+            {
+                merge(&mut internal, l, r + left_len);
+            }
+        }
+        // On the columns that the join outputs.
+        let output_of = |column: &usize| join.output_indices().iter().position(|o| o == column);
+        return internal
+            .into_iter()
+            .map(|class| class.iter().filter_map(output_of).collect::<Columns>())
+            .filter(|class| class.len() > 1)
+            .collect();
+    }
+    vec![]
+}
+
+/// Whether the columns `columns` of a projection of `exprs` over `input` are a valid stream key
+/// because they are the merged columns of a full outer join below (through filters): `coalesce(l.k, r.k)`, or
+/// `coalesce(r.k, l.k)`, for every pair of columns that the join compares. See the design note
+/// (section 11) for the proof; the conditions are:
+///
+/// - the condition of the join holds nothing but `=` between a column of each side;
+/// - the stream key of each side is within its compared columns, up to constant columns: at
+///   every instant, in the actor of a value of the compared columns, at most one row of each
+///   side is live, and two live rows with the same value match;
+/// - no pair can be `NULL` on both sides in two rows without match: a column of the pair is
+///   never `NULL`, or the join compares one pair and a filter above it removes the rows whose
+///   two columns are both `NULL` (the streaming rewrite of a full outer join adds it).
+fn full_outer_join_merged_key(exprs: &[ExprImpl], input: &PlanRef, columns: &Columns) -> bool {
+    let mut node = input.clone();
+    let mut filters = vec![];
+    while let Some(filter) = node.as_logical_filter() {
+        filters.push(filter.predicate().clone());
+        let next = filter.input();
+        node = next;
+    }
+    let Some(join) = node.as_logical_join() else {
+        return false;
+    };
+    if join.join_type() != JoinType::FullOuter {
+        return false;
+    }
+    let (left, right) = (join.left(), join.right());
+    let left_len = left.schema().len();
+    // Only `=` between a column of each side.
+    let mut pairs = vec![];
+    for conjunct in &join.on().conjunctions {
+        let Some((a, b)) = conjunct.as_eq_cond() else {
+            return false;
+        };
+        if !(a.index() < left_len
+            && b.index() >= left_len
+            && is_simple_type(&a.return_type())
+            && a.return_type() == b.return_type())
+        {
+            return false;
+        }
+        pairs.push((a.index(), b.index() - left_len));
+    }
+    if pairs.is_empty() {
+        return false;
+    }
+    // Each side keyed by its compared columns.
+    let keyed_by = |side: &PlanRef, compared: Vec<usize>| {
+        let constants = message_constant_columns(side);
+        side.stream_key().is_some_and(|key| {
+            key.iter()
+                .all(|column| compared.contains(column) || constants.contains(column))
+        })
+    };
+    if !keyed_by(&left, pairs.iter().map(|&(l, _)| l).collect())
+        || !keyed_by(&right, pairs.iter().map(|&(_, r)| r).collect())
+    {
+        return false;
+    }
+    let output_of = |internal: usize| join.output_indices().iter().position(|&o| o == internal);
+    let left_facts = column_facts(&left);
+    let right_facts = column_facts(&right);
+    pairs.iter().all(|&(l, r)| {
+        let (Some(out_l), Some(out_r)) = (output_of(l), output_of(r + left_len)) else {
+            return false;
+        };
+        // The merged column of the pair is among the given columns.
+        let merged = columns.iter().any(|&column| {
+            is_coalesce_of_two_columns(&exprs[column])
+                .is_some_and(|(a, b)| (a, b) == (out_l, out_r) || (a, b) == (out_r, out_l))
+        });
+        // Never `NULL` on both sides in two rows without match.
+        let never_both_null = left_facts.is_non_null(l)
+            || right_facts.is_non_null(r)
+            || (pairs.len() == 1
+                && filters.iter().any(|predicate| {
+                    predicate
+                        .conjunctions
+                        .iter()
+                        .any(|conjunct| is_not_null_of_one_of(conjunct, &[out_l, out_r]))
+                }));
+        merged && never_both_null
+    })
+}
+
+/// Whether `expr` is `c IS NOT NULL` for one of the columns, or an `OR` of such tests: it then
+/// removes the rows in which all the columns are `NULL`.
+fn is_not_null_of_one_of(expr: &ExprImpl, columns: &[usize]) -> bool {
+    let ExprImpl::FunctionCall(call) = expr else {
+        return false;
+    };
+    match call.func_type() {
+        ExprType::IsNotNull => call.inputs()[0]
+            .as_input_ref()
+            .is_some_and(|r| columns.contains(&r.index())),
+        ExprType::Or => call
+            .inputs()
+            .iter()
+            .all(|input| is_not_null_of_one_of(input, columns)),
+        _ => false,
+    }
 }
 
 /// A projection and the projections directly below it as one: its expressions over the input
@@ -122,9 +326,17 @@ fn collapsed_project(plan: &PlanRef) -> Option<(Vec<ExprImpl>, PlanRef)> {
 /// stream key itself is only ever reduced from the answer on the rewritten plan.
 pub(crate) fn key_determined(plan: &PlanRef, columns: &Columns, rewritten: bool) -> bool {
     let constants = message_constant_columns(plan);
+    // A column that holds, in every message, the value of one of the given columns counts as
+    // given (a filter or an inner join condition compares them).
+    let equal = message_equal_columns(plan);
     let covered = |key: &[usize]| {
-        key.iter()
-            .all(|column| columns.contains(column) || constants.contains(column))
+        key.iter().all(|column| {
+            columns.contains(column)
+                || constants.contains(column)
+                || equal.iter().any(|class| {
+                    class.contains(column) && class.iter().any(|other| columns.contains(other))
+                })
+        })
     };
     if rewritten
         && let Some(key) = plan.stream_key()
@@ -152,6 +364,13 @@ pub(crate) fn key_determined(plan: &PlanRef, columns: &Columns, rewritten: bool)
             .collect();
         if selected.is_empty() {
             return false;
+        }
+        // Over a full outer join: its merged columns (design note, section 11).
+        if rewritten
+            && let Some((exprs, below)) = collapsed_project(plan)
+            && full_outer_join_merged_key(&exprs, &below, columns)
+        {
+            return true;
         }
         // Over an `Expand`: the `UNION ALL` of its branches. The columns must tell the branches
         // apart (they then determine the flag) and determine the key in every branch.
@@ -285,6 +504,15 @@ pub(crate) fn key_determined(plan: &PlanRef, columns: &Columns, rewritten: bool)
             && group_key_len > 0
             && covered(&(0..group_key_len).collect::<Vec<_>>());
     }
+    // A top-n that keeps one row per group, a dedup: keyed by the group columns.
+    if let Some(top_n) = plan.as_logical_top_n() {
+        return top_n.limit_attr().max_one_row()
+            && !top_n.group_key().is_empty()
+            && covered(top_n.group_key());
+    }
+    if let Some(dedup) = plan.as_logical_dedup() {
+        return covered(dedup.dedup_cols());
+    }
     false
 }
 
@@ -345,6 +573,8 @@ pub(crate) struct ReducedPlan {
     pub out_fields: FixedBitSet,
     /// Whether the new key is the one that the caller preferred.
     pub preferred: bool,
+    /// Whether the new key is narrower than the old one, or the new plan outputs fewer columns.
+    pub gain: bool,
 }
 
 /// Re-keys the plan of a new materialized view, rewritten for streaming: a projection of its
@@ -399,8 +629,41 @@ pub(crate) fn reduce_top_stream_key(
             .copied()
             .filter(|column| out_fields.contains(*column) && !constants.contains(column))
             .collect();
+        // Without the columns that hold the value of another column of the key (kept before
+        // them, or kept for the distribution).
+        let equal = message_equal_columns(plan);
+        let mut base_without_equal = Columns::new();
+        for &column in &base {
+            let same = |other: &usize| {
+                equal
+                    .iter()
+                    .any(|class| class.contains(&column) && class.contains(other))
+            };
+            if !keep.contains(&column)
+                && (base_without_equal.iter().any(same) || keep.iter().any(same))
+            {
+                continue;
+            }
+            base_without_equal.insert(column);
+        }
+        if !base_without_equal.is_empty() && base_without_equal != base {
+            candidates.push(base_without_equal);
+        }
         if !base.is_empty() {
             candidates.push(base.clone());
+        }
+        // With every visible column that merges two columns (`coalesce(l.k, r.k)` over a full
+        // outer join).
+        if let Some((exprs, _)) = collapsed_project(plan) {
+            let mut merged = base.clone();
+            for &column in &visible {
+                if is_coalesce_of_two_columns(&exprs[column]).is_some() {
+                    merged.insert(column);
+                }
+            }
+            if merged != base {
+                candidates.push(merged);
+            }
         }
         for &column in &visible {
             if !base.contains(&column) && !constants.contains(&column) {
@@ -467,5 +730,6 @@ pub(crate) fn reduce_top_stream_key(
         column_of,
         out_fields: new_out_fields,
         preferred: preferred.is_some_and(|preferred| preferred == new_key),
+        gain: new_key.len() < old_key.len() || kept.len() < plan.schema().len(),
     })
 }
