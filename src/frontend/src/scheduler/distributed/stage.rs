@@ -1104,7 +1104,13 @@ impl StageRunner {
                 expr_context,
                 self.query.spillable_operator_instances(),
                 self.query.spill_on_memory_wait,
-                self.query.compact_shuffle_output,
+                // Never for a stage whose consumer merges its sorted outputs: see
+                // `StageGraph::feeds_ordered_exchange`.
+                self.query.compact_shuffle_output
+                    && !self
+                        .query
+                        .stage_graph
+                        .feeds_ordered_exchange(&self.stage_id),
                 self.query.exchange_buffer_max_bytes,
             )
             .await

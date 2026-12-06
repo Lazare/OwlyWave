@@ -517,6 +517,229 @@ mod tests {
         sender.close(None).await.unwrap();
     }
 
+    /// Reads one input of a merge the way `MergeSortExecutor` does, over a local exchange: the
+    /// next chunk is taken only when the previous one is exhausted.
+    async fn next_merge_chunk(receiver: &mut ChanReceiverImpl) -> Option<Vec<i64>> {
+        let chunk = receiver.recv().await.unwrap()?;
+        let chunk = chunk.into_data_chunk().compact_vis();
+        assert!(chunk.cardinality() > 0);
+        Some(
+            chunk
+                .column_at(0)
+                .as_int64()
+                .iter()
+                .map(|v| v.unwrap())
+                .collect(),
+        )
+    }
+
+    /// A consumer of an ordered exchange: merges the sorted streams of all the producers with
+    /// the reading pattern of `MergeSortExecutor`. It first takes the first chunk of each producer,
+    /// one after the other, then refills a producer as soon as its chunk is exhausted, before it
+    /// can output anything else.
+    async fn merge_receive(mut inputs: Vec<ChanReceiverImpl>) -> Vec<i64> {
+        use std::cmp::Reverse;
+        use std::collections::BinaryHeap;
+
+        let mut current = vec![];
+        let mut heap = BinaryHeap::new();
+        for (input, receiver) in inputs.iter_mut().enumerate() {
+            let chunk = next_merge_chunk(receiver).await;
+            if let Some(chunk) = &chunk {
+                heap.push(Reverse((chunk[0], input, 0)));
+            }
+            current.push(chunk);
+        }
+        let mut output = vec![];
+        while let Some(Reverse((value, input, row))) = heap.pop() {
+            output.push(value);
+            let chunk = current[input].as_ref().unwrap();
+            if row + 1 < chunk.len() {
+                heap.push(Reverse((chunk[row + 1], input, row + 1)));
+            } else {
+                current[input] = next_merge_chunk(&mut inputs[input]).await;
+                if let Some(chunk) = &current[input] {
+                    heap.push(Reverse((chunk[0], input, 0)));
+                }
+            }
+        }
+        output
+    }
+
+    /// How the outputs of the producers of an ordered exchange are bounded.
+    #[derive(Clone, Copy, Debug)]
+    enum Bound {
+        /// Only the chunks per channel.
+        Unbounded,
+        /// The query (or the node) is over its memory limit: one chunk in the channels of a task.
+        OverMemoryLimit,
+        /// `batch_exchange_buffer_max_mb`: a few chunks for all the outputs of a task.
+        SmallByteBound,
+    }
+
+    const PRODUCERS: usize = 8;
+
+    /// Hash shuffles feeding an ordered exchange: `PRODUCERS` producers, each with rows sorted by
+    /// key, send to as many consumers that merge them. Every producer has every key once, and
+    /// one key in 37 `heavy` times, as when the table is distributed by another column.
+    /// Returns whether all the consumers received all their rows, sorted, before the timeout.
+    async fn ordered_exchange_completes(
+        heavy: i64,
+        compact: Option<usize>,
+        channel_size: usize,
+        bound: Bound,
+    ) -> bool {
+        const KEYS: i64 = 3_000;
+        const INPUT_CHUNK: usize = 256;
+
+        let sample = chunk(0, INPUT_CHUNK as i64).estimated_heap_size() as u64;
+        let (limit_bytes, over_limit) = match bound {
+            Bound::Unbounded => (0, false),
+            Bound::OverMemoryLimit => (0, true),
+            Bound::SmallByteBound => (sample * 2, false),
+        };
+        let node = MemoryContext::root(
+            LabelGuardedIntGauge::test_int_gauge::<4>(),
+            if over_limit { 0 } else { u64::MAX },
+        );
+        // Held elsewhere for the whole query: the node stays over its limit.
+        node.force_add(1);
+        let exchange = ExchangeInfo {
+            mode: DistributionMode::Hash as i32,
+            distribution: Some(exchange_info::Distribution::HashInfo(HashInfo {
+                output_count: PRODUCERS as u32,
+                key: vec![0],
+            })),
+        };
+        let rows = (0..PRODUCERS as i64)
+            .map(|producer| {
+                (0..KEYS)
+                    .flat_map(|key| {
+                        let copies = if key % 37 == 5 { heavy } else { 1 };
+                        (0..copies).map(move |copy| (key, copy * PRODUCERS as i64 + producer))
+                    })
+                    .collect::<Vec<_>>()
+            })
+            .collect::<Vec<_>>();
+        let total_rows = rows.iter().map(Vec::len).sum::<usize>();
+        let mut consumer_inputs = (0..PRODUCERS).map(|_| vec![]).collect::<Vec<_>>();
+        let mut producers = vec![];
+        for rows in rows {
+            let (mut sender, receivers) = new_hash_shuffle_channel(
+                &exchange,
+                channel_size,
+                OutputBuffer::new(
+                    MemoryContext::new(
+                        Some(node.clone()),
+                        LabelGuardedIntGauge::test_int_gauge::<4>(),
+                    ),
+                    limit_bytes,
+                ),
+                compact,
+            );
+            for (consumer, receiver) in receivers.into_iter().enumerate() {
+                consumer_inputs[consumer].push(receiver);
+            }
+            producers.push(tokio::spawn(async move {
+                for input in rows.chunks(INPUT_CHUNK) {
+                    let input = DataChunk::new(
+                        vec![
+                            I64Array::from_iter(input.iter().map(|(key, _)| *key)).into_ref(),
+                            I64Array::from_iter(input.iter().map(|(_, value)| *value)).into_ref(),
+                        ],
+                        input.len(),
+                    );
+                    sender.send(input).await.unwrap();
+                }
+                sender.close(None).await.unwrap();
+            }));
+        }
+        let mut consumers = consumer_inputs
+            .into_iter()
+            .map(|inputs| tokio::spawn(merge_receive(inputs)))
+            .collect::<Vec<_>>();
+        let received = tokio::time::timeout(std::time::Duration::from_secs(5), async {
+            for producer in &mut producers {
+                producer.await.unwrap();
+            }
+            let mut received = 0;
+            for consumer in &mut consumers {
+                let rows = consumer.await.unwrap();
+                assert!(rows.is_sorted());
+                received += rows.len();
+            }
+            received
+        })
+        .await;
+        producers.iter().for_each(|task| task.abort());
+        consumers.iter().for_each(|task| task.abort());
+        match received {
+            Ok(received) => {
+                assert_eq!(received, total_rows);
+                true
+            }
+            Err(_) => false,
+        }
+    }
+
+    /// The producers of an ordered exchange send slices (the frontend never asks them to compact
+    /// their output, see `StageGraph::feeds_ordered_exchange`): whenever a producer waits, every
+    /// consumer has all the rows read so far, and the exchange completes whatever bounds its
+    /// outputs, even with a skewed key.
+    #[tokio::test]
+    async fn test_ordered_exchange_with_slices_does_not_deadlock() {
+        for heavy in [1, 300, 3000] {
+            for bound in [
+                Bound::Unbounded,
+                Bound::OverMemoryLimit,
+                Bound::SmallByteBound,
+            ] {
+                for channel_size in [64, 2] {
+                    assert!(
+                        ordered_exchange_completes(heavy, None, channel_size, bound).await,
+                        "deadlock: heavy key {heavy} times, {bound:?}, channel {channel_size}"
+                    );
+                }
+            }
+        }
+    }
+
+    /// Why the producers of an ordered exchange must not compact their output: with a bound
+    /// shared by the outputs of a producer and a skewed key, a producer waits for one consumer
+    /// while it keeps, in a chunk being filled, the rows that another consumer waits for.
+    #[tokio::test]
+    async fn test_compact_mode_can_deadlock_an_ordered_exchange() {
+        assert!(ordered_exchange_completes(300, Some(256), 64, Bound::Unbounded).await);
+        assert!(!ordered_exchange_completes(300, Some(256), 64, Bound::OverMemoryLimit).await);
+        assert!(!ordered_exchange_completes(300, Some(256), 64, Bound::SmallByteBound).await);
+    }
+
+    /// Which combinations deadlock, including channels much shorter than the default 64 chunks.
+    /// Run with `--run-ignored only --no-capture`.
+    #[tokio::test]
+    #[ignore]
+    async fn explore_ordered_exchange_deadlocks() {
+        for heavy in [1, 300, 3000] {
+            for channel_size in [64, 2] {
+                for bound in [
+                    Bound::Unbounded,
+                    Bound::OverMemoryLimit,
+                    Bound::SmallByteBound,
+                ] {
+                    for compact in [None, Some(256)] {
+                        let completes =
+                            ordered_exchange_completes(heavy, compact, channel_size, bound).await;
+                        println!(
+                            "ordered exchange: heavy {heavy}, channel {channel_size}, {bound:?}, \
+                             compact {compact:?}: {}",
+                            if completes { "ok" } else { "DEADLOCK" }
+                        );
+                    }
+                }
+            }
+        }
+    }
+
     /// Prints what the shuffle costs on wide rows: the visibilities of the outputs (one pass
     /// against the former loop over the outputs for each row), sending slices against copying
     /// the rows of each output into chunks of their own, and compacting a slice on the consumer
