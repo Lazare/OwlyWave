@@ -34,7 +34,9 @@ an exchange can hold gigabytes that no budget sees, typically when several heavy
 - `batch_exchange_buffer_max_mb`: the output channels of a task hold at most this many bytes, on top
   of the bound in chunks.
 - `batch_compact_shuffle_output`: the hash shuffle appends each consumer's rows to its own chunk
-  builder and sends full chunks (one copy per row).
+  builder and sends full chunks (one copy per row). Not for the producers of an ordered exchange
+  (`MergeSortExchange`), which always send slices: see
+  [the correction](../corrections/batch-compact-shuffle-ordered-exchange-deadlock.md).
 - Visibilities of shuffle outputs are computed in one pass over the rows.
 
 ## Configuration
@@ -47,6 +49,13 @@ Counts are forced (memory already allocated cannot be refused): a query whose bu
 less room to its spillable operators, which spill. The byte bound only blocks a producer whose
 consumers do not read, like the existing bound in chunks. Results are unchanged.
 
+A consumer that merges sorted inputs reads each producer only when it needs its next chunk, so
+it can leave a producer blocked on a bound shared by its outputs while it waits for another
+producer. This is safe only when a waiting producer has already given every consumer all the
+rows it read, which slices do and the compact mode does not: the compact mode hung such
+exchanges with a skewed key (fixed, see the correction above), and the frontend turns it off for
+them.
+
 ## Status and versions
 
 Candidate: branch based on the rc8 line, not merged into any image.
@@ -58,7 +67,8 @@ and the hash shuffle channel.
 
 ## Limits and risks
 
-Not counted yet: rows gathered by the compact mode, the root stage channel of the frontend, tonic and
+The compact mode is off for the producers of ordered exchanges. Not counted yet: rows gathered by
+the compact mode, the root stage channel of the frontend, tonic and
 HTTP/2 buffers. A holder that adopted its share and drops its slice while others hold the block
 leaves its share uncounted until the block is freed. Touches `DataChunk` in `risingwave_common`.
 

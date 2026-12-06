@@ -196,7 +196,9 @@ counted for its size and keeps the room of its chunk until gRPC takes it.
 **Compact mode (`batch_compact_shuffle_output`, default false).** The hash shuffle appends the rows
 of each output to a chunk builder of its own and sends full chunks: no chunk is pinned by the
 slowest consumer, consumers get full chunks, and the count is exact. Cost: one copy of each row,
-and up to one partial chunk per output gathered in the producer (not counted). Optional and off by default: sharing the block is the common case. The visibilities
+and up to one partial chunk per output gathered in the producer (not counted). Optional and off by default: sharing the block is the common case.
+Never used by the producers of an ordered exchange (`MergeSortExchange`, see "Ordered exchanges"
+below): the frontend creates their tasks without it (`StageGraph::feeds_ordered_exchange`). The visibilities
 of the outputs are now computed in one pass over the rows instead of one pass per output, in both
 modes.
 
@@ -205,6 +207,18 @@ hold at most this many bytes, on top of their bound in chunks: a producer whose 
 waits earlier when its rows are wide. A chunk larger than the whole bound waits for the buffer to
 be empty. The bound is per task and shared by its outputs: like the bound in chunks, it can only
 block a producer whose consumers do not read.
+
+**Ordered exchanges.** A consumer that merges sorted inputs (`MergeSortExecutor`) needs the next
+chunk of every producer before it outputs anything, and takes the next chunk of a producer only
+once it consumed the previous one: it can stop reading a producer while it waits for another one.
+A bound shared by the outputs of a producer (the byte bound, or one chunk in the channels while
+the query is over its limit) then blocks the producer for all its consumers. This is safe as long
+as a waiting producer has already given every consumer all the rows it read, so that the
+consumers do not wait for it in turn: slices of each input chunk, sent to all the outputs after
+a single wait, do that. The compact mode does not (rows wait in a partial chunk of one consumer
+while the producer waits for another consumer), and with a skewed key producers and consumers
+waited for each other forever: hence no compact mode below an ordered exchange
+(`docs/fork/corrections/batch-compact-shuffle-ordered-exchange-deadlock.md`).
 
 **Not counted yet.** The rows gathered by the compact mode, the root stage channel of the frontend
 (`root_stage_channel_size`), the buffers of tonic and HTTP/2.

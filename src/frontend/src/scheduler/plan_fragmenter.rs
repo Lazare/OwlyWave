@@ -943,6 +943,31 @@ impl StageGraph {
         graph
     }
 
+    /// Whether the consumer of the stage merges the sorted outputs of its tasks
+    /// (`MergeSortExchange`). Such a consumer needs the next chunk of every producer before it
+    /// outputs anything, and takes the next chunk of a producer only once it consumed the previous
+    /// one. The producers of such a stage must not use `batch_compact_shuffle_output`: a producer
+    /// that keeps the rows of one consumer in a chunk being filled while it waits for another
+    /// consumer (bounded output channels while its query is over its memory limit, or
+    /// `batch_exchange_buffer_max_mb`) can wait forever for consumers that wait for it, as soon
+    /// as the keys are skewed. Slices of each input chunk sent to all the consumers at once give
+    /// every consumer all the rows read so far whenever the producer waits.
+    pub fn feeds_ordered_exchange(&self, stage_id: &StageId) -> bool {
+        fn reads_ordered(node: &ExecutionPlanNode, stage_id: StageId) -> bool {
+            (node.source_stage_id == Some(stage_id)
+                && matches!(node.node, NodeBody::MergeSortExchange(_)))
+                || node
+                    .children
+                    .iter()
+                    .any(|child| reads_ordered(child, stage_id))
+        }
+        self.parent_edges
+            .get(stage_id)
+            .into_iter()
+            .flatten()
+            .any(|parent| reads_ordered(&self.stages[parent].root, *stage_id))
+    }
+
     #[cfg(test)]
     pub fn parents_for_test(&self, stage_id: &StageId) -> Vec<StageId> {
         self.parent_edges[stage_id].iter().copied().collect()
@@ -1752,5 +1777,78 @@ mod tests {
         assert_eq!(scan_node2.root.source_stage_id, None);
         assert_eq!(1, scan_node2.root.children.len());
         assert!(scan_node2.has_table_scan());
+    }
+
+    /// The producers of a stage whose consumer merges sorted outputs do not compact their hash
+    /// shuffle (see `StageGraph::feeds_ordered_exchange`); the others may.
+    #[test]
+    fn test_feeds_ordered_exchange() {
+        use crate::optimizer::plan_node::PlanNodeId;
+        use crate::scheduler::plan_fragmenter::{ExecutionPlanNode, StageGraph};
+
+        fn node(
+            plan_node_type: BatchPlanNodeType,
+            body: NodeBody,
+            children: Vec<ExecutionPlanNode>,
+            source_stage_id: Option<u32>,
+        ) -> ExecutionPlanNode {
+            ExecutionPlanNode {
+                plan_node_id: PlanNodeId(0),
+                plan_node_type,
+                node: body,
+                schema: vec![],
+                children,
+                source_stage_id: source_stage_id.map(Into::into),
+            }
+        }
+        let exchange = |stage| {
+            node(
+                BatchPlanNodeType::BatchExchange,
+                NodeBody::Exchange(Default::default()),
+                vec![],
+                Some(stage),
+            )
+        };
+        let merge_sort_exchange = |stage| {
+            node(
+                BatchPlanNodeType::BatchExchange,
+                NodeBody::MergeSortExchange(Default::default()),
+                vec![],
+                Some(stage),
+            )
+        };
+        let scan = || {
+            node(
+                BatchPlanNodeType::BatchSeqScan,
+                NodeBody::RowSeqScan(Default::default()),
+                vec![],
+                None,
+            )
+        };
+        // Stage 1: a sort aggregation over the merge of stage 2, joined with stage 3.
+        let join = node(
+            BatchPlanNodeType::BatchHashJoin,
+            NodeBody::HashJoin(Default::default()),
+            vec![
+                node(
+                    BatchPlanNodeType::BatchSortAgg,
+                    NodeBody::SortAgg(Default::default()),
+                    vec![merge_sort_exchange(2)],
+                    None,
+                ),
+                exchange(3),
+            ],
+            None,
+        );
+        let graph = StageGraph::for_test(vec![
+            (0, merge_sort_exchange(1), vec![1]),
+            (1, join, vec![2, 3]),
+            (2, scan(), vec![]),
+            (3, scan(), vec![]),
+        ]);
+        assert!(graph.feeds_ordered_exchange(&1.into()));
+        assert!(graph.feeds_ordered_exchange(&2.into()));
+        assert!(!graph.feeds_ordered_exchange(&3.into()));
+        assert!(!graph.feeds_ordered_exchange(&0.into()));
     }
 }
