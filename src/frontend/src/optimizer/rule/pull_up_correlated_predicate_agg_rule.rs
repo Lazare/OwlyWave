@@ -350,7 +350,7 @@ impl Rule<Logical> for PullUpCorrelatedPredicateAggRule {
             }
         }
         let new_left: PlanRef = if outer_exprs.is_empty() {
-            apply_left.clone()
+            apply_left
         } else {
             let exprs = apply_left
                 .schema()
@@ -360,7 +360,7 @@ impl Rule<Logical> for PullUpCorrelatedPredicateAggRule {
                 .map(|(i, field)| InputRef::new(i, field.data_type()).into())
                 .chain(outer_exprs.iter().cloned())
                 .collect();
-            LogicalProject::new(apply_left.clone(), exprs).into()
+            LogicalProject::new(apply_left, exprs).into()
         };
         let new_left_len = new_left.schema().len();
 
