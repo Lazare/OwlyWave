@@ -2063,6 +2063,24 @@ impl LogicalOptimizer {
                 }
             }
         }
+        // `share_table_scans` (`streaming_share_table_scans`): after the last sharing of
+        // sub-plans, which takes the scans of the copies that it merges, and after the column
+        // pruning and the predicate pushdown, so that the shared scan reads the union of the
+        // columns that are read and keeps the conjuncts that every scan has.
+        if enable_share_plan
+            && ctx.session_ctx().config().streaming_share_table_scans()
+            && !ctx.is_stream_prune_baseline()
+        {
+            let (shared, scans) = share_table_scans(plan);
+            plan = shared;
+            if scans > 0 {
+                ctx.add_stream_prune_rule_applied(scans);
+                if explain_trace {
+                    ctx.trace("Share Table Scans:");
+                    ctx.trace(plan.explain_to_string());
+                }
+            }
+        }
         // Rule `AggUnionNullBranchRule` (`streaming_prune_null_union_branches`): after the final
         // column pruning, which leaves in the branches of a union only the columns that the
         // aggregation above reads, and before `AggGroupKeyReduceRule`. On demand only. The scans

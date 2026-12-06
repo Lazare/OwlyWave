@@ -3725,6 +3725,56 @@ simple: left for later.
   (15 queries materialized with and without the variables, compared with each other and with the
   batch query) and `e2e_test/batch/broadcast_cross_join` (five provably small cases added).
 
+### ST. Scans of the same table shared in one job (added on 2026-12-06, done on the branch)
+
+Variable `streaming_share_table_scans` (default false), pass `share_table_scans`
+(`rule/table_scan_share.rs`).
+
+```text
+Join                          Join
+├─Scan(t, [a, b], b > 1)      ├─Project(a, b) <- Filter(b > 1) <- Share ─┐
+└─Agg                    =>   └─Agg                                      ├─ Scan(t, [a, b, c])
+  └─Scan(t, [a, c])             └─Project(a, c) <- Share ────────────────┘
+```
+
+- **What.** The scans of one table in a job (same table, same kind of database read, same scan
+  stream key) become one scan of the union of their columns under a share. The conjuncts that
+  every scan has stay in the shared scan; the others become a filter of their reader, above the
+  share and below its projection.
+- **Size threshold.** Only a table whose stored size (key and value bytes of the storage
+  statistics, read from the catalog of the frontend when the job is planned) reaches
+  `streaming_share_table_scans_min_mb` (100): the fragment that a share adds is not worth the
+  backfill of a small table. Unknown size: not shared. 0: every table. Each decision is logged
+  and is a notice of the statement.
+- **Not merged.** A scan `FOR SYSTEM_TIME AS OF`; a scan that is already the input of a share; a
+  scan whose predicate reads the first primary key column (it may be read by a range of keys)
+  unless every scan of the group has the same predicate.
+- **Exact.** A share gives every reader the stream of its input at the same epochs; a projection
+  and a row filter of a reader commute with it. The backfill type is that of the job for every
+  scan, so the shared scan is the scan that each reader had, wider.
+- **Stage.** After `share_widened_subplans` and `share_identical_subplans`, which take the scans
+  of the copies that they merge, and after the last column pruning and predicate pushdown: the
+  shared scan reads exactly the columns that its readers read. The share is a `LogicalShare`:
+  the column pruning and the pushdown that follow treat it as the existing shares.
+- **Cost.** One backfill instead of `k`: one read of the snapshot, one backfill state, one
+  stream of the changes of the table from its fragment. Against it: a share is a fragment
+  boundary, so the shared scan runs in a fragment of its own and each reader reads it through a
+  no-shuffle exchange (in the fragment of the reader when it does not shuffle, in a fragment
+  with its projection and filter when it does); the scan reads the union of the columns; a
+  filter of one reader no longer runs in the fragment of the scan. Measured on a planner replay
+  of a few hundred jobs: about a fifth of the jobs change, about one scan in seven is removed,
+  fragments grow by about 5 % (one per shared table, in every job that changes), joins,
+  aggregations and plan exchanges are unchanged.
+- **Default.** False: more fragments in every job where it fires, so not a gain in every case.
+  It is the trade that `share_identical_subplans` declines for a bare scan.
+- **Not measured.** The locality backfill (a locality provider above a share, an index scan
+  chosen for one reader).
+- Tests: planner tests `share_table_scans.yaml` (declared sizes over and under the threshold,
+  no statistics; with a threshold of 0: a self join, a filtered and an aggregated read,
+  common and own conjuncts, three reads; kept: a read by primary key, a temporal join, a single
+  read); differential test `e2e_test/streaming/share_table_scans` (8 queries, one over a view
+  that shares its scans).
+
 ## Not for now: sharing between materialized views
 
 Decision of 2026-11-25: too large for now.

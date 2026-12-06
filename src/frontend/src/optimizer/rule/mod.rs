@@ -263,6 +263,9 @@ mod stacked_agg_merge_rule;
 pub use stacked_agg_merge_rule::*;
 mod identical_subplan_share;
 pub use identical_subplan_share::*;
+// Scans of the same table shared in one job (`streaming_share_table_scans`).
+mod table_scan_share;
+pub use table_scan_share::*;
 // Per-row evaluation of lateral set-returning functions (`streaming_unnest_lateral_functions`).
 mod lateral_table_function_rule;
 pub use lateral_table_function_rule::*;
