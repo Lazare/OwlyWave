@@ -187,6 +187,18 @@ A new default only reaches a **new cluster**: the meta node stores every session
 startup and the stored value wins over the built-in default, so a cluster that already ran an
 earlier image keeps `false` until `ALTER SYSTEM SET <variable> = true` (or `= DEFAULT`).
 
+#### Added after rc19
+
+Off by default:
+
+- `streaming_reduce_covered_outer_joins`, `batch_reduce_covered_outer_joins`
+  ([outer joins whose preserved rows all match](evolutions/covered-outer-joins.md)): exact, and the
+  plan only loses state and rows (a join type, and infallible conjuncts moved below the join).
+  But a materialized view created with the streaming variable on records inclusions in its
+  catalog, and `ALTER MATERIALIZED VIEW .. AS` is then refused on it while other objects read it
+  (their plans may rely on the inclusions; the view must be recreated). A restriction of a user
+  action is not a gain without compromise, so the variables stay off.
+
 ## Index
 
 Kinds: feature, engine, optimizer rule, operations, tooling. Statuses: **integrated** (in a `fork/*`
@@ -238,6 +250,7 @@ in any image), **in progress** (no published code).
 | [Unique keys through the branches of an `Expand`](evolutions/expand-branch-keys.md) | optimizer rule | `work/keys-expand-discriminator` | prototype in rc18 | `streaming_expand_branch_keys`, `batch_expand_branch_keys` (true: derive keys only; inert while `*_extended_unique_keys` is off) |
 | [Unique keys of full outer joins](evolutions/full-outer-join-keys.md) | optimizer rule | `work/keys-full-outer-join` | prototype in rc18 | `streaming_full_outer_join_keys`, `batch_full_outer_join_keys` (true: derive keys only) |
 | [Functional dependencies of materialized views in the catalog](evolutions/mv-functional-dependencies.md) | optimizer rule, catalog | `work/keys-catalog-fds` | prototype in rc18 | `streaming_mv_functional_dependencies`, `batch_mv_functional_dependencies` (false: the recorded facts of a view are not refreshed in the jobs that read it when its query is replaced) |
+| [Outer joins whose preserved rows all match](evolutions/covered-outer-joins.md) | optimizer rule, catalog | `work/left-join-coverage-and-restriction` | prototype | `streaming_reduce_covered_outer_joins`, `batch_reduce_covered_outer_joins` (false: new catalog fact; once recorded, `ALTER MATERIALIZED VIEW .. AS` is refused on a view that other objects read) |
 | [Reduced stream key of materialized views](evolutions/stream-key-reduction.md) | optimizer rule, catalog | `work/keys-stage-b` | prototype | `streaming_reduce_stream_key` (true: never a wider key, never more columns, never one more exchange), `streaming_reduce_stream_key_with_exchange` (false: one more exchange for a narrower key) |
 | [Stream key of a join whose side is read by a constant key](evolutions/join-stream-key-constants.md) | optimizer rule | `work/keys-r4` | prototype | `streaming_reduce_join_stream_key` (true: same message classes, only removes key columns) |
 | [Union inputs shuffled once by a key outside the stream key](evolutions/distributed-union-widen-key.md) | optimizer rule | `work/keys-extend` | prototype | `streaming_distributed_union_widen_key` (true: one exchange and one fragment fewer per union, nothing added) |

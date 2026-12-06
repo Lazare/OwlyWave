@@ -229,6 +229,10 @@ pub use exists_subquery_simplify_rule::*;
 // Rule `OuterJoinReduceRule` (`batch_reduce_outer_joins`, `streaming_reduce_outer_joins`).
 mod outer_join_reduce_rule;
 pub use outer_join_reduce_rule::*;
+// Rule `CoveredOuterJoinRule` (`batch_reduce_covered_outer_joins`,
+// `streaming_reduce_covered_outer_joins`).
+mod covered_outer_join_rule;
+pub use covered_outer_join_rule::*;
 // Rule `NullKeyJoinRule` (`batch_simplify_null_join_keys`, `streaming_simplify_null_join_keys`).
 mod null_key_join_rule;
 pub use null_key_join_rule::*;
@@ -497,6 +501,7 @@ macro_rules! for_all_rules {
             , { NullSafeEqToEqRule }
             , { ExistsSubquerySimplifyRule }
             , { OuterJoinReduceRule }
+            , { CoveredOuterJoinRule }
             , { NullKeyJoinRule }
             , { NarrowValueAggRule }
             , { NarrowValuePushRule }

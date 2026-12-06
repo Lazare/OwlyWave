@@ -663,6 +663,24 @@ pub struct SessionConfig {
     #[parameter(default = true, flags = "SESSION_INIT")]
     batch_reduce_outer_joins: bool,
 
+    // Rule `CoveredOuterJoinRule`, `StreamMaterialize::with_proven_inclusions`.
+    /// In the plan of a new streaming job, turn an outer join into an inner join (a full join
+    /// into a left or right join) when every row of its preserved side is proven to match: the
+    /// condition only compares, with `=`, columns never `NULL` of the preserved side that hold
+    /// the values of a row of a relation with columns of the other side that hold these values
+    /// for every row of that relation (`t LEFT JOIN x ON t.id = x.id` where the materialized
+    /// view `x` is built from `t` with left joins). The predicates above the join on the columns
+    /// of `x` are then pushed below it. Also records in the catalog of a new materialized view
+    /// the inclusions proven between its rows and those of the relations that it reads (planning
+    /// metadata, like its cardinality), which the rule relies on. Defaults to false.
+    #[parameter(default = false, flags = "SESSION_INIT")]
+    streaming_reduce_covered_outer_joins: bool,
+
+    /// The same as `streaming_reduce_covered_outer_joins`, for batch queries, with the inclusions
+    /// recorded in the catalog of the materialized views. Defaults to false.
+    #[parameter(default = false, flags = "SESSION_INIT")]
+    batch_reduce_covered_outer_joins: bool,
+
     // Rule `ValuesJoinInlineRule`.
     /// In the plan of a new streaming job, replace a join with a small relation of constant rows
     /// (`VALUES` of at most 64 rows) with a filter (`IN` list) and a projection (`CASE`) of the

@@ -966,6 +966,33 @@ impl LogicalPlanRoot {
                 };
                 ctx.set_proven_non_null_columns(proven_non_null);
 
+                // Fork: the inclusions between the rows of the output and those of the relations
+                // that the plan scans, for the same catalog. Not with `EMIT ON WINDOW CLOSE` or
+                // for a view refreshed periodically (`refresh.interval.sec`), whose rows are
+                // output later than the epoch of their inputs.
+                let proven_inclusions = if ctx
+                    .session_ctx()
+                    .config()
+                    .streaming_reduce_covered_outer_joins()
+                    && !emit_on_window_close
+                    && matches!(ctx.with_options().refresh_interval_sec(), Ok(None))
+                {
+                    proven_inclusions(&optimized_plan.plan)
+                        .into_iter()
+                        .filter_map(|mut inclusion| {
+                            inclusion.columns = inclusion
+                                .columns
+                                .into_iter()
+                                .filter_map(|(k, c)| Some((k, out_col_change.try_map(c)?)))
+                                .collect();
+                            (!inclusion.columns.is_empty()).then_some(inclusion)
+                        })
+                        .collect()
+                } else {
+                    vec![]
+                };
+                ctx.set_proven_inclusions(proven_inclusions);
+
                 optimized_plan.required_dist =
                     out_col_change.rewrite_required_distribution(&optimized_plan.required_dist);
                 optimized_plan.required_order = out_col_change
@@ -1114,6 +1141,19 @@ impl LogicalPlanRoot {
                         ctx.proven_non_null_columns()
                             .into_iter()
                             .filter_map(|c| mapping.try_map(c))
+                            .collect(),
+                    );
+                    ctx.set_proven_inclusions(
+                        ctx.proven_inclusions()
+                            .into_iter()
+                            .filter_map(|mut inclusion| {
+                                inclusion.columns = inclusion
+                                    .columns
+                                    .into_iter()
+                                    .filter_map(|(k, c)| Some((k, mapping.try_map(c)?)))
+                                    .collect();
+                                (!inclusion.columns.is_empty()).then_some(inclusion)
+                            })
                             .collect(),
                     );
                     if explain_trace {
@@ -1491,7 +1531,8 @@ impl LogicalPlanRoot {
         Ok(materialize
             .with_proven_unique_keys(&ctx.proven_unique_keys())
             .with_proven_functional_dependencies(&ctx.proven_functional_dependencies())
-            .with_proven_non_null_columns(&ctx.proven_non_null_columns()))
+            .with_proven_non_null_columns(&ctx.proven_non_null_columns())
+            .with_proven_inclusions(&ctx.proven_inclusions()))
     }
 
     /// Optimize and generate a create index plan.
