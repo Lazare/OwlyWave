@@ -42,6 +42,7 @@
 use std::collections::BTreeSet;
 
 use fixedbitset::FixedBitSet;
+use risingwave_common::util::recursive::{self, Recurse};
 use risingwave_pb::plan_common::JoinType;
 
 use super::column_facts_simplify_rule::column_facts;
@@ -101,6 +102,11 @@ fn is_coalesce_of_two_columns(expr: &ExprImpl) -> Option<(usize, usize)> {
 /// with `=` by a filter or by the condition of an inner join (simple types, whose equal values
 /// are indistinguishable), through projections of columns and shared sub-plans.
 pub(crate) fn message_equal_columns(plan: &PlanRef) -> Vec<Columns> {
+    // A deep plan is walked on a stack that grows as needed.
+    recursive::tracker!().recurse(|_| message_equal_columns_inner(plan))
+}
+
+fn message_equal_columns_inner(plan: &PlanRef) -> Vec<Columns> {
     fn merge(classes: &mut Vec<Columns>, a: usize, b: usize) {
         let mut merged = Columns::from([a, b]);
         classes.retain(|class| {
@@ -325,6 +331,11 @@ fn collapsed_project(plan: &PlanRef) -> Option<(Vec<ExprImpl>, PlanRef)> {
 /// decides whether an operator is kept for the key that it gives (`key_operator_guard`); the
 /// stream key itself is only ever reduced from the answer on the rewritten plan.
 pub(crate) fn key_determined(plan: &PlanRef, columns: &Columns, rewritten: bool) -> bool {
+    // A deep plan is walked on a stack that grows as needed.
+    recursive::tracker!().recurse(|_| key_determined_inner(plan, columns, rewritten))
+}
+
+fn key_determined_inner(plan: &PlanRef, columns: &Columns, rewritten: bool) -> bool {
     let constants = message_constant_columns(plan);
     // A column that holds, in every message, the value of one of the given columns counts as
     // given (a filter or an inner join condition compares them).

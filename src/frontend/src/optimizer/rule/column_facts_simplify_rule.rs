@@ -16,6 +16,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use risingwave_common::catalog::ColumnDesc;
 use risingwave_common::types::{DataType, Datum, DefaultOrd, ScalarImpl};
+use risingwave_common::util::recursive::{self, Recurse};
 use risingwave_common::util::value_encoding::DatumFromProtoExt;
 use risingwave_expr::aggregate::{AggType, PbAggKind};
 use risingwave_pb::plan_common::JoinType;
@@ -362,7 +363,9 @@ fn column_facts_inner(plan: &PlanRef, memo: &mut HashMap<PlanNodeId, ColumnFacts
     if let Some(facts) = memo.get(&plan.id()) {
         return facts.clone();
     }
-    let facts = derive_column_facts(plan, memo);
+    // A deep plan (a long chain of joins) is walked on a stack that grows as needed: the facts
+    // are also asked for from deep inside other walks of the plan.
+    let facts = recursive::tracker!().recurse(|_| derive_column_facts(plan, memo));
     memo.insert(plan.id(), facts.clone());
     facts
 }

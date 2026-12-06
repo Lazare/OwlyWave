@@ -28,9 +28,10 @@ its match, or padded with `NULL`s. Write `l.K` and `r.K` for the compared column
   the compared pairs must be in the key (`l.a = r.a AND l.b = r.b`: `coalesce(l.a, r.a)` alone is
   not one).
 
-The join node gets the first key (and the dependency: these columns determine every column); a
-projection over the join (through filters) that outputs `coalesce(l.k, r.k)` or
-`coalesce(r.k, l.k)` for every pair gets the second one. The rules that rely on keys then apply:
+The join gets the first key; a projection over the join (through filters) that outputs
+`coalesce(l.k, r.k)` or `coalesce(r.k, l.k)` for every pair gets the second one. Both are
+derived when a rule asks for the keys of a plan, not when the nodes are built (a query with a
+long chain of full outer joins is planned as before). The rules that rely on keys then apply:
 an aggregation or a `DISTINCT` grouped by the merged column becomes a projection
 (`*_simplify_on_unique_key`), group keys are reduced (`*_reduce_group_keys`), a second full outer
 join on the merged column is recognised in turn.

@@ -24,6 +24,7 @@ use std::collections::{BTreeSet, HashMap};
 
 use fixedbitset::FixedBitSet;
 use risingwave_common::types::DataType;
+use risingwave_common::util::recursive::{self, Recurse};
 use risingwave_expr::aggregate::{AggType, PbAggKind};
 use risingwave_expr::window_function::WindowFuncKind;
 use risingwave_pb::plan_common::JoinType;
@@ -69,7 +70,8 @@ fn unique_keys(plan: &PlanRef, memo: &mut HashMap<PlanNodeId, Vec<Key>>) -> Vec<
     if let Some(keys) = memo.get(&plan.id()) {
         return keys.clone();
     }
-    let mut keys = derive_unique_keys(plan, memo);
+    // A deep plan (a long chain of joins) is walked on a stack that grows as needed.
+    let mut keys = recursive::tracker!().recurse(|_| derive_unique_keys(plan, memo));
     // A column that holds the same value in every row does not tell two rows apart: a table read
     // with `id = 7` on its key holds at most one row.
     let constants = column_facts(plan).constant_columns();
@@ -710,24 +712,6 @@ fn full_outer_join_columns(
     })
 }
 
-/// Fork: the key of a full outer join made of its compared columns of both sides, as output
-/// columns of the join, if it is one (see [`full_outer_join_columns`]) and the join outputs them
-/// all. For the functional dependencies of the join.
-pub(crate) fn full_outer_join_pair_key(
-    left: &PlanRef,
-    right: &PlanRef,
-    on: &Condition,
-    output_indices: &[usize],
-) -> Option<Vec<usize>> {
-    let columns = full_outer_join_columns(left, right, on, &mut HashMap::new())
-        .filter(|columns| columns.pair_is_key)?;
-    columns
-        .pair_key(left.schema().len())
-        .into_iter()
-        .map(|internal| output_indices.iter().position(|&o| o == internal))
-        .collect()
-}
-
 /// Fork: the output columns of a projection of `exprs` over `input` that are together a key
 /// because `input` is, below filters, a full outer join and they are the `coalesce(l.k, r.k)`
 /// (or `coalesce(r.k, l.k)`: the values are the same when both are set) of every pair of columns
@@ -771,15 +755,6 @@ fn full_outer_join_coalesce_key(
             })
         })
         .collect()
-}
-
-/// [`full_outer_join_coalesce_key`], for the functional dependencies of the projection.
-pub(crate) fn full_outer_join_coalesce_key_of(
-    exprs: &[ExprImpl],
-    input: &PlanRef,
-) -> Option<Vec<usize>> {
-    full_outer_join_coalesce_key(exprs, input, &mut HashMap::new())
-        .map(|key| key.into_iter().collect())
 }
 
 /// Removes an outer join whose optional side is not used and can not multiply the rows of the
