@@ -3892,42 +3892,108 @@ the proven inclusions do not yet remove a join whose optional side is not read.
   backfill and after rounds of inserts, updates and deletes of both sides, emptied tables; the
   refused `ALTER`, and the accepted one followed by a new job that is not reduced).
 
-### RB. Restricting the optional side of a left join to the rows that read it (examined on 2026-12-06, not done)
+### RB. Restricting the optional side of a left join to the rows that read it (added on 2026-12-06, done on the branch)
+
+Variable `streaming_restrict_optional_side` (default false), pass `restrict_optional_sides`
+(`rule/restrict_optional_side.rs`), estimates from `optimizer/selectivity_estimator.rs`.
 
 ```text
-SELECT p.id, CASE WHEN p.status = 'partial' THEN r.total ELSE p.amount END
-FROM p LEFT JOIN (SELECT id, sum(x) AS total FROM p2, unnest(p2.items) ... GROUP BY id) r ON p.id = r.id
+SELECT p.id, CASE WHEN p.status = 'partial' THEN r.kept ELSE p.items END
+FROM p LEFT JOIN (SELECT q.id, jsonb_agg(e) AS kept FROM q, jsonb_array_elements(q.items) AS e GROUP BY q.id) r
+  ON p.id = r.id
 WHERE p.status <> 'partial' OR r.id IS NOT NULL
+
+Join(LeftOuter, p.id = r.id)               Join(LeftOuter, p.id = r.id)
+├─p                                        ├─Share(p)
+└─Agg(group by id)                   =>    └─Agg(group by id)
+  └─ProjectSet                               └─ProjectSet
+    └─Scan(q)                                  └─Join(LeftSemi, q.id = k.id)
+                                                 ├─Scan(q)
+                                                 └─Project(id) as k
+                                                   └─Filter(ρ)
+                                                     └─Share(p)
 ```
 
-The columns of `r` are read only for the rows of `p` with `status = 'partial'`: in a `CASE`
-branch, and in a disjunction whose other term is true for the other rows. The rewrite restricts
-`r` to the keys of these rows with a semi join `r ⋉ σ_ρ(p)` on the join key, pushed below the
-aggregation (the key is its group key) and the `ProjectSet` down to the scan.
+The columns of `r` are read only for the rows of `p` with `status = 'partial'`, but every row of
+`q` is exploded and aggregated. The rewrite restricts the scan of `q` to the keys of the rows of
+`p` that read `r`.
 
-- **Read condition.** For each expression that reads `r`: `CASE WHEN c THEN f(r) ELSE g END`
-  reads it when `c IS TRUE`; a conjunct `d OR f(r)` when `d IS NOT TRUE`; `d AND f(r)` when
-  `d IS NOT FALSE`; `coalesce(e, f(r))` when `e IS NULL`. `ρ` is the disjunction of the read
-  conditions of all the uses up to the node where the columns of `r` stop (three-valued: the
-  example gives `status = 'partial' OR status IS NULL`). A column of `r` that leaves the region
-  unguarded forbids the rewrite.
-- **Exact** when `r` is unique on the join key (otherwise the join also multiplies the rows
-  that do not read `r`): a row of `p` outside `ρ` gets the same values whether it matches or
-  not, and one inside `ρ` keeps its match.
-- **Cost.** The semi join keeps in its state every row of the restricted scan (to output it
-  when its key enters `σ_ρ(p)`), and a second copy of the sub-plan of `p` feeds it. The gain is
-  the state and the work of the operators above the scan for the rows outside `ρ`. Neither side
-  is bounded by the other: with `ρ` true for most rows it is a pure overhead. The only sub-case
-  without a new state is `ρ` reading only columns of the very table that the scan of `r` reads,
-  joined on its key (the semi join is then a filter of that scan); it does not cover the observed
-  case, whose `ρ` reads another relation.
-- **Decision.** Not implemented: a heuristic whose gain depends on the selectivity of `ρ`, which
-  the planner does not know in a streaming job, and which adds operators to the plan. A diagnostic
-  on a sample workload of a few hundred jobs and several hundred left joins: a few dozen left
-  joins (under a tenth) have an optional side read only under a guard on the preserved side;
-  fewer than ten of them have an optional side that is an aggregation unique on the join key,
-  about half of these over a `ProjectSet`. The one known to gain was rewritten by hand in its
-  model. To be reconsidered with learned selectivities (BF), default off.
+- **Read condition `ρ`.** The chain of projections and filters above the join is read
+  bottom-up; a column is free (reads nothing of `r`), raw (reads it without a guard) or guarded.
+  `CASE WHEN c THEN f(r) .. END` with free conditions and a free `ELSE` adds `c IS TRUE` to `ρ`
+  for each branch that reads `r`; a conjunct `d OR f(r)` of a filter with a free `d` adds
+  `d IS NOT TRUE`. A raw column that leaves the chain or a raw conjunct forbids the rewrite. `ρ`
+  is the `OR` of what was added (three-valued: the example gives `status = 'partial'` or
+  `status IS NULL`). It may be true on more rows than those that reach the branch (a `CASE`
+  with an earlier branch): restricting to more keys is exact too.
+- **Exact.** The optional side must be an aggregation grouped by exactly the join columns, below
+  projections and filters: each row of `p` matches at most one row, so the join outputs it once
+  with or without its match. Where `ρ` is not `TRUE` no expression of the chain depends on the
+  columns of `r`, so losing the match changes nothing; where it is `TRUE` the key is among the
+  keys kept. The semi join on the group key commutes with the aggregation (whole groups), with
+  projections, filters, a `ProjectSet` (the key is repeated on the rows of an input row) and the
+  preserved side of an inner or left join: it is pushed below them, and placed above the first
+  node that it does not cross. `ρ` is deterministic and was already evaluated on every row of
+  `p` by the original plan. The two readers of `p` share one sub-plan.
+- **Cost, per row of the restricted input** (widths `w` in bytes from the data types, 256 for a
+  type without a bound; `s` the selectivity of `ρ`):
+  - added: the semi join keeps every row of its left input, `w_in`, and the keys that pass,
+    `s * w_key`;
+  - saved: `(1 - s) * w_saved`, with `w_saved` the sum over the stateful operators between the
+    semi join and the left join, the right side of the left join included: for a join the row of
+    its preserved input, for an aggregation its group key plus 16 bytes per call, or its input
+    row when a call keeps its input rows (anything but `count` and `sum`). Each is counted once
+    per row of the restricted input: the explosion factor of a `ProjectSet` is not known and
+    taken as 1, which under-estimates the saving.
+  - **Condition:** `s <= max_selectivity` and `(1 - s) * w_saved > w_in + s * w_key`.
+  The model counts state only. It refuses a count over an exploded wide column (the semi join
+  would keep the wide column to save a counter) and accepts the observed shape (the elements are
+  kept by an aggregation and a join above the explosion).
+- **Estimate of `s`.** `ρ` must read columns that come from one scanned relation (the within
+  inclusions of CO say which); its selectivity over that relation stands for its selectivity
+  over `p`, which assumes that the joins of `p` do not skew it. Sources, in order:
+  1. `streaming_restrict_optional_side_assumed_selectivity_percent`, when set (no query);
+  2. an exact probe: one batch query `count(*) FILTER (WHERE ρ), count(*)` over the relation at
+     the current snapshot, when the storage statistics (`rw_table_stats`) give at most
+     `selectivity_probe_max_rows` rows (5 000 000), cancelled after
+     `selectivity_probe_timeout_ms` (2 000);
+  3. the selectivity learned by the batch cardinality feedback (BF step 2) for the same relation
+     and predicate up to its constants: possibly from other constants or older data, hence last;
+  4. none: the rule does not fire.
+  A relation over the row budget is not probed: a sample of virtual nodes needs a hook in the
+  batch query scheduler that is not written. A failed or timed-out probe gives no estimate and never
+  fails the statement. Each resolution is logged (`selectivity estimate for a streaming plan`:
+  source, selectivity, rows, elapsed time), and the decision is a notice of `CREATE` and
+  `EXPLAIN` with both sides of the cost condition.
+- **Two passes.** Planning is synchronous. The view is planned once; the pass asks the estimator,
+  which registers a request when it has no answer. Only when requests were registered does the
+  handler resolve them and plan again (`handle_create_mv_bound`; `EXPLAIN CREATE MATERIALIZED
+  VIEW` plans once more to find them). Without the variable, or without a candidate, nothing
+  changes: one planning, no query. Sinks and indexes are planned once: the rule fires for them
+  only with a declared selectivity.
+- **Frozen decision.** The estimate holds when the job is created. If the selectivity later
+  grows to 1, the plan does the work of the original plan plus the semi join: its state
+  (`w_in + w_key` per row) and one more exchange of the keys. The result stays exact for every
+  selectivity (the differential test declares 1 % on a relation where 80 % of the rows read the
+  optional side).
+- **Default.** False: a trade of one state for others decided on an estimate, not a gain in
+  every case. `streaming_restrict_optional_side_max_selectivity_percent` (10) bounds the
+  selectivity for which it fires.
+- **Diagnostic on a sample workload** of a few hundred jobs and several hundred left joins: a few
+  dozen left joins (under a tenth) have an optional side read only under a guard on the
+  preserved side; fewer than ten of them have an optional side that is an aggregation unique on
+  the join key, about half of these over a `ProjectSet`.
+- **Not done.** Guards in `AND` or `COALESCE`; a guard over several relations; an optional side
+  that is unique without being an aggregation; the sample of virtual nodes; a selectivity
+  re-examined after creation.
+- Tests: planner tests `restrict_optional_side.yaml` (declared selectivity: guards in a `CASE`
+  and in a filter, a preserved side that is a join; kept: a selectivity over the limit, no
+  estimate, a saved state smaller than the added one, a read without a guard or in the `ELSE`
+  branch, an optional side that is not unique); differential test
+  `e2e_test/streaming/restrict_optional_side` (probes on tables where few and where most rows
+  read the optional side, the number of state tables telling whether the rule fired, a guard on a
+  joined relation, a declared selectivity that the data contradict; rounds of updates of the
+  guard, inserts, deletes, emptied tables).
 
 ## Not for now: sharing between materialized views
 

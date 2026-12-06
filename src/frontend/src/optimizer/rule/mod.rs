@@ -233,6 +233,9 @@ pub use outer_join_reduce_rule::*;
 // `streaming_reduce_covered_outer_joins`).
 mod covered_outer_join_rule;
 pub use covered_outer_join_rule::*;
+// `restrict_optional_sides` (`streaming_restrict_optional_side`).
+mod restrict_optional_side;
+pub use restrict_optional_side::*;
 // Rule `NullKeyJoinRule` (`batch_simplify_null_join_keys`, `streaming_simplify_null_join_keys`).
 mod null_key_join_rule;
 pub use null_key_join_rule::*;

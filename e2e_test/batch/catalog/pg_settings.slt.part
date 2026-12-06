@@ -133,6 +133,8 @@ user query_epoch
 user query_mode
 user row_security
 user search_path
+user selectivity_probe_max_rows
+user selectivity_probe_timeout_ms
 user server_encoding
 user server_version
 user server_version_num
@@ -199,6 +201,9 @@ user streaming_reduce_join_stream_key
 user streaming_reduce_outer_joins
 user streaming_reduce_stream_key
 user streaming_reduce_stream_key_with_exchange
+user streaming_restrict_optional_side
+user streaming_restrict_optional_side_assumed_selectivity_percent
+user streaming_restrict_optional_side_max_selectivity_percent
 user streaming_separate_consecutive_join
 user streaming_separate_sink
 user streaming_set_operation_to_count

@@ -1733,6 +1733,28 @@ impl LogicalOptimizer {
             }
         }
 
+        // `restrict_optional_sides` (`streaming_restrict_optional_side`): after join ordering,
+        // so that the semi join that it adds and the joins of the optional side keep their
+        // place. On demand only, and only where the estimated selectivity of the read condition
+        // makes it pay.
+        if ctx
+            .session_ctx()
+            .config()
+            .streaming_restrict_optional_side()
+            && !ctx.is_stream_prune_baseline()
+        {
+            let (restricted, applied) = restrict_optional_sides(plan);
+            plan = restricted;
+            if applied > 0 {
+                ctx.add_stream_prune_rule_applied(applied);
+                if explain_trace {
+                    ctx.trace("Restrict Optional Sides:");
+                    ctx.trace(plan.explain_to_string());
+                }
+                plan = Self::predicate_pushdown(plan, explain_trace, &ctx);
+            }
+        }
+
         // For stream, push down predicates with now into a left-semi join
         plan = plan.optimize_by_rules(&FILTER_WITH_NOW_TO_JOIN)?;
 

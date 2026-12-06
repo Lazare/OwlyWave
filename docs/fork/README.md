@@ -198,6 +198,11 @@ Off by default:
   catalog, and `ALTER MATERIALIZED VIEW .. AS` is then refused on it while other objects read it
   (their plans may rely on the inclusions; the view must be recreated). A restriction of a user
   action is not a gain without compromise, so the variables stay off.
+- `streaming_restrict_optional_side`
+  ([restricting the optional side of a left join](evolutions/restrict-optional-side.md)): exact,
+  but it adds a semi join state to save the state of the operators of the optional side for the
+  rows that do not read it. It fires on an estimated selectivity (a probe when the view is
+  created) and a cost condition, and the plan is frozen: not a gain in every case.
 
 ## Index
 
@@ -251,6 +256,7 @@ in any image), **in progress** (no published code).
 | [Unique keys of full outer joins](evolutions/full-outer-join-keys.md) | optimizer rule | `work/keys-full-outer-join` | prototype in rc18 | `streaming_full_outer_join_keys`, `batch_full_outer_join_keys` (true: derive keys only) |
 | [Functional dependencies of materialized views in the catalog](evolutions/mv-functional-dependencies.md) | optimizer rule, catalog | `work/keys-catalog-fds` | prototype in rc18 | `streaming_mv_functional_dependencies`, `batch_mv_functional_dependencies` (false: the recorded facts of a view are not refreshed in the jobs that read it when its query is replaced) |
 | [Outer joins whose preserved rows all match](evolutions/covered-outer-joins.md) | optimizer rule, catalog | `work/left-join-coverage-and-restriction` | prototype | `streaming_reduce_covered_outer_joins`, `batch_reduce_covered_outer_joins` (false: new catalog fact; once recorded, `ALTER MATERIALIZED VIEW .. AS` is refused on a view that other objects read) |
+| [Restricting the optional side of a left join](evolutions/restrict-optional-side.md) | optimizer rule, estimates at creation | `work/restrict-optional-side` | prototype | `streaming_restrict_optional_side` (false: a trade decided on an estimated selectivity, frozen with the plan), `streaming_restrict_optional_side_max_selectivity_percent` (10), `selectivity_probe_max_rows` (5000000), `selectivity_probe_timeout_ms` (2000) |
 | [Reduced stream key of materialized views](evolutions/stream-key-reduction.md) | optimizer rule, catalog | `work/keys-stage-b` | prototype | `streaming_reduce_stream_key` (true: never a wider key, never more columns, never one more exchange), `streaming_reduce_stream_key_with_exchange` (false: one more exchange for a narrower key) |
 | [Stream key of a join whose side is read by a constant key](evolutions/join-stream-key-constants.md) | optimizer rule | `work/keys-r4` | prototype | `streaming_reduce_join_stream_key` (true: same message classes, only removes key columns) |
 | [Union inputs shuffled once by a key outside the stream key](evolutions/distributed-union-widen-key.md) | optimizer rule | `work/keys-extend` | prototype | `streaming_distributed_union_widen_key` (true: one exchange and one fragment fewer per union, nothing added) |
