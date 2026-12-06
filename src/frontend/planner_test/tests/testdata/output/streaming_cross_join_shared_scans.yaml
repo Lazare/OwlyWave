@@ -101,11 +101,11 @@
   sql: |
     select * from v1 union all select * from v2;
   stream_plan: |-
-    StreamMaterialize { columns: [k, x, rate, f.k(hidden), 1:Int32(hidden), c.name(hidden), $src(hidden)], stream_key: [f.k, c.name, 1:Int32, $src], pk_columns: [f.k, c.name, 1:Int32, $src], pk_conflict: NoCheck }
+    StreamMaterialize { columns: [k, x, rate, f.k(hidden), 1:Int32(hidden), $src(hidden)], stream_key: [f.k, 1:Int32, $src], pk_columns: [f.k, 1:Int32, $src], pk_conflict: NoCheck }
     └─StreamUnion { all: true }
-      ├─StreamExchange { dist: HashShard(f.k, c.name, 1:Int32, 0:Int32) }
-      │ └─StreamProject { exprs: [f.k, f.x, c.rate, f.k, 1:Int32, c.name, 0:Int32] }
-      │   └─StreamHashJoin { type: Inner, predicate: 1:Int32 = 1:Int32, output: [f.k, f.x, c.rate, 1:Int32, c.name] }
+      ├─StreamExchange { dist: HashShard(f.k, 1:Int32, 0:Int32) }
+      │ └─StreamProject { exprs: [f.k, f.x, c.rate, f.k, 1:Int32, 0:Int32] }
+      │   └─StreamHashJoin { type: Inner, predicate: 1:Int32 = 1:Int32, output: [f.k, f.x, c.rate, 1:Int32] }
       │     ├─StreamExchange { dist: HashShard(1:Int32) }
       │     │ └─StreamProject { exprs: [f.k, f.x, 1:Int32] }
       │     │   └─StreamFilter { predicate: (f.g = 1:Int32) }
@@ -114,9 +114,9 @@
       │       └─StreamProject { exprs: [c.rate, 1:Int32, c.name] }
       │         └─StreamFilter { predicate: (c.name = 'main':Varchar) }
       │           └─StreamTableScan { table: c, columns: [c.rate, c.name], pk_scan_range: name = Some(Utf8("main")), stream_scan_type: SnapshotBackfill, stream_key: [c.name], pk: [name], dist: UpstreamHashShard(c.name) }
-      └─StreamExchange { dist: HashShard(f.k, c.name, 1:Int32, 1:Int32) }
-        └─StreamProject { exprs: [f.k, f.x, c.rate, f.k, 1:Int32, c.name, 1:Int32] }
-          └─StreamHashJoin { type: Inner, predicate: 1:Int32 = 1:Int32, output: [f.k, f.x, c.rate, 1:Int32, c.name] }
+      └─StreamExchange { dist: HashShard(f.k, 1:Int32, 1:Int32) }
+        └─StreamProject { exprs: [f.k, f.x, c.rate, f.k, 1:Int32, 1:Int32] }
+          └─StreamHashJoin { type: Inner, predicate: 1:Int32 = 1:Int32, output: [f.k, f.x, c.rate, 1:Int32] }
             ├─StreamExchange { dist: HashShard(1:Int32) }
             │ └─StreamProject { exprs: [f.k, f.x, 1:Int32] }
             │   └─StreamFilter { predicate: (f.g = 2:Int32) }
@@ -442,8 +442,8 @@
     set streaming_share_union_scans = true;
     select * from d1;
   stream_plan: |-
-    StreamMaterialize { columns: [k, x, 1:Int32(hidden), c.name(hidden)], stream_key: [k, c.name, 1:Int32], pk_columns: [k, c.name, 1:Int32], pk_conflict: NoCheck }
-    └─StreamProject { exprs: [f.k, f.x, 1:Int32, c.name] }
+    StreamMaterialize { columns: [k, x, 1:Int32(hidden)], stream_key: [k, 1:Int32], pk_columns: [k, 1:Int32], pk_conflict: NoCheck }
+    └─StreamProject { exprs: [f.k, f.x, 1:Int32] }
       └─StreamFilter { predicate: (f.x > c.lo) }
         └─StreamHashJoin { type: Inner, predicate: 1:Int32 = 1:Int32, output: all }
           ├─StreamExchange { dist: HashShard(1:Int32) }
@@ -593,8 +593,8 @@
     set streaming_share_union_scans = true;
     select uv.* from uv join bound on true where uv.created_at < bound.ts;
   stream_plan: |-
-    StreamMaterialize { columns: [id, amount, label, created_at, p.id(hidden), p.a_id(hidden), $src(hidden), 1:Int32(hidden), cfg.cid(hidden)], stream_key: [p.id, p.a_id, $src, cfg.cid, 1:Int32], pk_columns: [p.id, p.a_id, $src, cfg.cid, 1:Int32], pk_conflict: NoCheck }
-    └─StreamProject { exprs: [p.id, p.amount, pa.name, st.updated_at, p.id, p.a_id, $src, 1:Int32, cfg.cid] }
+    StreamMaterialize { columns: [id, amount, label, created_at, p.id(hidden), p.a_id(hidden), $src(hidden), 1:Int32(hidden)], stream_key: [p.id, p.a_id, $src, 1:Int32], pk_columns: [p.id, p.a_id, $src, 1:Int32], pk_conflict: NoCheck }
+    └─StreamProject { exprs: [p.id, p.amount, pa.name, st.updated_at, p.id, p.a_id, $src, 1:Int32] }
       └─StreamFilter { predicate: (st.updated_at < $expr1) }
         └─StreamHashJoin { type: Inner, predicate: 1:Int32 = 1:Int32, output: all }
           ├─StreamExchange { dist: HashShard(1:Int32) }
@@ -636,8 +636,8 @@
   sql: |
     select uv.* from uv join bound on true where uv.created_at < bound.ts;
   stream_plan: |-
-    StreamMaterialize { columns: [id, amount, label, created_at, p.id(hidden), p.a_id(hidden), $src(hidden), 1:Int32(hidden), cfg.cid(hidden)], stream_key: [p.id, p.a_id, $src, cfg.cid, 1:Int32], pk_columns: [p.id, p.a_id, $src, cfg.cid, 1:Int32], pk_conflict: NoCheck }
-    └─StreamProject { exprs: [p.id, p.amount, pa.name, st.updated_at, p.id, p.a_id, $src, 1:Int32, cfg.cid] }
+    StreamMaterialize { columns: [id, amount, label, created_at, p.id(hidden), p.a_id(hidden), $src(hidden), 1:Int32(hidden)], stream_key: [p.id, p.a_id, $src, 1:Int32], pk_columns: [p.id, p.a_id, $src, 1:Int32], pk_conflict: NoCheck }
+    └─StreamProject { exprs: [p.id, p.amount, pa.name, st.updated_at, p.id, p.a_id, $src, 1:Int32] }
       └─StreamFilter { predicate: (st.updated_at < $expr1) }
         └─StreamHashJoin { type: Inner, predicate: 1:Int32 = 1:Int32, output: all }
           ├─StreamExchange { dist: HashShard(1:Int32) }
@@ -724,10 +724,10 @@
     set streaming_share_union_scans = true;
     select id, label from (select uv.* from uv join bound on true where uv.created_at < bound.ts) x union all select id, name from pa;
   stream_plan: |-
-    StreamMaterialize { columns: [id, label, p.id(hidden), p.a_id(hidden), $src(hidden), 1:Int32(hidden), cfg.cid(hidden), $src#1(hidden)], stream_key: [p.id, p.a_id, $src, cfg.cid, 1:Int32, $src#1], pk_columns: [p.id, p.a_id, $src, cfg.cid, 1:Int32, $src#1], pk_conflict: NoCheck }
+    StreamMaterialize { columns: [id, label, p.id(hidden), p.a_id(hidden), $src(hidden), 1:Int32(hidden), $src#1(hidden)], stream_key: [p.id, p.a_id, $src, 1:Int32, $src#1], pk_columns: [p.id, p.a_id, $src, 1:Int32, $src#1], pk_conflict: NoCheck }
     └─StreamUnion { all: true }
-      ├─StreamExchange { dist: HashShard(p.id, p.a_id, $src, cfg.cid, 1:Int32, 0:Int32) }
-      │ └─StreamProject { exprs: [p.id, pa.name, p.id, p.a_id, $src, 1:Int32, cfg.cid, 0:Int32] }
+      ├─StreamExchange { dist: HashShard(p.id, p.a_id, $src, 1:Int32, 0:Int32) }
+      │ └─StreamProject { exprs: [p.id, pa.name, p.id, p.a_id, $src, 1:Int32, 0:Int32] }
       │   └─StreamFilter { predicate: (st.updated_at < $expr1) }
       │     └─StreamHashJoin { type: Inner, predicate: 1:Int32 = 1:Int32, output: all }
       │       ├─StreamExchange { dist: HashShard(1:Int32) }
@@ -764,8 +764,8 @@
       │         └─StreamProject { exprs: [CastWithTimeZone(JsonbAccessStr(cfg.body, 'ts':Varchar), 'UTC':Varchar) as $expr1, 1:Int32, cfg.cid] }
       │           └─StreamFilter { predicate: (cfg.cid = 'lim':Varchar) }
       │             └─StreamTableScan { table: cfg, columns: [cfg.body, cfg.cid], pk_scan_range: cid = Some(Utf8("lim")), stream_scan_type: SnapshotBackfill, stream_key: [cfg.cid], pk: [cid], dist: UpstreamHashShard(cfg.cid) }
-      └─StreamExchange { dist: HashShard(pa.id, null:Int32, null:Int32, null:Varchar, null:Int32, 1:Int32) }
-        └─StreamProject { exprs: [pa.id, pa.name, pa.id, null:Int32, null:Int32, null:Int32, null:Varchar, 1:Int32] }
+      └─StreamExchange { dist: HashShard(pa.id, null:Int32, null:Int32, null:Int32, 1:Int32) }
+        └─StreamProject { exprs: [pa.id, pa.name, pa.id, null:Int32, null:Int32, null:Int32, 1:Int32] }
           └─StreamShare { id: 3 }
             └─StreamTableScan { table: pa, columns: [pa.id, pa.name], stream_scan_type: SnapshotBackfill, stream_key: [pa.id], pk: [id], dist: UpstreamHashShard(pa.id) }
 - name: with many plan reductions - a union whose branches share scans, cross joined with a one-column row and compared with it
@@ -774,31 +774,30 @@
   sql: |
     select uv.* from uv join bound on true where uv.created_at < bound.ts;
   stream_plan: |-
-    StreamMaterialize { columns: [id, amount, label, created_at, p.id(hidden), p.a_id(hidden), $src(hidden), p.id#1(hidden), 1:Int32(hidden), cfg.cid(hidden)], stream_key: [p.id, p.a_id, $src, p.id#1, cfg.cid, 1:Int32], pk_columns: [p.id, p.a_id, $src, p.id#1, cfg.cid, 1:Int32], pk_conflict: NoCheck }
-    └─StreamProject { exprs: [p.id, p.amount, pa.name, st.updated_at, p.id, p.a_id, $src, p.id, 1:Int32, cfg.cid] }
+    StreamMaterialize { columns: [id, amount, label, created_at, p.id(hidden), p.a_id(hidden), $src(hidden), p.id#1(hidden), 1:Int32(hidden)], stream_key: [p.id, p.a_id, $src, p.id#1, 1:Int32], pk_columns: [p.id, p.a_id, $src, p.id#1, 1:Int32], pk_conflict: NoCheck }
+    └─StreamProject { exprs: [p.id, p.amount, pa.name, st.updated_at, p.id, p.a_id, $src, p.id, 1:Int32] }
       └─StreamFilter { predicate: (st.updated_at < $expr1) }
         └─StreamHashJoin { type: Inner, predicate: 1:Int32 = 1:Int32, output: all }
           ├─StreamExchange { dist: HashShard(1:Int32) }
           │ └─StreamProject { exprs: [p.id, p.amount, pa.name, st.updated_at, 1:Int32, p.id, p.a_id, $src, p.id] }
           │   └─StreamHashJoin { type: Inner, predicate: p.id = st.p_id, output: [p.id, p.amount, pa.name, st.updated_at, p.id, p.a_id, $src, p.id, st.p_id] }
-          │     ├─StreamExchange { dist: HashShard(p.id) }
-          │     │ └─StreamUnion { all: true }
-          │     │   ├─StreamExchange { dist: HashShard(p.id, p.a_id, 0:Int32) }
-          │     │   │ └─StreamProject { exprs: [p.id, p.id, p.amount, pa.name, p.id, p.a_id, 0:Int32] }
-          │     │   │   └─StreamHashJoin { type: Inner, predicate: p.a_id = pa.id, output: [p.id, p.amount, pa.name, p.a_id, pa.id] }
-          │     │   │     ├─StreamExchange { dist: HashShard(p.a_id) }
-          │     │   │     │ └─StreamShare { id: 1 }
-          │     │   │     │   └─StreamTableScan { table: p, columns: [p.id, p.a_id, p.b_id, p.amount], stream_scan_type: SnapshotBackfill, stream_key: [p.id], pk: [id], dist: UpstreamHashShard(p.id) }
-          │     │   │     └─StreamExchange { dist: HashShard(pa.id) }
-          │     │   │       └─StreamTableScan { table: pa, columns: [pa.id, pa.name], stream_scan_type: SnapshotBackfill, stream_key: [pa.id], pk: [id], dist: UpstreamHashShard(pa.id) }
-          │     │   └─StreamExchange { dist: HashShard(p.id, p.b_id, 1:Int32) }
-          │     │     └─StreamProject { exprs: [p.id, p.id, p.amount, pb.kind, p.id, p.b_id, 1:Int32] }
-          │     │       └─StreamHashJoin { type: Inner, predicate: p.b_id = pb.id, output: [p.id, p.amount, pb.kind, p.b_id, pb.id] }
-          │     │         ├─StreamExchange { dist: HashShard(p.b_id) }
-          │     │         │ └─StreamShare { id: 1 }
-          │     │         │   └─StreamTableScan { table: p, columns: [p.id, p.a_id, p.b_id, p.amount], stream_scan_type: SnapshotBackfill, stream_key: [p.id], pk: [id], dist: UpstreamHashShard(p.id) }
-          │     │         └─StreamExchange { dist: HashShard(pb.id) }
-          │     │           └─StreamTableScan { table: pb, columns: [pb.id, pb.kind], stream_scan_type: SnapshotBackfill, stream_key: [pb.id], pk: [id], dist: UpstreamHashShard(pb.id) }
+          │     ├─StreamUnion { all: true }
+          │     │ ├─StreamExchange { dist: HashShard(p.id) }
+          │     │ │ └─StreamProject { exprs: [p.id, p.id, p.amount, pa.name, p.id, p.a_id, 0:Int32] }
+          │     │ │   └─StreamHashJoin { type: Inner, predicate: p.a_id = pa.id, output: [p.id, p.amount, pa.name, p.a_id, pa.id] }
+          │     │ │     ├─StreamExchange { dist: HashShard(p.a_id) }
+          │     │ │     │ └─StreamShare { id: 1 }
+          │     │ │     │   └─StreamTableScan { table: p, columns: [p.id, p.a_id, p.b_id, p.amount], stream_scan_type: SnapshotBackfill, stream_key: [p.id], pk: [id], dist: UpstreamHashShard(p.id) }
+          │     │ │     └─StreamExchange { dist: HashShard(pa.id) }
+          │     │ │       └─StreamTableScan { table: pa, columns: [pa.id, pa.name], stream_scan_type: SnapshotBackfill, stream_key: [pa.id], pk: [id], dist: UpstreamHashShard(pa.id) }
+          │     │ └─StreamExchange { dist: HashShard(p.id) }
+          │     │   └─StreamProject { exprs: [p.id, p.id, p.amount, pb.kind, p.id, p.b_id, 1:Int32] }
+          │     │     └─StreamHashJoin { type: Inner, predicate: p.b_id = pb.id, output: [p.id, p.amount, pb.kind, p.b_id, pb.id] }
+          │     │       ├─StreamExchange { dist: HashShard(p.b_id) }
+          │     │       │ └─StreamShare { id: 1 }
+          │     │       │   └─StreamTableScan { table: p, columns: [p.id, p.a_id, p.b_id, p.amount], stream_scan_type: SnapshotBackfill, stream_key: [p.id], pk: [id], dist: UpstreamHashShard(p.id) }
+          │     │       └─StreamExchange { dist: HashShard(pb.id) }
+          │     │         └─StreamTableScan { table: pb, columns: [pb.id, pb.kind], stream_scan_type: SnapshotBackfill, stream_key: [pb.id], pk: [id], dist: UpstreamHashShard(pb.id) }
           │     └─StreamExchange { dist: HashShard(st.p_id) }
           │       └─StreamTableScan { table: st, columns: [st.p_id, st.updated_at], stream_scan_type: SnapshotBackfill, stream_key: [st.p_id], pk: [p_id], dist: UpstreamHashShard(st.p_id) }
           └─StreamExchange { dist: HashShard(1:Int32) }
@@ -821,24 +820,23 @@
             ├─StreamExchange { dist: HashShard($expr1) }
             │ └─StreamProject { exprs: [p.id, p.amount, pa.name, st.updated_at, 1:Int32, p.id, p.a_id, $src, p.id, VnodeUser(256:Int32, p.id, p.a_id, $src, p.id)::Int64 as $expr1] }
             │   └─StreamHashJoin { type: Inner, predicate: p.id = st.p_id, output: [p.id, p.amount, pa.name, st.updated_at, p.id, p.a_id, $src, p.id, st.p_id] }
-            │     ├─StreamExchange { dist: HashShard(p.id) }
-            │     │ └─StreamUnion { all: true }
-            │     │   ├─StreamExchange { dist: HashShard(p.id, p.a_id, 0:Int32) }
-            │     │   │ └─StreamProject { exprs: [p.id, p.id, p.amount, pa.name, p.id, p.a_id, 0:Int32] }
-            │     │   │   └─StreamHashJoin { type: Inner, predicate: p.a_id = pa.id, output: [p.id, p.amount, pa.name, p.a_id, pa.id] }
-            │     │   │     ├─StreamExchange { dist: HashShard(p.a_id) }
-            │     │   │     │ └─StreamShare { id: 1 }
-            │     │   │     │   └─StreamTableScan { table: p, columns: [p.id, p.a_id, p.b_id, p.amount], stream_scan_type: SnapshotBackfill, stream_key: [p.id], pk: [id], dist: UpstreamHashShard(p.id) }
-            │     │   │     └─StreamExchange { dist: HashShard(pa.id) }
-            │     │   │       └─StreamTableScan { table: pa, columns: [pa.id, pa.name], stream_scan_type: SnapshotBackfill, stream_key: [pa.id], pk: [id], dist: UpstreamHashShard(pa.id) }
-            │     │   └─StreamExchange { dist: HashShard(p.id, p.b_id, 1:Int32) }
-            │     │     └─StreamProject { exprs: [p.id, p.id, p.amount, pb.kind, p.id, p.b_id, 1:Int32] }
-            │     │       └─StreamHashJoin { type: Inner, predicate: p.b_id = pb.id, output: [p.id, p.amount, pb.kind, p.b_id, pb.id] }
-            │     │         ├─StreamExchange { dist: HashShard(p.b_id) }
-            │     │         │ └─StreamShare { id: 1 }
-            │     │         │   └─StreamTableScan { table: p, columns: [p.id, p.a_id, p.b_id, p.amount], stream_scan_type: SnapshotBackfill, stream_key: [p.id], pk: [id], dist: UpstreamHashShard(p.id) }
-            │     │         └─StreamExchange { dist: HashShard(pb.id) }
-            │     │           └─StreamTableScan { table: pb, columns: [pb.id, pb.kind], stream_scan_type: SnapshotBackfill, stream_key: [pb.id], pk: [id], dist: UpstreamHashShard(pb.id) }
+            │     ├─StreamUnion { all: true }
+            │     │ ├─StreamExchange { dist: HashShard(p.id) }
+            │     │ │ └─StreamProject { exprs: [p.id, p.id, p.amount, pa.name, p.id, p.a_id, 0:Int32] }
+            │     │ │   └─StreamHashJoin { type: Inner, predicate: p.a_id = pa.id, output: [p.id, p.amount, pa.name, p.a_id, pa.id] }
+            │     │ │     ├─StreamExchange { dist: HashShard(p.a_id) }
+            │     │ │     │ └─StreamShare { id: 1 }
+            │     │ │     │   └─StreamTableScan { table: p, columns: [p.id, p.a_id, p.b_id, p.amount], stream_scan_type: SnapshotBackfill, stream_key: [p.id], pk: [id], dist: UpstreamHashShard(p.id) }
+            │     │ │     └─StreamExchange { dist: HashShard(pa.id) }
+            │     │ │       └─StreamTableScan { table: pa, columns: [pa.id, pa.name], stream_scan_type: SnapshotBackfill, stream_key: [pa.id], pk: [id], dist: UpstreamHashShard(pa.id) }
+            │     │ └─StreamExchange { dist: HashShard(p.id) }
+            │     │   └─StreamProject { exprs: [p.id, p.id, p.amount, pb.kind, p.id, p.b_id, 1:Int32] }
+            │     │     └─StreamHashJoin { type: Inner, predicate: p.b_id = pb.id, output: [p.id, p.amount, pb.kind, p.b_id, pb.id] }
+            │     │       ├─StreamExchange { dist: HashShard(p.b_id) }
+            │     │       │ └─StreamShare { id: 1 }
+            │     │       │   └─StreamTableScan { table: p, columns: [p.id, p.a_id, p.b_id, p.amount], stream_scan_type: SnapshotBackfill, stream_key: [p.id], pk: [id], dist: UpstreamHashShard(p.id) }
+            │     │       └─StreamExchange { dist: HashShard(pb.id) }
+            │     │         └─StreamTableScan { table: pb, columns: [pb.id, pb.kind], stream_scan_type: SnapshotBackfill, stream_key: [pb.id], pk: [id], dist: UpstreamHashShard(pb.id) }
             │     └─StreamExchange { dist: HashShard(st.p_id) }
             │       └─StreamTableScan { table: st, columns: [st.p_id, st.updated_at], stream_scan_type: SnapshotBackfill, stream_key: [st.p_id], pk: [p_id], dist: UpstreamHashShard(st.p_id) }
             └─StreamExchange { dist: HashShard(_rw_projected_row_id) }
@@ -853,42 +851,41 @@
   sql: |
     select id, label from (select uv.* from uv join bound on true where uv.created_at < bound.ts) x union all select id, name from pa;
   stream_plan: |-
-    StreamMaterialize { columns: [id, label, p.id(hidden), p.a_id(hidden), $src(hidden), p.id#1(hidden), 1:Int32(hidden), cfg.cid(hidden), $src#1(hidden)], stream_key: [p.id, p.a_id, $src, p.id#1, cfg.cid, 1:Int32, $src#1], pk_columns: [p.id, p.a_id, $src, p.id#1, cfg.cid, 1:Int32, $src#1], pk_conflict: NoCheck }
+    StreamMaterialize { columns: [id, label, p.id(hidden), p.a_id(hidden), $src(hidden), p.id#1(hidden), 1:Int32(hidden), $src#1(hidden)], stream_key: [p.id, p.a_id, $src, p.id#1, 1:Int32, $src#1], pk_columns: [p.id, p.a_id, $src, p.id#1, 1:Int32, $src#1], pk_conflict: NoCheck }
     └─StreamUnion { all: true }
-      ├─StreamExchange { dist: HashShard(p.id, p.a_id, $src, p.id, cfg.cid, 1:Int32, 0:Int32) }
-      │ └─StreamProject { exprs: [p.id, pa.name, p.id, p.a_id, $src, p.id, 1:Int32, cfg.cid, 0:Int32] }
+      ├─StreamExchange { dist: HashShard(p.id, p.a_id, $src, p.id, 1:Int32, 0:Int32) }
+      │ └─StreamProject { exprs: [p.id, pa.name, p.id, p.a_id, $src, p.id, 1:Int32, 0:Int32] }
       │   └─StreamFilter { predicate: (st.updated_at < $expr1) }
       │     └─StreamHashJoin { type: Inner, predicate: 1:Int32 = 1:Int32, output: all }
       │       ├─StreamExchange { dist: HashShard(1:Int32) }
       │       │ └─StreamProject { exprs: [p.id, pa.name, st.updated_at, 1:Int32, p.id, p.a_id, $src, p.id] }
       │       │   └─StreamHashJoin { type: Inner, predicate: p.id = st.p_id, output: [p.id, pa.name, st.updated_at, p.id, p.a_id, $src, p.id, st.p_id] }
-      │       │     ├─StreamExchange { dist: HashShard(p.id) }
-      │       │     │ └─StreamUnion { all: true }
-      │       │     │   ├─StreamExchange { dist: HashShard(p.id, p.a_id, 0:Int32) }
-      │       │     │   │ └─StreamProject { exprs: [p.id, p.id, pa.name, p.id, p.a_id, 0:Int32] }
-      │       │     │   │   └─StreamHashJoin { type: Inner, predicate: p.a_id = pa.id, output: [p.id, pa.name, p.a_id, pa.id] }
-      │       │     │   │     ├─StreamExchange { dist: HashShard(p.a_id) }
-      │       │     │   │     │ └─StreamShare { id: 1 }
-      │       │     │   │     │   └─StreamTableScan { table: p, columns: [p.id, p.a_id, p.b_id], stream_scan_type: SnapshotBackfill, stream_key: [p.id], pk: [id], dist: UpstreamHashShard(p.id) }
-      │       │     │   │     └─StreamExchange { dist: HashShard(pa.id) }
-      │       │     │   │       └─StreamShare { id: 3 }
-      │       │     │   │         └─StreamTableScan { table: pa, columns: [pa.id, pa.name], stream_scan_type: SnapshotBackfill, stream_key: [pa.id], pk: [id], dist: UpstreamHashShard(pa.id) }
-      │       │     │   └─StreamExchange { dist: HashShard(p.id, p.b_id, 1:Int32) }
-      │       │     │     └─StreamProject { exprs: [p.id, p.id, pb.kind, p.id, p.b_id, 1:Int32] }
-      │       │     │       └─StreamHashJoin { type: Inner, predicate: p.b_id = pb.id, output: [p.id, pb.kind, p.b_id, pb.id] }
-      │       │     │         ├─StreamExchange { dist: HashShard(p.b_id) }
-      │       │     │         │ └─StreamShare { id: 1 }
-      │       │     │         │   └─StreamTableScan { table: p, columns: [p.id, p.a_id, p.b_id], stream_scan_type: SnapshotBackfill, stream_key: [p.id], pk: [id], dist: UpstreamHashShard(p.id) }
-      │       │     │         └─StreamExchange { dist: HashShard(pb.id) }
-      │       │     │           └─StreamTableScan { table: pb, columns: [pb.id, pb.kind], stream_scan_type: SnapshotBackfill, stream_key: [pb.id], pk: [id], dist: UpstreamHashShard(pb.id) }
+      │       │     ├─StreamUnion { all: true }
+      │       │     │ ├─StreamExchange { dist: HashShard(p.id) }
+      │       │     │ │ └─StreamProject { exprs: [p.id, p.id, pa.name, p.id, p.a_id, 0:Int32] }
+      │       │     │ │   └─StreamHashJoin { type: Inner, predicate: p.a_id = pa.id, output: [p.id, pa.name, p.a_id, pa.id] }
+      │       │     │ │     ├─StreamExchange { dist: HashShard(p.a_id) }
+      │       │     │ │     │ └─StreamShare { id: 1 }
+      │       │     │ │     │   └─StreamTableScan { table: p, columns: [p.id, p.a_id, p.b_id], stream_scan_type: SnapshotBackfill, stream_key: [p.id], pk: [id], dist: UpstreamHashShard(p.id) }
+      │       │     │ │     └─StreamExchange { dist: HashShard(pa.id) }
+      │       │     │ │       └─StreamShare { id: 3 }
+      │       │     │ │         └─StreamTableScan { table: pa, columns: [pa.id, pa.name], stream_scan_type: SnapshotBackfill, stream_key: [pa.id], pk: [id], dist: UpstreamHashShard(pa.id) }
+      │       │     │ └─StreamExchange { dist: HashShard(p.id) }
+      │       │     │   └─StreamProject { exprs: [p.id, p.id, pb.kind, p.id, p.b_id, 1:Int32] }
+      │       │     │     └─StreamHashJoin { type: Inner, predicate: p.b_id = pb.id, output: [p.id, pb.kind, p.b_id, pb.id] }
+      │       │     │       ├─StreamExchange { dist: HashShard(p.b_id) }
+      │       │     │       │ └─StreamShare { id: 1 }
+      │       │     │       │   └─StreamTableScan { table: p, columns: [p.id, p.a_id, p.b_id], stream_scan_type: SnapshotBackfill, stream_key: [p.id], pk: [id], dist: UpstreamHashShard(p.id) }
+      │       │     │       └─StreamExchange { dist: HashShard(pb.id) }
+      │       │     │         └─StreamTableScan { table: pb, columns: [pb.id, pb.kind], stream_scan_type: SnapshotBackfill, stream_key: [pb.id], pk: [id], dist: UpstreamHashShard(pb.id) }
       │       │     └─StreamExchange { dist: HashShard(st.p_id) }
       │       │       └─StreamTableScan { table: st, columns: [st.p_id, st.updated_at], stream_scan_type: SnapshotBackfill, stream_key: [st.p_id], pk: [p_id], dist: UpstreamHashShard(st.p_id) }
       │       └─StreamExchange { dist: HashShard(1:Int32) }
       │         └─StreamProject { exprs: [CastWithTimeZone(JsonbAccessStr(cfg.body, 'ts':Varchar), 'UTC':Varchar) as $expr1, 1:Int32, cfg.cid] }
       │           └─StreamFilter { predicate: (cfg.cid = 'lim':Varchar) }
       │             └─StreamTableScan { table: cfg, columns: [cfg.body, cfg.cid], pk_scan_range: cid = Some(Utf8("lim")), stream_scan_type: SnapshotBackfill, stream_key: [cfg.cid], pk: [cid], dist: UpstreamHashShard(cfg.cid) }
-      └─StreamExchange { dist: HashShard(pa.id, null:Int32, null:Int32, null:Int32, null:Varchar, null:Int32, 1:Int32) }
-        └─StreamProject { exprs: [pa.id, pa.name, pa.id, null:Int32, null:Int32, null:Int32, null:Int32, null:Varchar, 1:Int32] }
+      └─StreamExchange { dist: HashShard(pa.id, null:Int32, null:Int32, null:Int32, null:Int32, 1:Int32) }
+        └─StreamProject { exprs: [pa.id, pa.name, pa.id, null:Int32, null:Int32, null:Int32, null:Int32, 1:Int32] }
           └─StreamShare { id: 3 }
             └─StreamTableScan { table: pa, columns: [pa.id, pa.name], stream_scan_type: SnapshotBackfill, stream_key: [pa.id], pk: [id], dist: UpstreamHashShard(pa.id) }
 - name: with many plan reductions - a union of two cross joins
@@ -897,11 +894,11 @@
   sql: |
     select k, x from v1 union all select k, rate from w1 union all select k, x from d1 union all select k, x from e1;
   stream_plan: |-
-    StreamMaterialize { columns: [k, x, f.k(hidden), 1:Int32(hidden), c.name(hidden), $src(hidden)], stream_key: [f.k, c.name, 1:Int32, $src], pk_columns: [f.k, c.name, 1:Int32, $src], pk_conflict: NoCheck }
+    StreamMaterialize { columns: [k, x, f.k(hidden), 1:Int32(hidden), $src(hidden)], stream_key: [f.k, 1:Int32, $src], pk_columns: [f.k, 1:Int32, $src], pk_conflict: NoCheck }
     └─StreamUnion { all: true }
-      ├─StreamExchange { dist: HashShard(f.k, c.name, 1:Int32, 0:Int32) }
-      │ └─StreamProject { exprs: [f.k, f.x, f.k, 1:Int32, c.name, 0:Int32] }
-      │   └─StreamHashJoin { type: Inner, predicate: 1:Int32 = 1:Int32, output: [f.k, f.x, 1:Int32, c.name] }
+      ├─StreamExchange { dist: HashShard(f.k, 1:Int32, 0:Int32) }
+      │ └─StreamProject { exprs: [f.k, f.x, f.k, 1:Int32, 0:Int32] }
+      │   └─StreamHashJoin { type: Inner, predicate: 1:Int32 = 1:Int32, output: [f.k, f.x, 1:Int32] }
       │     ├─StreamExchange { dist: HashShard(1:Int32) }
       │     │ └─StreamProject { exprs: [f.k, f.g, f.x, 1:Int32] }
       │     │   └─StreamFilter { predicate: (f.g = 1:Int32) }
@@ -913,10 +910,10 @@
       │         └─StreamShare { id: 7 }
       │           └─StreamFilter { predicate: (c.name = 'main':Varchar) }
       │             └─StreamTableScan { table: c, columns: [c.rate, c.lo, c.name], pk_scan_range: name = Some(Utf8("main")), stream_scan_type: SnapshotBackfill, stream_key: [c.name], pk: [name], dist: UpstreamHashShard(c.name) }
-      ├─StreamExchange { dist: HashShard(f.k, c.name, 1:Int32, 1:Int32) }
-      │ └─StreamProject { exprs: [f.k, c.rate, f.k, 1:Int32, c.name, 1:Int32] }
+      ├─StreamExchange { dist: HashShard(f.k, 1:Int32, 1:Int32) }
+      │ └─StreamProject { exprs: [f.k, c.rate, f.k, 1:Int32, 1:Int32] }
       │   └─StreamShare { id: 21 }
-      │     └─StreamProject { exprs: [f.k, f.x, c.rate, 1:Int32, c.name] }
+      │     └─StreamProject { exprs: [f.k, f.x, c.rate, 1:Int32] }
       │       └─StreamFilter { predicate: (f.x > c.lo) }
       │         └─StreamHashJoin { type: Inner, predicate: 1:Int32 = 1:Int32, output: all }
       │           ├─StreamExchange { dist: HashShard(1:Int32) }
@@ -930,10 +927,10 @@
       │               └─StreamShare { id: 7 }
       │                 └─StreamFilter { predicate: (c.name = 'main':Varchar) }
       │                   └─StreamTableScan { table: c, columns: [c.rate, c.lo, c.name], pk_scan_range: name = Some(Utf8("main")), stream_scan_type: SnapshotBackfill, stream_key: [c.name], pk: [name], dist: UpstreamHashShard(c.name) }
-      ├─StreamExchange { dist: HashShard(f.k, c.name, 1:Int32, 2:Int32) }
-      │ └─StreamProject { exprs: [f.k, f.x, f.k, 1:Int32, c.name, 2:Int32] }
+      ├─StreamExchange { dist: HashShard(f.k, 1:Int32, 2:Int32) }
+      │ └─StreamProject { exprs: [f.k, f.x, f.k, 1:Int32, 2:Int32] }
       │   └─StreamShare { id: 21 }
-      │     └─StreamProject { exprs: [f.k, f.x, c.rate, 1:Int32, c.name] }
+      │     └─StreamProject { exprs: [f.k, f.x, c.rate, 1:Int32] }
       │       └─StreamFilter { predicate: (f.x > c.lo) }
       │         └─StreamHashJoin { type: Inner, predicate: 1:Int32 = 1:Int32, output: all }
       │           ├─StreamExchange { dist: HashShard(1:Int32) }
@@ -947,8 +944,8 @@
       │               └─StreamShare { id: 7 }
       │                 └─StreamFilter { predicate: (c.name = 'main':Varchar) }
       │                   └─StreamTableScan { table: c, columns: [c.rate, c.lo, c.name], pk_scan_range: name = Some(Utf8("main")), stream_scan_type: SnapshotBackfill, stream_key: [c.name], pk: [name], dist: UpstreamHashShard(c.name) }
-      └─StreamExchange { dist: HashShard(f.k, null:Varchar, null:Int32, 3:Int32) }
-        └─StreamProject { exprs: [f.k, f.x, f.k, null:Int32, null:Varchar, 3:Int32] }
+      └─StreamExchange { dist: HashShard(f.k, null:Int32, 3:Int32) }
+        └─StreamProject { exprs: [f.k, f.x, f.k, null:Int32, 3:Int32] }
           └─StreamDynamicFilter { predicate: (f.x > max(max(c.lo))), output: [f.k, f.g, f.x] }
             ├─StreamFilter { predicate: (f.g = 1:Int32) }
             │ └─StreamShare { id: 2 }
@@ -968,8 +965,8 @@
   sql: |
     select uvd.* from uvd join bound on true where uvd.created_at < bound.ts;
   stream_plan: |-
-    StreamMaterialize { columns: [id, amount, label, created_at, 1:Int32(hidden), cfg.cid(hidden)], stream_key: [id, amount, label, created_at, cfg.cid, 1:Int32], pk_columns: [id, amount, label, created_at, cfg.cid, 1:Int32], pk_conflict: NoCheck }
-    └─StreamProject { exprs: [p.id, p.amount, pa.name, st.updated_at, 1:Int32, cfg.cid] }
+    StreamMaterialize { columns: [id, amount, label, created_at, 1:Int32(hidden)], stream_key: [id, amount, label, created_at, 1:Int32], pk_columns: [id, amount, label, created_at, 1:Int32], pk_conflict: NoCheck }
+    └─StreamProject { exprs: [p.id, p.amount, pa.name, st.updated_at, 1:Int32] }
       └─StreamFilter { predicate: (st.updated_at < $expr1) }
         └─StreamHashJoin { type: Inner, predicate: 1:Int32 = 1:Int32, output: all }
           ├─StreamExchange { dist: HashShard(1:Int32) }
@@ -977,30 +974,29 @@
           │   └─StreamHashAgg { group_key: [p.id, p.amount, pa.name, st.updated_at], aggs: [count] }
           │     └─StreamExchange { dist: HashShard(p.id, p.amount, pa.name, st.updated_at) }
           │       └─StreamHashJoin { type: Inner, predicate: p.id = st.p_id, output: [p.id, p.amount, pa.name, st.updated_at, p.id, p.a_id, $src, p.id, st.p_id] }
-          │         ├─StreamExchange { dist: HashShard(p.id) }
-          │         │ └─StreamUnion { all: true }
-          │         │   ├─StreamExchange { dist: HashShard(p.id, p.a_id, 0:Int32) }
-          │         │   │ └─StreamProject { exprs: [p.id, p.id, p.amount, pa.name, p.id, p.a_id, 0:Int32] }
-          │         │   │   └─StreamHashJoin { type: Inner, predicate: p.a_id = pa.id, output: [p.id, p.amount, pa.name, p.a_id, pa.id] }
-          │         │   │     ├─StreamExchange { dist: HashShard(p.a_id) }
-          │         │   │     │ └─StreamFilter { predicate: IsNull(p.b_id) }
-          │         │   │     │   └─StreamShare { id: 2 }
-          │         │   │     │     └─StreamFilter { predicate: (IsNull(p.b_id) OR IsNotNull(p.b_id)) }
-          │         │   │     │       └─StreamTableScan { table: p, columns: [p.id, p.a_id, p.b_id, p.amount], stream_scan_type: SnapshotBackfill, stream_key: [p.id], pk: [id], dist: UpstreamHashShard(p.id) }
-          │         │   │     └─StreamExchange { dist: HashShard(pa.id) }
-          │         │   │       └─StreamTableScan { table: pa, columns: [pa.id, pa.name], stream_scan_type: SnapshotBackfill, stream_key: [pa.id], pk: [id], dist: UpstreamHashShard(pa.id) }
-          │         │   └─StreamExchange { dist: HashShard(p.id, p.b_id, 1:Int32) }
-          │         │     └─StreamProject { exprs: [p.id, p.id, p.amount, pb.kind, p.id, p.b_id, 1:Int32] }
-          │         │       └─StreamHashJoin { type: Inner, predicate: p.b_id = pb.id, output: [p.id, p.amount, pb.kind, p.b_id, pb.id] }
-          │         │         ├─StreamExchange { dist: HashShard(p.b_id) }
-          │         │         │ └─StreamFilter { predicate: IsNotNull(p.b_id) }
-          │         │         │   └─StreamProject { exprs: [p.id, p.b_id, p.amount] }
-          │         │         │     └─StreamShare { id: 2 }
-          │         │         │       └─StreamFilter { predicate: (IsNull(p.b_id) OR IsNotNull(p.b_id)) }
-          │         │         │         └─StreamTableScan { table: p, columns: [p.id, p.a_id, p.b_id, p.amount], stream_scan_type: SnapshotBackfill, stream_key: [p.id], pk: [id], dist: UpstreamHashShard(p.id) }
-          │         │         └─StreamExchange { dist: HashShard(pb.id) }
-          │         │           └─StreamFilter { predicate: IsNotNull(pb.id) }
-          │         │             └─StreamTableScan { table: pb, columns: [pb.id, pb.kind], stream_scan_type: SnapshotBackfill, stream_key: [pb.id], pk: [id], dist: UpstreamHashShard(pb.id) }
+          │         ├─StreamUnion { all: true }
+          │         │ ├─StreamExchange { dist: HashShard(p.id) }
+          │         │ │ └─StreamProject { exprs: [p.id, p.id, p.amount, pa.name, p.id, p.a_id, 0:Int32] }
+          │         │ │   └─StreamHashJoin { type: Inner, predicate: p.a_id = pa.id, output: [p.id, p.amount, pa.name, p.a_id, pa.id] }
+          │         │ │     ├─StreamExchange { dist: HashShard(p.a_id) }
+          │         │ │     │ └─StreamFilter { predicate: IsNull(p.b_id) }
+          │         │ │     │   └─StreamShare { id: 2 }
+          │         │ │     │     └─StreamFilter { predicate: (IsNull(p.b_id) OR IsNotNull(p.b_id)) }
+          │         │ │     │       └─StreamTableScan { table: p, columns: [p.id, p.a_id, p.b_id, p.amount], stream_scan_type: SnapshotBackfill, stream_key: [p.id], pk: [id], dist: UpstreamHashShard(p.id) }
+          │         │ │     └─StreamExchange { dist: HashShard(pa.id) }
+          │         │ │       └─StreamTableScan { table: pa, columns: [pa.id, pa.name], stream_scan_type: SnapshotBackfill, stream_key: [pa.id], pk: [id], dist: UpstreamHashShard(pa.id) }
+          │         │ └─StreamExchange { dist: HashShard(p.id) }
+          │         │   └─StreamProject { exprs: [p.id, p.id, p.amount, pb.kind, p.id, p.b_id, 1:Int32] }
+          │         │     └─StreamHashJoin { type: Inner, predicate: p.b_id = pb.id, output: [p.id, p.amount, pb.kind, p.b_id, pb.id] }
+          │         │       ├─StreamExchange { dist: HashShard(p.b_id) }
+          │         │       │ └─StreamFilter { predicate: IsNotNull(p.b_id) }
+          │         │       │   └─StreamProject { exprs: [p.id, p.b_id, p.amount] }
+          │         │       │     └─StreamShare { id: 2 }
+          │         │       │       └─StreamFilter { predicate: (IsNull(p.b_id) OR IsNotNull(p.b_id)) }
+          │         │       │         └─StreamTableScan { table: p, columns: [p.id, p.a_id, p.b_id, p.amount], stream_scan_type: SnapshotBackfill, stream_key: [p.id], pk: [id], dist: UpstreamHashShard(p.id) }
+          │         │       └─StreamExchange { dist: HashShard(pb.id) }
+          │         │         └─StreamFilter { predicate: IsNotNull(pb.id) }
+          │         │           └─StreamTableScan { table: pb, columns: [pb.id, pb.kind], stream_scan_type: SnapshotBackfill, stream_key: [pb.id], pk: [id], dist: UpstreamHashShard(pb.id) }
           │         └─StreamExchange { dist: HashShard(st.p_id) }
           │           └─StreamFilter { predicate: IsNotNull(st.updated_at) }
           │             └─StreamTableScan { table: st, columns: [st.p_id, st.updated_at], stream_scan_type: SnapshotBackfill, stream_key: [st.p_id], pk: [p_id], dist: UpstreamHashShard(st.p_id) }
@@ -1026,30 +1022,29 @@
             │   └─StreamHashAgg { group_key: [p.id, p.amount, pa.name, st.updated_at], aggs: [count] }
             │     └─StreamExchange { dist: HashShard(p.id, p.amount, pa.name, st.updated_at) }
             │       └─StreamHashJoin { type: Inner, predicate: p.id = st.p_id, output: [p.id, p.amount, pa.name, st.updated_at, p.id, p.a_id, $src, p.id, st.p_id] }
-            │         ├─StreamExchange { dist: HashShard(p.id) }
-            │         │ └─StreamUnion { all: true }
-            │         │   ├─StreamExchange { dist: HashShard(p.id, p.a_id, 0:Int32) }
-            │         │   │ └─StreamProject { exprs: [p.id, p.id, p.amount, pa.name, p.id, p.a_id, 0:Int32] }
-            │         │   │   └─StreamHashJoin { type: Inner, predicate: p.a_id = pa.id, output: [p.id, p.amount, pa.name, p.a_id, pa.id] }
-            │         │   │     ├─StreamExchange { dist: HashShard(p.a_id) }
-            │         │   │     │ └─StreamFilter { predicate: IsNull(p.b_id) }
-            │         │   │     │   └─StreamShare { id: 2 }
-            │         │   │     │     └─StreamFilter { predicate: (IsNull(p.b_id) OR IsNotNull(p.b_id)) }
-            │         │   │     │       └─StreamTableScan { table: p, columns: [p.id, p.a_id, p.b_id, p.amount], stream_scan_type: SnapshotBackfill, stream_key: [p.id], pk: [id], dist: UpstreamHashShard(p.id) }
-            │         │   │     └─StreamExchange { dist: HashShard(pa.id) }
-            │         │   │       └─StreamTableScan { table: pa, columns: [pa.id, pa.name], stream_scan_type: SnapshotBackfill, stream_key: [pa.id], pk: [id], dist: UpstreamHashShard(pa.id) }
-            │         │   └─StreamExchange { dist: HashShard(p.id, p.b_id, 1:Int32) }
-            │         │     └─StreamProject { exprs: [p.id, p.id, p.amount, pb.kind, p.id, p.b_id, 1:Int32] }
-            │         │       └─StreamHashJoin { type: Inner, predicate: p.b_id = pb.id, output: [p.id, p.amount, pb.kind, p.b_id, pb.id] }
-            │         │         ├─StreamExchange { dist: HashShard(p.b_id) }
-            │         │         │ └─StreamFilter { predicate: IsNotNull(p.b_id) }
-            │         │         │   └─StreamProject { exprs: [p.id, p.b_id, p.amount] }
-            │         │         │     └─StreamShare { id: 2 }
-            │         │         │       └─StreamFilter { predicate: (IsNull(p.b_id) OR IsNotNull(p.b_id)) }
-            │         │         │         └─StreamTableScan { table: p, columns: [p.id, p.a_id, p.b_id, p.amount], stream_scan_type: SnapshotBackfill, stream_key: [p.id], pk: [id], dist: UpstreamHashShard(p.id) }
-            │         │         └─StreamExchange { dist: HashShard(pb.id) }
-            │         │           └─StreamFilter { predicate: IsNotNull(pb.id) }
-            │         │             └─StreamTableScan { table: pb, columns: [pb.id, pb.kind], stream_scan_type: SnapshotBackfill, stream_key: [pb.id], pk: [id], dist: UpstreamHashShard(pb.id) }
+            │         ├─StreamUnion { all: true }
+            │         │ ├─StreamExchange { dist: HashShard(p.id) }
+            │         │ │ └─StreamProject { exprs: [p.id, p.id, p.amount, pa.name, p.id, p.a_id, 0:Int32] }
+            │         │ │   └─StreamHashJoin { type: Inner, predicate: p.a_id = pa.id, output: [p.id, p.amount, pa.name, p.a_id, pa.id] }
+            │         │ │     ├─StreamExchange { dist: HashShard(p.a_id) }
+            │         │ │     │ └─StreamFilter { predicate: IsNull(p.b_id) }
+            │         │ │     │   └─StreamShare { id: 2 }
+            │         │ │     │     └─StreamFilter { predicate: (IsNull(p.b_id) OR IsNotNull(p.b_id)) }
+            │         │ │     │       └─StreamTableScan { table: p, columns: [p.id, p.a_id, p.b_id, p.amount], stream_scan_type: SnapshotBackfill, stream_key: [p.id], pk: [id], dist: UpstreamHashShard(p.id) }
+            │         │ │     └─StreamExchange { dist: HashShard(pa.id) }
+            │         │ │       └─StreamTableScan { table: pa, columns: [pa.id, pa.name], stream_scan_type: SnapshotBackfill, stream_key: [pa.id], pk: [id], dist: UpstreamHashShard(pa.id) }
+            │         │ └─StreamExchange { dist: HashShard(p.id) }
+            │         │   └─StreamProject { exprs: [p.id, p.id, p.amount, pb.kind, p.id, p.b_id, 1:Int32] }
+            │         │     └─StreamHashJoin { type: Inner, predicate: p.b_id = pb.id, output: [p.id, p.amount, pb.kind, p.b_id, pb.id] }
+            │         │       ├─StreamExchange { dist: HashShard(p.b_id) }
+            │         │       │ └─StreamFilter { predicate: IsNotNull(p.b_id) }
+            │         │       │   └─StreamProject { exprs: [p.id, p.b_id, p.amount] }
+            │         │       │     └─StreamShare { id: 2 }
+            │         │       │       └─StreamFilter { predicate: (IsNull(p.b_id) OR IsNotNull(p.b_id)) }
+            │         │       │         └─StreamTableScan { table: p, columns: [p.id, p.a_id, p.b_id, p.amount], stream_scan_type: SnapshotBackfill, stream_key: [p.id], pk: [id], dist: UpstreamHashShard(p.id) }
+            │         │       └─StreamExchange { dist: HashShard(pb.id) }
+            │         │         └─StreamFilter { predicate: IsNotNull(pb.id) }
+            │         │           └─StreamTableScan { table: pb, columns: [pb.id, pb.kind], stream_scan_type: SnapshotBackfill, stream_key: [pb.id], pk: [id], dist: UpstreamHashShard(pb.id) }
             │         └─StreamExchange { dist: HashShard(st.p_id) }
             │           └─StreamFilter { predicate: IsNotNull(st.updated_at) }
             │             └─StreamTableScan { table: st, columns: [st.p_id, st.updated_at], stream_scan_type: SnapshotBackfill, stream_key: [st.p_id], pk: [p_id], dist: UpstreamHashShard(st.p_id) }
@@ -1123,10 +1118,10 @@
     union all
     select p.id, null::timestamptz from p join (select body from cfg where cid = 'other') o on true where o.body ->> 'off' = 'no';
   stream_plan: |-
-    StreamMaterialize { columns: [id, updated_at, p.id(hidden), 1:Int32(hidden), cfg.cid(hidden), $src(hidden)], stream_key: [p.id, cfg.cid, 1:Int32, $src], pk_columns: [p.id, cfg.cid, 1:Int32, $src], pk_conflict: NoCheck }
+    StreamMaterialize { columns: [id, updated_at, p.id(hidden), 1:Int32(hidden), $src(hidden)], stream_key: [p.id, 1:Int32, $src], pk_columns: [p.id, 1:Int32, $src], pk_conflict: NoCheck }
     └─StreamUnion { all: true }
-      ├─StreamExchange { dist: HashShard(p.id, cfg.cid, 1:Int32, 0:Int32) }
-      │ └─StreamProject { exprs: [p.id, st.updated_at, p.id, 1:Int32, cfg.cid, 0:Int32] }
+      ├─StreamExchange { dist: HashShard(p.id, 1:Int32, 0:Int32) }
+      │ └─StreamProject { exprs: [p.id, st.updated_at, p.id, 1:Int32, 0:Int32] }
       │   └─StreamFilter { predicate: (st.updated_at < $expr1) }
       │     └─StreamHashJoin { type: Inner, predicate: 1:Int32 = 1:Int32, output: all }
       │       ├─StreamExchange { dist: HashShard(1:Int32) }
@@ -1140,9 +1135,9 @@
       │         └─StreamProject { exprs: [CastWithTimeZone(JsonbAccessStr(cfg.body, 'ts':Varchar), 'UTC':Varchar) as $expr1, 1:Int32, cfg.cid] }
       │           └─StreamFilter { predicate: (cfg.cid = 'lim':Varchar) }
       │             └─StreamTableScan { table: cfg, columns: [cfg.body, cfg.cid], pk_scan_range: cid = Some(Utf8("lim")), stream_scan_type: SnapshotBackfill, stream_key: [cfg.cid], pk: [cid], dist: UpstreamHashShard(cfg.cid) }
-      └─StreamExchange { dist: HashShard(p.id, cfg.cid, 1:Int32, 1:Int32) }
-        └─StreamProject { exprs: [p.id, null:Timestamptz, p.id, 1:Int32, cfg.cid, 1:Int32] }
-          └─StreamHashJoin { type: Inner, predicate: 1:Int32 = 1:Int32, output: [p.id, 1:Int32, cfg.cid] }
+      └─StreamExchange { dist: HashShard(p.id, 1:Int32, 1:Int32) }
+        └─StreamProject { exprs: [p.id, null:Timestamptz, p.id, 1:Int32, 1:Int32] }
+          └─StreamHashJoin { type: Inner, predicate: 1:Int32 = 1:Int32, output: [p.id, 1:Int32] }
             ├─StreamExchange { dist: HashShard(1:Int32) }
             │ └─StreamProject { exprs: [p.id, 1:Int32] }
             │   └─StreamTableScan { table: p, columns: [p.id], stream_scan_type: SnapshotBackfill, stream_key: [p.id], pk: [id], dist: UpstreamHashShard(p.id) }
@@ -1167,30 +1162,29 @@
       │       ├─StreamExchange { dist: HashShard(1:Int32) }
       │       │ └─StreamProject { exprs: [p.id, st.updated_at, 1:Int32, p.id, p.a_id, $src, p.id] }
       │       │   └─StreamHashJoin { type: Inner, predicate: p.id = st.p_id, output: [p.id, st.updated_at, p.id, p.a_id, $src, p.id, st.p_id] }
-      │       │     ├─StreamExchange { dist: HashShard(p.id) }
-      │       │     │ └─StreamUnion { all: true }
-      │       │     │   ├─StreamExchange { dist: HashShard(p.id, p.a_id, 0:Int32) }
-      │       │     │   │ └─StreamProject { exprs: [p.id, p.id, p.id, p.a_id, 0:Int32] }
-      │       │     │   │   └─StreamHashJoin { type: Inner, predicate: p.a_id = pa.id, output: [p.id, p.a_id, pa.id] }
-      │       │     │   │     ├─StreamExchange { dist: HashShard(p.a_id) }
-      │       │     │   │     │ └─StreamShare { id: 1 }
-      │       │     │   │     │   └─StreamTableScan { table: p, columns: [p.id, p.a_id, p.b_id], stream_scan_type: SnapshotBackfill, stream_key: [p.id], pk: [id], dist: UpstreamHashShard(p.id) }
-      │       │     │   │     └─StreamExchange { dist: HashShard(pa.id) }
-      │       │     │   │       └─StreamTableScan { table: pa, columns: [pa.id], stream_scan_type: SnapshotBackfill, stream_key: [pa.id], pk: [id], dist: UpstreamHashShard(pa.id) }
-      │       │     │   └─StreamExchange { dist: HashShard(p.id, p.b_id, 1:Int32) }
-      │       │     │     └─StreamProject { exprs: [p.id, p.id, p.id, p.b_id, 1:Int32] }
-      │       │     │       └─StreamHashJoin { type: Inner, predicate: p.b_id = pb.id, output: [p.id, p.b_id, pb.id] }
-      │       │     │         ├─StreamExchange { dist: HashShard(p.b_id) }
-      │       │     │         │ └─StreamShare { id: 1 }
-      │       │     │         │   └─StreamTableScan { table: p, columns: [p.id, p.a_id, p.b_id], stream_scan_type: SnapshotBackfill, stream_key: [p.id], pk: [id], dist: UpstreamHashShard(p.id) }
-      │       │     │         └─StreamExchange { dist: HashShard(pb.id) }
-      │       │     │           └─StreamTableScan { table: pb, columns: [pb.id], stream_scan_type: SnapshotBackfill, stream_key: [pb.id], pk: [id], dist: UpstreamHashShard(pb.id) }
+      │       │     ├─StreamUnion { all: true }
+      │       │     │ ├─StreamExchange { dist: HashShard(p.id) }
+      │       │     │ │ └─StreamProject { exprs: [p.id, p.id, p.id, p.a_id, 0:Int32] }
+      │       │     │ │   └─StreamHashJoin { type: Inner, predicate: p.a_id = pa.id, output: [p.id, p.a_id, pa.id] }
+      │       │     │ │     ├─StreamExchange { dist: HashShard(p.a_id) }
+      │       │     │ │     │ └─StreamShare { id: 1 }
+      │       │     │ │     │   └─StreamTableScan { table: p, columns: [p.id, p.a_id, p.b_id], stream_scan_type: SnapshotBackfill, stream_key: [p.id], pk: [id], dist: UpstreamHashShard(p.id) }
+      │       │     │ │     └─StreamExchange { dist: HashShard(pa.id) }
+      │       │     │ │       └─StreamTableScan { table: pa, columns: [pa.id], stream_scan_type: SnapshotBackfill, stream_key: [pa.id], pk: [id], dist: UpstreamHashShard(pa.id) }
+      │       │     │ └─StreamExchange { dist: HashShard(p.id) }
+      │       │     │   └─StreamProject { exprs: [p.id, p.id, p.id, p.b_id, 1:Int32] }
+      │       │     │     └─StreamHashJoin { type: Inner, predicate: p.b_id = pb.id, output: [p.id, p.b_id, pb.id] }
+      │       │     │       ├─StreamExchange { dist: HashShard(p.b_id) }
+      │       │     │       │ └─StreamShare { id: 1 }
+      │       │     │       │   └─StreamTableScan { table: p, columns: [p.id, p.a_id, p.b_id], stream_scan_type: SnapshotBackfill, stream_key: [p.id], pk: [id], dist: UpstreamHashShard(p.id) }
+      │       │     │       └─StreamExchange { dist: HashShard(pb.id) }
+      │       │     │         └─StreamTableScan { table: pb, columns: [pb.id], stream_scan_type: SnapshotBackfill, stream_key: [pb.id], pk: [id], dist: UpstreamHashShard(pb.id) }
       │       │     └─StreamExchange { dist: HashShard(st.p_id) }
       │       │       └─StreamTableScan { table: st, columns: [st.p_id, st.updated_at], stream_scan_type: SnapshotBackfill, stream_key: [st.p_id], pk: [p_id], dist: UpstreamHashShard(st.p_id) }
       │       └─StreamExchange { dist: HashShard(1:Int32) }
       │         └─StreamProject { exprs: [CastWithTimeZone(JsonbAccessStr(cfg.body, 'ts':Varchar), 'UTC':Varchar) as $expr1, 1:Int32, cfg.cid, $src] }
       │           └─StreamFilter { predicate: (cfg.cid = 'lim':Varchar) }
-      │             └─StreamShare { id: 25 }
+      │             └─StreamShare { id: 24 }
       │               └─StreamUnion { all: true }
       │                 ├─StreamExchange { dist: HashShard(cfg.cid, 0:Int32) }
       │                 │ └─StreamProject { exprs: [cfg.cid, cfg.body, 0:Int32] }
@@ -1209,7 +1203,7 @@
             └─StreamExchange { dist: HashShard(1:Int32) }
               └─StreamProject { exprs: [cfg.cid, cfg.body, 1:Int32, $src] }
                 └─StreamFilter { predicate: (JsonbAccessStr(cfg.body, 'off':Varchar) = 'no':Varchar) AND (cfg.cid = 'other':Varchar) }
-                  └─StreamShare { id: 25 }
+                  └─StreamShare { id: 24 }
                     └─StreamUnion { all: true }
                       ├─StreamExchange { dist: HashShard(cfg.cid, 0:Int32) }
                       │ └─StreamProject { exprs: [cfg.cid, cfg.body, 0:Int32] }
@@ -1301,10 +1295,10 @@
     union all
     select p.id, null::timestamptz from p join (select body from cfg where cid = 'other') o on true where o.body ->> 'off' = 'no';
   stream_plan: |-
-    StreamMaterialize { columns: [id, updated_at, p.id(hidden), 1:Int32(hidden), cfg.cid(hidden), $src(hidden)], stream_key: [p.id, cfg.cid, 1:Int32, $src], pk_columns: [p.id, cfg.cid, 1:Int32, $src], pk_conflict: NoCheck }
+    StreamMaterialize { columns: [id, updated_at, p.id(hidden), 1:Int32(hidden), $src(hidden)], stream_key: [p.id, 1:Int32, $src], pk_columns: [p.id, 1:Int32, $src], pk_conflict: NoCheck }
     └─StreamUnion { all: true }
-      ├─StreamExchange { dist: HashShard(p.id, cfg.cid, 1:Int32, 0:Int32) }
-      │ └─StreamProject { exprs: [p.id, st.updated_at, p.id, 1:Int32, cfg.cid, 0:Int32] }
+      ├─StreamExchange { dist: HashShard(p.id, 1:Int32, 0:Int32) }
+      │ └─StreamProject { exprs: [p.id, st.updated_at, p.id, 1:Int32, 0:Int32] }
       │   └─StreamFilter { predicate: (st.updated_at < $expr1) }
       │     └─StreamHashJoin { type: Inner, predicate: 1:Int32 = 1:Int32, output: all }
       │       ├─StreamExchange { dist: HashShard(1:Int32) }
@@ -1318,9 +1312,9 @@
       │         └─StreamProject { exprs: [CastWithTimeZone(JsonbAccessStr(cfg.body, 'ts':Varchar), 'UTC':Varchar) as $expr1, 1:Int32, cfg.cid] }
       │           └─StreamFilter { predicate: (cfg.cid = 'lim':Varchar) }
       │             └─StreamTableScan { table: cfg, columns: [cfg.body, cfg.cid], pk_scan_range: cid = Some(Utf8("lim")), stream_scan_type: SnapshotBackfill, stream_key: [cfg.cid], pk: [cid], dist: UpstreamHashShard(cfg.cid) }
-      └─StreamExchange { dist: HashShard(p.id, cfg.cid, 1:Int32, 1:Int32) }
-        └─StreamProject { exprs: [p.id, null:Timestamptz, p.id, 1:Int32, cfg.cid, 1:Int32] }
-          └─StreamHashJoin { type: Inner, predicate: 1:Int32 = 1:Int32, output: [p.id, 1:Int32, cfg.cid] }
+      └─StreamExchange { dist: HashShard(p.id, 1:Int32, 1:Int32) }
+        └─StreamProject { exprs: [p.id, null:Timestamptz, p.id, 1:Int32, 1:Int32] }
+          └─StreamHashJoin { type: Inner, predicate: 1:Int32 = 1:Int32, output: [p.id, 1:Int32] }
             ├─StreamExchange { dist: HashShard(1:Int32) }
             │ └─StreamProject { exprs: [p.id, 1:Int32] }
             │   └─StreamTableScan { table: p, columns: [p.id], stream_scan_type: SnapshotBackfill, stream_key: [p.id], pk: [id], dist: UpstreamHashShard(p.id) }
@@ -1402,37 +1396,36 @@
       │       │   └─StreamHashAgg { group_key: [p.id, p.amount, pa.name, st.updated_at], aggs: [count] }
       │       │     └─StreamExchange { dist: HashShard(p.id, p.amount, pa.name, st.updated_at) }
       │       │       └─StreamHashJoin { type: Inner, predicate: p.id = st.p_id, output: [p.id, p.amount, pa.name, st.updated_at, p.id, p.a_id, $src, p.id, st.p_id] }
-      │       │         ├─StreamExchange { dist: HashShard(p.id) }
-      │       │         │ └─StreamUnion { all: true }
-      │       │         │   ├─StreamExchange { dist: HashShard(p.id, p.a_id, 0:Int32) }
-      │       │         │   │ └─StreamProject { exprs: [p.id, p.id, p.amount, pa.name, p.id, p.a_id, 0:Int32] }
-      │       │         │   │   └─StreamHashJoin { type: Inner, predicate: p.a_id = pa.id, output: [p.id, p.amount, pa.name, p.a_id, pa.id] }
-      │       │         │   │     ├─StreamExchange { dist: HashShard(p.a_id) }
-      │       │         │   │     │ └─StreamFilter { predicate: IsNull(p.b_id) }
-      │       │         │   │     │   └─StreamShare { id: 2 }
-      │       │         │   │     │     └─StreamFilter { predicate: (IsNull(p.b_id) OR IsNotNull(p.b_id)) }
-      │       │         │   │     │       └─StreamTableScan { table: p, columns: [p.id, p.a_id, p.b_id, p.amount], stream_scan_type: SnapshotBackfill, stream_key: [p.id], pk: [id], dist: UpstreamHashShard(p.id) }
-      │       │         │   │     └─StreamExchange { dist: HashShard(pa.id) }
-      │       │         │   │       └─StreamTableScan { table: pa, columns: [pa.id, pa.name], stream_scan_type: SnapshotBackfill, stream_key: [pa.id], pk: [id], dist: UpstreamHashShard(pa.id) }
-      │       │         │   └─StreamExchange { dist: HashShard(p.id, p.b_id, 1:Int32) }
-      │       │         │     └─StreamProject { exprs: [p.id, p.id, p.amount, pb.kind, p.id, p.b_id, 1:Int32] }
-      │       │         │       └─StreamHashJoin { type: Inner, predicate: p.b_id = pb.id, output: [p.id, p.amount, pb.kind, p.b_id, pb.id] }
-      │       │         │         ├─StreamExchange { dist: HashShard(p.b_id) }
-      │       │         │         │ └─StreamFilter { predicate: IsNotNull(p.b_id) }
-      │       │         │         │   └─StreamProject { exprs: [p.id, p.b_id, p.amount] }
-      │       │         │         │     └─StreamShare { id: 2 }
-      │       │         │         │       └─StreamFilter { predicate: (IsNull(p.b_id) OR IsNotNull(p.b_id)) }
-      │       │         │         │         └─StreamTableScan { table: p, columns: [p.id, p.a_id, p.b_id, p.amount], stream_scan_type: SnapshotBackfill, stream_key: [p.id], pk: [id], dist: UpstreamHashShard(p.id) }
-      │       │         │         └─StreamExchange { dist: HashShard(pb.id) }
-      │       │         │           └─StreamFilter { predicate: IsNotNull(pb.id) }
-      │       │         │             └─StreamTableScan { table: pb, columns: [pb.id, pb.kind], stream_scan_type: SnapshotBackfill, stream_key: [pb.id], pk: [id], dist: UpstreamHashShard(pb.id) }
+      │       │         ├─StreamUnion { all: true }
+      │       │         │ ├─StreamExchange { dist: HashShard(p.id) }
+      │       │         │ │ └─StreamProject { exprs: [p.id, p.id, p.amount, pa.name, p.id, p.a_id, 0:Int32] }
+      │       │         │ │   └─StreamHashJoin { type: Inner, predicate: p.a_id = pa.id, output: [p.id, p.amount, pa.name, p.a_id, pa.id] }
+      │       │         │ │     ├─StreamExchange { dist: HashShard(p.a_id) }
+      │       │         │ │     │ └─StreamFilter { predicate: IsNull(p.b_id) }
+      │       │         │ │     │   └─StreamShare { id: 2 }
+      │       │         │ │     │     └─StreamFilter { predicate: (IsNull(p.b_id) OR IsNotNull(p.b_id)) }
+      │       │         │ │     │       └─StreamTableScan { table: p, columns: [p.id, p.a_id, p.b_id, p.amount], stream_scan_type: SnapshotBackfill, stream_key: [p.id], pk: [id], dist: UpstreamHashShard(p.id) }
+      │       │         │ │     └─StreamExchange { dist: HashShard(pa.id) }
+      │       │         │ │       └─StreamTableScan { table: pa, columns: [pa.id, pa.name], stream_scan_type: SnapshotBackfill, stream_key: [pa.id], pk: [id], dist: UpstreamHashShard(pa.id) }
+      │       │         │ └─StreamExchange { dist: HashShard(p.id) }
+      │       │         │   └─StreamProject { exprs: [p.id, p.id, p.amount, pb.kind, p.id, p.b_id, 1:Int32] }
+      │       │         │     └─StreamHashJoin { type: Inner, predicate: p.b_id = pb.id, output: [p.id, p.amount, pb.kind, p.b_id, pb.id] }
+      │       │         │       ├─StreamExchange { dist: HashShard(p.b_id) }
+      │       │         │       │ └─StreamFilter { predicate: IsNotNull(p.b_id) }
+      │       │         │       │   └─StreamProject { exprs: [p.id, p.b_id, p.amount] }
+      │       │         │       │     └─StreamShare { id: 2 }
+      │       │         │       │       └─StreamFilter { predicate: (IsNull(p.b_id) OR IsNotNull(p.b_id)) }
+      │       │         │       │         └─StreamTableScan { table: p, columns: [p.id, p.a_id, p.b_id, p.amount], stream_scan_type: SnapshotBackfill, stream_key: [p.id], pk: [id], dist: UpstreamHashShard(p.id) }
+      │       │         │       └─StreamExchange { dist: HashShard(pb.id) }
+      │       │         │         └─StreamFilter { predicate: IsNotNull(pb.id) }
+      │       │         │           └─StreamTableScan { table: pb, columns: [pb.id, pb.kind], stream_scan_type: SnapshotBackfill, stream_key: [pb.id], pk: [id], dist: UpstreamHashShard(pb.id) }
       │       │         └─StreamExchange { dist: HashShard(st.p_id) }
       │       │           └─StreamFilter { predicate: IsNotNull(st.updated_at) }
       │       │             └─StreamTableScan { table: st, columns: [st.p_id, st.updated_at], stream_scan_type: SnapshotBackfill, stream_key: [st.p_id], pk: [p_id], dist: UpstreamHashShard(st.p_id) }
       │       └─StreamExchange { dist: HashShard(1:Int32) }
       │         └─StreamProject { exprs: [CastWithTimeZone(JsonbAccessStr(cfg.body, 'ts':Varchar), 'UTC':Varchar) as $expr1, 1:Int32, cfg.cid, $src] }
       │           └─StreamFilter { predicate: (cfg.cid = 'lim':Varchar) }
-      │             └─StreamShare { id: 33 }
+      │             └─StreamShare { id: 32 }
       │               └─StreamUnion { all: true }
       │                 ├─StreamExchange { dist: HashShard(cfg.cid, 0:Int32) }
       │                 │ └─StreamProject { exprs: [cfg.cid, cfg.body, 0:Int32] }
@@ -1451,7 +1444,7 @@
             └─StreamExchange { dist: HashShard(1:Int32) }
               └─StreamProject { exprs: [cfg.cid, cfg.body, 1:Int32, $src] }
                 └─StreamFilter { predicate: (JsonbAccessStr(cfg.body, 'off':Varchar) = 'no':Varchar) AND (cfg.cid = 'other':Varchar) }
-                  └─StreamShare { id: 33 }
+                  └─StreamShare { id: 32 }
                     └─StreamUnion { all: true }
                       ├─StreamExchange { dist: HashShard(cfg.cid, 0:Int32) }
                       │ └─StreamProject { exprs: [cfg.cid, cfg.body, 0:Int32] }

@@ -91,9 +91,9 @@
         └─LogicalExpand { column_subsets: [[t.k, t.flag], [t.k, t.flag]] }
           └─LogicalScan { table: t, columns: [t.k, t.flag], predicate: (t.flag OR Not(t.flag)) }
   stream_plan: |-
-    StreamMaterialize { columns: [k, s, p, flag(hidden)], stream_key: [k, flag], pk_columns: [k, flag], pk_conflict: NoCheck }
-    └─StreamExchange { dist: HashShard(t.k, flag) }
-      └─StreamProject { exprs: [t.k, Case((flag = 0:Int64), 'yes':Varchar, 'no':Varchar) as $expr1, Case((flag = 0:Int64), 5:Int32, 4:Int32) as $expr2, flag] }
+    StreamMaterialize { columns: [k, s, p], stream_key: [k, s], pk_columns: [k, s], pk_conflict: NoCheck }
+    └─StreamExchange { dist: HashShard(t.k, $expr1) }
+      └─StreamProject { exprs: [t.k, Case((flag = 0:Int64), 'yes':Varchar, 'no':Varchar) as $expr1, Case((flag = 0:Int64), 5:Int32, 4:Int32) as $expr2] }
         └─StreamFilter { predicate: Case((flag = 0:Int64), t.flag, (flag = 1:Int64), Not(t.flag)) }
           └─StreamProject { exprs: [t.k, t.flag, flag] }
             └─StreamExpand { column_subsets: [[t.k, t.flag], [t.k, t.flag]] }
@@ -113,9 +113,9 @@
     └─LogicalExpand { column_subsets: [[t.k], [t.k], [t.k]] }
       └─LogicalScan { table: t, columns: [t.k] }
   stream_plan: |-
-    StreamMaterialize { columns: [k, role, flag(hidden)], stream_key: [k, flag], pk_columns: [k, flag], pk_conflict: NoCheck }
-    └─StreamExchange { dist: HashShard(t.k, flag) }
-      └─StreamProject { exprs: [t.k, Case((flag = 0:Int64), 'r1':Varchar, (flag = 1:Int64), 'r2':Varchar, 'r3':Varchar) as $expr1, flag] }
+    StreamMaterialize { columns: [k, role], stream_key: [k, role], pk_columns: [k, role], pk_conflict: NoCheck }
+    └─StreamExchange { dist: HashShard(t.k, $expr1) }
+      └─StreamProject { exprs: [t.k, Case((flag = 0:Int64), 'r1':Varchar, (flag = 1:Int64), 'r2':Varchar, 'r3':Varchar) as $expr1] }
         └─StreamExpand { column_subsets: [[t.k], [t.k], [t.k]] }
           └─StreamTableScan { table: t, columns: [t.k], stream_scan_type: SnapshotBackfill, stream_key: [t.k], pk: [k], dist: UpstreamHashShard(t.k) }
 - name: one branch without a filter and one with a filter

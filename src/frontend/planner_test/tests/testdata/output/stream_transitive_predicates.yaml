@@ -49,15 +49,16 @@
   sql: |
     select o.id, s2.x from eu_o o join s2 on s2.region = o.region and s2.order_id = o.id;
   stream_plan: |-
-    StreamMaterialize { columns: [id, x, o.region(hidden), s2.region(hidden), s2.order_id(hidden)], stream_key: [id, o.region], pk_columns: [id, o.region], pk_conflict: NoCheck }
+    StreamMaterialize { columns: [id, x, o.region(hidden), s2.order_id(hidden)], stream_key: [id, o.region], pk_columns: [id, o.region], pk_conflict: NoCheck }
     └─StreamExchange { dist: HashShard(o.id, o.region) }
-      └─StreamHashJoin { type: Inner, predicate: o.region = s2.region AND o.id = s2.order_id, output: [o.id, s2.x, o.region, s2.region, s2.order_id] }
+      └─StreamHashJoin { type: Inner, predicate: o.region = s2.region AND o.id = s2.order_id, output: [o.id, s2.x, o.region, s2.order_id] }
         ├─StreamExchange { dist: HashShard(o.region, o.id) }
         │ └─StreamFilter { predicate: (o.region = 'EU':Varchar) AND (o.id > 1000:Int32) }
         │   └─StreamTableScan { table: o, columns: [o.id, o.region], pk_scan_range: id > Some(Int32(1000)), stream_scan_type: SnapshotBackfill, stream_key: [o.id], pk: [id], dist: UpstreamHashShard(o.id) }
         └─StreamExchange { dist: HashShard(s2.region, s2.order_id) }
-          └─StreamFilter { predicate: (s2.region = 'EU':Varchar) AND (s2.order_id > 1000:Int32) }
-            └─StreamTableScan { table: s2, columns: [s2.region, s2.order_id, s2.x], pk_scan_range: region = Some(Utf8("EU")) AND order_id > Some(Int32(1000)), stream_scan_type: SnapshotBackfill, stream_key: [s2.region, s2.order_id], pk: [region, order_id], dist: UpstreamHashShard(s2.region, s2.order_id) }
+          └─StreamProject { exprs: [s2.region, s2.order_id, s2.x] }
+            └─StreamFilter { predicate: (s2.region = 'EU':Varchar) AND (s2.order_id > 1000:Int32) }
+              └─StreamTableScan { table: s2, columns: [s2.region, s2.order_id, s2.x], pk_scan_range: region = Some(Utf8("EU")) AND order_id > Some(Int32(1000)), stream_scan_type: SnapshotBackfill, stream_key: [s2.region, s2.order_id], pk: [region, order_id], dist: UpstreamHashShard(s2.region, s2.order_id) }
 - name: inner join - only the conjuncts on the join columns are copied
   before:
   - setup
@@ -417,14 +418,15 @@
   sql: |
     select v.x, o.amount from (values (1), (1)) v(x) join o on o.id = v.x;
   stream_plan: |-
-    StreamMaterialize { columns: [x, amount, _row_id(hidden), o.id(hidden)], stream_key: [_row_id, x], pk_columns: [_row_id, x], pk_conflict: NoCheck }
+    StreamMaterialize { columns: [x, amount, _row_id(hidden)], stream_key: [_row_id, x], pk_columns: [_row_id, x], pk_conflict: NoCheck }
     └─StreamExchange { dist: HashShard(*VALUES*_0.column_0, _row_id) }
-      └─StreamHashJoin { type: Inner, predicate: *VALUES*_0.column_0 = o.id, output: [*VALUES*_0.column_0, o.amount, _row_id, o.id] }
+      └─StreamHashJoin { type: Inner, predicate: *VALUES*_0.column_0 = o.id, output: [*VALUES*_0.column_0, o.amount, _row_id] }
         ├─StreamExchange { dist: HashShard(*VALUES*_0.column_0) }
         │ └─StreamValues { rows: [[1:Int32, 0:Int64], [1:Int32, 1:Int64]] }
         └─StreamExchange { dist: HashShard(o.id) }
-          └─StreamFilter { predicate: (o.id = 1:Int32) }
-            └─StreamTableScan { table: o, columns: [o.id, o.amount], pk_scan_range: id = Some(Int32(1)), stream_scan_type: SnapshotBackfill, stream_key: [o.id], pk: [id], dist: UpstreamHashShard(o.id) }
+          └─StreamProject { exprs: [o.id, o.amount] }
+            └─StreamFilter { predicate: (o.id = 1:Int32) }
+              └─StreamTableScan { table: o, columns: [o.id, o.amount], pk_scan_range: id = Some(Int32(1)), stream_scan_type: SnapshotBackfill, stream_key: [o.id], pk: [id], dist: UpstreamHashShard(o.id) }
 - id: setup_correlated
   sql: |
     set streaming_transitive_predicates = true;

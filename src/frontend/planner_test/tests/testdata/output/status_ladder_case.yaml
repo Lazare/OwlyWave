@@ -47,22 +47,21 @@
     StreamMaterialize { columns: [k, st], stream_key: [k], pk_columns: [k], pk_conflict: NoCheck }
     └─StreamProject { exprs: [f.k, 'open':Varchar] }
       └─StreamGroupTopN { order: [1:Int32 DESC], limit: 1, offset: 0, group_key: [f.k] }
-        └─StreamExchange { dist: HashShard(f.k) }
-          └─StreamUnion { all: true }
-            ├─StreamExchange { dist: HashShard(f.r, 0:Int32) }
-            │ └─StreamProject { exprs: [f.k, 'open':Varchar, 1:Int32, f.r, 0:Int32] }
-            │   └─StreamTableScan { table: f, columns: [f.k, f.r], stream_scan_type: SnapshotBackfill, stream_key: [f.r], pk: [r], dist: UpstreamHashShard(f.r) }
-            ├─StreamExchange { dist: HashShard(f.r, 1:Int32) }
-            │ └─StreamProject { exprs: [f.k, 'paid':Varchar, 2:Int32, f.r, 1:Int32] }
-            │   └─StreamFilter { predicate: (f.amt > 0:Int32) }
-            │     └─StreamTableScan { table: f, columns: [f.k, f.r, f.amt], stream_scan_type: SnapshotBackfill, stream_key: [f.r], pk: [r], dist: UpstreamHashShard(f.r) }
-            ├─StreamExchange { dist: HashShard(f.r, 2:Int32) }
-            │ └─StreamProject { exprs: [f.k, 'returned':Varchar, 3:Int32, f.r, 2:Int32] }
-            │   └─StreamFilter { predicate: (f.st = 'back':Varchar) }
-            │     └─StreamTableScan { table: f, columns: [f.k, f.r, f.st], stream_scan_type: SnapshotBackfill, stream_key: [f.r], pk: [r], dist: UpstreamHashShard(f.r) }
-            └─StreamExchange { dist: HashShard(g.r, 3:Int32) }
-              └─StreamProject { exprs: [g.k, 'blocked':Varchar, 4:Int32, g.r, 3:Int32] }
-                └─StreamTableScan { table: g, columns: [g.k, g.r], stream_scan_type: SnapshotBackfill, stream_key: [g.r], pk: [r], dist: UpstreamHashShard(g.r) }
+        └─StreamUnion { all: true }
+          ├─StreamExchange { dist: HashShard(f.k) }
+          │ └─StreamProject { exprs: [f.k, 'open':Varchar, 1:Int32, f.r, 0:Int32] }
+          │   └─StreamTableScan { table: f, columns: [f.k, f.r], stream_scan_type: SnapshotBackfill, stream_key: [f.r], pk: [r], dist: UpstreamHashShard(f.r) }
+          ├─StreamExchange { dist: HashShard(f.k) }
+          │ └─StreamProject { exprs: [f.k, 'paid':Varchar, 2:Int32, f.r, 1:Int32] }
+          │   └─StreamFilter { predicate: (f.amt > 0:Int32) }
+          │     └─StreamTableScan { table: f, columns: [f.k, f.r, f.amt], stream_scan_type: SnapshotBackfill, stream_key: [f.r], pk: [r], dist: UpstreamHashShard(f.r) }
+          ├─StreamExchange { dist: HashShard(f.k) }
+          │ └─StreamProject { exprs: [f.k, 'returned':Varchar, 3:Int32, f.r, 2:Int32] }
+          │   └─StreamFilter { predicate: (f.st = 'back':Varchar) }
+          │     └─StreamTableScan { table: f, columns: [f.k, f.r, f.st], stream_scan_type: SnapshotBackfill, stream_key: [f.r], pk: [r], dist: UpstreamHashShard(f.r) }
+          └─StreamExchange { dist: HashShard(g.k) }
+            └─StreamProject { exprs: [g.k, 'blocked':Varchar, 4:Int32, g.r, 3:Int32] }
+              └─StreamTableScan { table: g, columns: [g.k, g.r], stream_scan_type: SnapshotBackfill, stream_key: [g.r], pk: [r], dist: UpstreamHashShard(g.r) }
 - name: branches over the same table become one CASE, the other branch stays
   before:
   - setup
@@ -102,14 +101,13 @@
     StreamMaterialize { columns: [k, st], stream_key: [k], pk_columns: [k], pk_conflict: NoCheck }
     └─StreamProject { exprs: [f.k, $expr1] }
       └─StreamGroupTopN { order: [$expr2 DESC], limit: 1, offset: 0, group_key: [f.k] }
-        └─StreamExchange { dist: HashShard(f.k) }
-          └─StreamUnion { all: true }
-            ├─StreamExchange { dist: HashShard(f.r, 0:Int32) }
-            │ └─StreamProject { exprs: [f.k, Case((f.st = 'back':Varchar), 'returned':Varchar, (f.amt > 0:Int32), 'paid':Varchar, 'open':Varchar) as $expr1, Case((f.st = 'back':Varchar), 3:Int32, (f.amt > 0:Int32), 2:Int32, 1:Int32) as $expr2, f.r, 0:Int32] }
-            │   └─StreamTableScan { table: f, columns: [f.k, f.st, f.amt, f.r], stream_scan_type: SnapshotBackfill, stream_key: [f.r], pk: [r], dist: UpstreamHashShard(f.r) }
-            └─StreamExchange { dist: HashShard(g.r, 1:Int32) }
-              └─StreamProject { exprs: [g.k, 'blocked':Varchar, 4:Int32, g.r, 1:Int32] }
-                └─StreamTableScan { table: g, columns: [g.k, g.r], stream_scan_type: SnapshotBackfill, stream_key: [g.r], pk: [r], dist: UpstreamHashShard(g.r) }
+        └─StreamUnion { all: true }
+          ├─StreamExchange { dist: HashShard(f.k) }
+          │ └─StreamProject { exprs: [f.k, Case((f.st = 'back':Varchar), 'returned':Varchar, (f.amt > 0:Int32), 'paid':Varchar, 'open':Varchar) as $expr1, Case((f.st = 'back':Varchar), 3:Int32, (f.amt > 0:Int32), 2:Int32, 1:Int32) as $expr2, f.r, 0:Int32] }
+          │   └─StreamTableScan { table: f, columns: [f.k, f.st, f.amt, f.r], stream_scan_type: SnapshotBackfill, stream_key: [f.r], pk: [r], dist: UpstreamHashShard(f.r) }
+          └─StreamExchange { dist: HashShard(g.k) }
+            └─StreamProject { exprs: [g.k, 'blocked':Varchar, 4:Int32, g.r, 1:Int32] }
+              └─StreamTableScan { table: g, columns: [g.k, g.r], stream_scan_type: SnapshotBackfill, stream_key: [g.r], pk: [r], dist: UpstreamHashShard(g.r) }
 - name: every branch reads a table unique on the key - the top-n is removed
   before:
   - setup
@@ -658,19 +656,18 @@
     StreamMaterialize { columns: [k, st], stream_key: [k], pk_columns: [k], pk_conflict: NoCheck }
     └─StreamProject { exprs: [f.k, $expr1] }
       └─StreamGroupTopN { order: [$expr2 DESC], limit: 1, offset: 0, group_key: [f.k] }
-        └─StreamExchange { dist: HashShard(f.k) }
-          └─StreamUnion { all: true }
-            ├─StreamExchange { dist: HashShard(f.r, g.r, f.k, 0:Int32) }
-            │ └─StreamProject { exprs: [f.k, Case((f.amt > 0:Int32), 'paid':Varchar, (g.r > 2:Int32), 'matched':Varchar) as $expr1, Case((f.amt > 0:Int32), 2:Int32, (g.r > 2:Int32), 1:Int32) as $expr2, f.r, g.r, f.k, 0:Int32] }
-            │   └─StreamFilter { predicate: ((g.r > 2:Int32) OR (f.amt > 0:Int32)) AND ((f.amt > 0:Int32) OR (g.r > 2:Int32)) }
-            │     └─StreamHashJoin { type: Inner, predicate: f.k = g.k, output: all }
-            │       ├─StreamExchange { dist: HashShard(f.k) }
-            │       │ └─StreamTableScan { table: f, columns: [f.k, f.amt, f.r], stream_scan_type: SnapshotBackfill, stream_key: [f.r], pk: [r], dist: UpstreamHashShard(f.r) }
-            │       └─StreamExchange { dist: HashShard(g.k) }
-            │         └─StreamTableScan { table: g, columns: [g.r, g.k], stream_scan_type: SnapshotBackfill, stream_key: [g.r], pk: [r], dist: UpstreamHashShard(g.r) }
-            └─StreamExchange { dist: HashShard(e.id, null:Int32, null:Int32, 1:Int32) }
-              └─StreamProject { exprs: [e.id, 'new':Varchar, 0:Int32, e.id, null:Int32, null:Int32, 1:Int32] }
-                └─StreamTableScan { table: e, columns: [e.id], stream_scan_type: SnapshotBackfill, stream_key: [e.id], pk: [id], dist: UpstreamHashShard(e.id) }
+        └─StreamUnion { all: true }
+          ├─StreamExchange { dist: HashShard(f.k) }
+          │ └─StreamProject { exprs: [f.k, Case((f.amt > 0:Int32), 'paid':Varchar, (g.r > 2:Int32), 'matched':Varchar) as $expr1, Case((f.amt > 0:Int32), 2:Int32, (g.r > 2:Int32), 1:Int32) as $expr2, f.r, g.r, f.k, 0:Int32] }
+          │   └─StreamFilter { predicate: ((g.r > 2:Int32) OR (f.amt > 0:Int32)) AND ((f.amt > 0:Int32) OR (g.r > 2:Int32)) }
+          │     └─StreamHashJoin { type: Inner, predicate: f.k = g.k, output: all }
+          │       ├─StreamExchange { dist: HashShard(f.k) }
+          │       │ └─StreamTableScan { table: f, columns: [f.k, f.amt, f.r], stream_scan_type: SnapshotBackfill, stream_key: [f.r], pk: [r], dist: UpstreamHashShard(f.r) }
+          │       └─StreamExchange { dist: HashShard(g.k) }
+          │         └─StreamTableScan { table: g, columns: [g.r, g.k], stream_scan_type: SnapshotBackfill, stream_key: [g.r], pk: [r], dist: UpstreamHashShard(g.r) }
+          └─StreamExchange { dist: HashShard(e.id) }
+            └─StreamProject { exprs: [e.id, 'new':Varchar, 0:Int32, e.id, null:Int32, null:Int32, 1:Int32] }
+              └─StreamTableScan { table: e, columns: [e.id], stream_scan_type: SnapshotBackfill, stream_key: [e.id], pk: [id], dist: UpstreamHashShard(e.id) }
 - name: kept - GROUP BY branches with different group keys
   before:
   - setup

@@ -349,14 +349,13 @@
     StreamMaterialize { columns: [id, v, w, $src(hidden), a.id(hidden), d.id(hidden)], stream_key: [id, $src, a.id], pk_columns: [id, $src, a.id], pk_conflict: NoCheck }
     └─StreamExchange { dist: HashShard(a.id, $src, a.id) }
       └─StreamHashJoin { type: Inner, predicate: a.id = d.id, output: [a.id, a.v, d.w, $src, a.id, d.id] }
-        ├─StreamExchange { dist: HashShard(a.id) }
-        │ └─StreamUnion { all: true }
-        │   ├─StreamExchange { dist: HashShard(a.id, 0:Int32) }
-        │   │ └─StreamProject { exprs: [a.id, a.id, a.v, 0:Int32] }
-        │   │   └─StreamTableScan { table: a, columns: [a.id, a.v], stream_scan_type: SnapshotBackfill, stream_key: [a.id], pk: [id], dist: UpstreamHashShard(a.id) }
-        │   └─StreamExchange { dist: HashShard(b.id, 1:Int32) }
-        │     └─StreamProject { exprs: [b.id, b.id, b.v, 1:Int32] }
-        │       └─StreamTableScan { table: b, columns: [b.id, b.v], stream_scan_type: SnapshotBackfill, stream_key: [b.id], pk: [id], dist: UpstreamHashShard(b.id) }
+        ├─StreamUnion { all: true }
+        │ ├─StreamExchange { dist: HashShard(a.id) }
+        │ │ └─StreamProject { exprs: [a.id, a.id, a.v, 0:Int32] }
+        │ │   └─StreamTableScan { table: a, columns: [a.id, a.v], stream_scan_type: SnapshotBackfill, stream_key: [a.id], pk: [id], dist: UpstreamHashShard(a.id) }
+        │ └─StreamExchange { dist: HashShard(b.id) }
+        │   └─StreamProject { exprs: [b.id, b.id, b.v, 1:Int32] }
+        │     └─StreamTableScan { table: b, columns: [b.id, b.v], stream_scan_type: SnapshotBackfill, stream_key: [b.id], pk: [id], dist: UpstreamHashShard(b.id) }
         └─StreamExchange { dist: HashShard(d.id) }
           └─StreamTableScan { table: d, columns: [d.id, d.w], stream_scan_type: SnapshotBackfill, stream_key: [d.id], pk: [id], dist: UpstreamHashShard(d.id) }
 - name: kept - group key outside the stream key of the union (other branch keyed by a row id)
@@ -367,14 +366,13 @@
   stream_plan: |-
     StreamMaterialize { columns: [k, cnt], stream_key: [k], pk_columns: [k], pk_conflict: NoCheck }
     └─StreamHashAgg { group_key: [a.id], aggs: [count] }
-      └─StreamExchange { dist: HashShard(a.id) }
-        └─StreamUnion { all: true }
-          ├─StreamExchange { dist: HashShard(a.id, null:Serial, 0:Int32) }
-          │ └─StreamProject { exprs: [a.id, a.id, null:Serial, 0:Int32] }
-          │   └─StreamTableScan { table: a, columns: [a.id], stream_scan_type: SnapshotBackfill, stream_key: [a.id], pk: [id], dist: UpstreamHashShard(a.id) }
-          └─StreamExchange { dist: HashShard(null:Int32, c._row_id, 1:Int32) }
-            └─StreamProject { exprs: [c.k, null:Int32, c._row_id, 1:Int32] }
-              └─StreamTableScan { table: c, columns: [c.k, c._row_id], stream_scan_type: SnapshotBackfill, stream_key: [c._row_id], pk: [_row_id], dist: UpstreamHashShard(c._row_id) }
+      └─StreamUnion { all: true }
+        ├─StreamExchange { dist: HashShard(a.id) }
+        │ └─StreamProject { exprs: [a.id, a.id, null:Serial, 0:Int32] }
+        │   └─StreamTableScan { table: a, columns: [a.id], stream_scan_type: SnapshotBackfill, stream_key: [a.id], pk: [id], dist: UpstreamHashShard(a.id) }
+        └─StreamExchange { dist: HashShard(c.k) }
+          └─StreamProject { exprs: [c.k, null:Int32, c._row_id, 1:Int32] }
+            └─StreamTableScan { table: c, columns: [c.k, c._row_id], stream_scan_type: SnapshotBackfill, stream_key: [c._row_id], pk: [_row_id], dist: UpstreamHashShard(c._row_id) }
 - name: kept - group key on a non-key column
   before:
   - setup
@@ -383,14 +381,13 @@
   stream_plan: |-
     StreamMaterialize { columns: [k, cnt], stream_key: [k], pk_columns: [k], pk_conflict: NoCheck }
     └─StreamHashAgg { group_key: [a.k], aggs: [count] }
-      └─StreamExchange { dist: HashShard(a.k) }
-        └─StreamUnion { all: true }
-          ├─StreamExchange { dist: HashShard(a.id, 0:Int32) }
-          │ └─StreamProject { exprs: [a.k, a.id, 0:Int32] }
-          │   └─StreamTableScan { table: a, columns: [a.k, a.id], stream_scan_type: SnapshotBackfill, stream_key: [a.id], pk: [id], dist: UpstreamHashShard(a.id) }
-          └─StreamExchange { dist: HashShard(b.id, 1:Int32) }
-            └─StreamProject { exprs: [b.k, b.id, 1:Int32] }
-              └─StreamTableScan { table: b, columns: [b.k, b.id], stream_scan_type: SnapshotBackfill, stream_key: [b.id], pk: [id], dist: UpstreamHashShard(b.id) }
+      └─StreamUnion { all: true }
+        ├─StreamExchange { dist: HashShard(a.k) }
+        │ └─StreamProject { exprs: [a.k, a.id, 0:Int32] }
+        │   └─StreamTableScan { table: a, columns: [a.k, a.id], stream_scan_type: SnapshotBackfill, stream_key: [a.id], pk: [id], dist: UpstreamHashShard(a.id) }
+        └─StreamExchange { dist: HashShard(b.k) }
+          └─StreamProject { exprs: [b.k, b.id, 1:Int32] }
+            └─StreamTableScan { table: b, columns: [b.k, b.id], stream_scan_type: SnapshotBackfill, stream_key: [b.id], pk: [id], dist: UpstreamHashShard(b.id) }
 - name: kept - group key with a constant column of the branches
   before:
   - setup
@@ -399,14 +396,13 @@
   stream_plan: |-
     StreamMaterialize { columns: [id, src, cnt], stream_key: [id, src], pk_columns: [id, src], pk_conflict: NoCheck }
     └─StreamHashAgg { group_key: [a.id, 1:Int32], aggs: [count] }
-      └─StreamExchange { dist: HashShard(a.id, 1:Int32) }
-        └─StreamUnion { all: true }
-          ├─StreamExchange { dist: HashShard(a.id, 0:Int32) }
-          │ └─StreamProject { exprs: [a.id, 1:Int32, 0:Int32] }
-          │   └─StreamTableScan { table: a, columns: [a.id], stream_scan_type: SnapshotBackfill, stream_key: [a.id], pk: [id], dist: UpstreamHashShard(a.id) }
-          └─StreamExchange { dist: HashShard(b.id, 1:Int32) }
-            └─StreamProject { exprs: [b.id, 2:Int32, 1:Int32] }
-              └─StreamTableScan { table: b, columns: [b.id], stream_scan_type: SnapshotBackfill, stream_key: [b.id], pk: [id], dist: UpstreamHashShard(b.id) }
+      └─StreamUnion { all: true }
+        ├─StreamExchange { dist: HashShard(a.id, 1:Int32) }
+        │ └─StreamProject { exprs: [a.id, 1:Int32, 0:Int32] }
+        │   └─StreamTableScan { table: a, columns: [a.id], stream_scan_type: SnapshotBackfill, stream_key: [a.id], pk: [id], dist: UpstreamHashShard(a.id) }
+        └─StreamExchange { dist: HashShard(b.id, 2:Int32) }
+          └─StreamProject { exprs: [b.id, 2:Int32, 1:Int32] }
+            └─StreamTableScan { table: b, columns: [b.id], stream_scan_type: SnapshotBackfill, stream_key: [b.id], pk: [id], dist: UpstreamHashShard(b.id) }
 - name: kept - aggregation without group key (single distribution)
   before:
   - setup

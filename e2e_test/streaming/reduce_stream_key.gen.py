@@ -13,11 +13,18 @@ updates that keep the key, deletes followed by inserts of the same key. Jobs cre
 read the views (a backfill in the order of the new key, then changes) and join them on the key.
 
 Usage: python3 e2e_test/streaming/reduce_stream_key.gen.py e2e_test/streaming/reduce_stream_key.slt
+       python3 e2e_test/streaming/reduce_stream_key.gen.py e2e_test/streaming/reduce_stream_key_default.slt default
 """
 import sys
 
-P = 'rsk_'
-VARS = ['streaming_reduce_stream_key', 'streaming_reduce_stream_key_with_exchange']
+# `python3 .. <file> default` generates the test of the default path: the reductions that cost no
+# exchange (`streaming_reduce_stream_key_with_exchange` left off).
+DEFAULT_PATH = len(sys.argv) > 2 and sys.argv[2] == 'default'
+P = 'rsd_' if DEFAULT_PATH else 'rsk_'
+VARS = ['streaming_reduce_stream_key', 'streaming_reduce_join_stream_key',
+        'streaming_distributed_union_widen_key']
+if not DEFAULT_PATH:
+    VARS.append('streaming_reduce_stream_key_with_exchange')
 BATCH_VARS = ['batch_extended_unique_keys', 'batch_simplify_on_unique_key']
 COMMON = [('streaming_parallelism', '4'), ('streaming_simplify_on_unique_key', 'true'),
           ('streaming_preserve_mv_key', 'true'), ('streaming_merge_union_scans', 'true'),
@@ -32,6 +39,9 @@ TABLES = [
     ('a', 'id varchar primary key, amount int, c1 int, c2 int, tag varchar'),
     ('b', 'id varchar primary key, a_id varchar, x int'),
     ('n', 'k int, id varchar, v int, primary key (k, id)'),
+    ('c', 'id varchar primary key, a_id varchar, y int'),
+    ('l', 'k int primary key, v int'),
+    ('r', 'k int primary key, v int'),
 ]
 
 BRANCHES = ("select {p}hid('ns', id, array['k1']) as bid, amount, tag from {p}a where c1 is not null "
@@ -69,6 +79,19 @@ CASES = [
      "select kind, id, count(*) as n, sum(amount) as s from (select 'k' as kind, id, amount from {p}a) t group by kind, id"),
     ('join_call', 'id, aid, x, amount',
      "select b.id, {p}hid('ns', a.id, array['k']) as aid, b.x, a.amount from {p}a a join {p}b b on a.id = b.a_id"),
+    # A key column equal to another one through an inner join.
+    ('eq_chain', 'id, bid, cid, x, y',
+     "select a.id, b.id as bid, c.id as cid, b.x, c.y from {p}a a join {p}b b on a.id = b.a_id join {p}c c on b.a_id = c.a_id"),
+    # The merged column of a full outer join.
+    ('foj_merged', 'k, lv, rv',
+     "select coalesce(l.k, r.k) as k, l.v as lv, r.v as rv from {p}l l full join {p}r r on l.k = r.k"),
+    ('foj_merged_agg', 'k, lv, rs',
+     "select coalesce(l.k, r.k) as k, l.v as lv, r.s as rs from {p}l l full join (select k, sum(v) as s from {p}n group by k) r on l.k = r.k"),
+    # The inputs of a union shuffled by columns that are not in its key.
+    ('widen_agg', 'tag, n, s',
+     "select tag, count(*) as n, sum(amount) as s from (select tag, amount from {p}a union all select a_id as tag, x as amount from {p}b) u group by tag"),
+    ('widen_join', 'id, amount, y',
+     "select u.id, u.amount, c.y from (select id, tag, amount from {p}a union all select id, a_id as tag, x as amount from {p}b) u join {p}c c on u.tag = c.a_id"),
     # Jobs that read the views keyed by the new key.
     ('down_agg', 'bid, amount, n',
      'select bid, sum(amount) as amount, count(*) as n from {p}vh_{sfx} group by bid'),
@@ -95,11 +118,17 @@ ROUNDS = [
         "insert into {p}a select 'g' || i::varchar, i, case when i % 3 = 0 then null else i end, case when i % 2 = 0 then null else i end, 'tg' from generate_series(1, 200) as s(i)",
         "insert into {p}b values ('b1', 'a1', 100), ('b2', 'a2', 200), ('b3', 'a2', 201), ('b4', 'a9', 900), ('b5', null, 0), ('a1', 'a3', 7)",
         "insert into {p}n values (1, 'x', 1), (2, 'x', 2), (1, 'y', 3), (11, '', 4)",
+        "insert into {p}c values ('c1', 'a1', 1), ('c2', 'a2', 2), ('c3', 'a2', 3), ('c4', 't2', 4), ('c5', null, 5)",
+        "insert into {p}l select i, i * 10 from generate_series(1, 60) as s(i)",
+        "insert into {p}r select i, i * 100 from generate_series(40, 100) as s(i)",
     ]),
     ('Second data: rows written again with an existing primary key, more rows', [
         "insert into {p}a values ('a6', 60, 6, 6, 't6'), ('a1', 11, 1, 1, 't1b')",
         "insert into {p}b values ('b6', 'a6', 600), ('b1', 'a1', 101)",
         "insert into {p}n values (1, 'x', 10), (3, 'z', 5)",
+        "insert into {p}c values ('c6', 'a6', 6), ('c1', 'a2', 11)",
+        "update {p}l set v = v + 1 where k % 2 = 0",
+        "update {p}r set v = v + 1 where k % 3 = 0",
     ]),
     ('Third data: rows moved between the branches, join columns changed, deletes', [
         "update {p}a set c1 = null, c2 = 7 where id = 'a1'",
@@ -115,6 +144,12 @@ ROUNDS = [
         "delete from {p}n where k = 1 and id = 'x'",
         "insert into {p}n values (1, 'x', 11)",
         "update {p}n set v = v + 1",
+        "update {p}c set a_id = 'a1' where id in ('c2', 'c4')",
+        "update {p}c set y = y + 100",
+        "delete from {p}l where k between 45 and 55",
+        "delete from {p}r where k between 50 and 70",
+        "insert into {p}l select i, -i from generate_series(101, 120) as s(i)",
+        "insert into {p}r select i, -i from generate_series(1, 10) as s(i)",
     ]),
     ('Fourth data: deletes and inserts of the same keys, many rows at once', [
         "delete from {p}a where id like 'g%' and amount % 2 = 0",
@@ -124,10 +159,16 @@ ROUNDS = [
         "delete from {p}b",
         "insert into {p}b select 'b' || i::varchar, 'g' || (i % 50)::varchar, i from generate_series(1, 100) as s(i)",
         "update {p}b set a_id = 'g' || (x % 30)::varchar where x % 3 = 0",
+        "insert into {p}c select 'cc' || i::varchar, 'g' || (i % 40)::varchar, i from generate_series(1, 120) as s(i)",
+        "delete from {p}r where k % 2 = 1",
+        "insert into {p}l select i, 1 from generate_series(45, 55) as s(i)",
+        "delete from {p}c where y % 4 = 0",
     ]),
     ('Fifth data: emptied, then filled again', [
         'delete from {p}a',
         'delete from {p}n',
+        'delete from {p}l where k > 5',
+        'delete from {p}c where id like \'cc%\'',
         "insert into {p}a values ('a1', 1, 1, 1, 'x'), ('a7', null, null, 7, null), ('g1', 5, 5, null, 'g')",
         "insert into {p}n values (1, 'x', 1)",
     ]),

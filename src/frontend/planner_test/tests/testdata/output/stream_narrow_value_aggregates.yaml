@@ -174,14 +174,13 @@
     StreamMaterialize { columns: [id, dir], stream_key: [id], pk_columns: [id], pk_conflict: NoCheck }
     └─StreamProject { exprs: [ev.id, last_value($expr1 order_by(ev.ts ASC))] }
       └─StreamHashAgg { group_key: [ev.id], aggs: [last_value($expr1 order_by(ev.ts ASC)), count] }
-        └─StreamExchange { dist: HashShard(ev.id) }
-          └─StreamUnion { all: true }
-            ├─StreamExchange { dist: HashShard(ev._row_id, 0:Int32) }
-            │ └─StreamProject { exprs: [ev.id, ev.ts, JsonbAccessStr(ev.fact, 'dir':Varchar) as $expr1, ev._row_id, 0:Int32], noop_update_hint: true }
-            │   └─StreamTableScan { table: ev, columns: [ev.id, ev.ts, ev.fact, ev._row_id], stream_scan_type: SnapshotBackfill, stream_key: [ev._row_id], pk: [_row_id], dist: UpstreamHashShard(ev._row_id) }
-            └─StreamExchange { dist: HashShard(ev2._row_id, 1:Int32) }
-              └─StreamProject { exprs: [ev2.id, ev2.ts, JsonbAccessStr(ev2.fact, 'dir':Varchar) as $expr2, ev2._row_id, 1:Int32], noop_update_hint: true }
-                └─StreamTableScan { table: ev2, columns: [ev2.id, ev2.ts, ev2.fact, ev2._row_id], stream_scan_type: SnapshotBackfill, stream_key: [ev2._row_id], pk: [_row_id], dist: UpstreamHashShard(ev2._row_id) }
+        └─StreamUnion { all: true }
+          ├─StreamExchange { dist: HashShard(ev.id) }
+          │ └─StreamProject { exprs: [ev.id, ev.ts, JsonbAccessStr(ev.fact, 'dir':Varchar) as $expr1, ev._row_id, 0:Int32], noop_update_hint: true }
+          │   └─StreamTableScan { table: ev, columns: [ev.id, ev.ts, ev.fact, ev._row_id], stream_scan_type: SnapshotBackfill, stream_key: [ev._row_id], pk: [_row_id], dist: UpstreamHashShard(ev._row_id) }
+          └─StreamExchange { dist: HashShard(ev2.id) }
+            └─StreamProject { exprs: [ev2.id, ev2.ts, JsonbAccessStr(ev2.fact, 'dir':Varchar) as $expr2, ev2._row_id, 1:Int32], noop_update_hint: true }
+              └─StreamTableScan { table: ev2, columns: [ev2.id, ev2.ts, ev2.fact, ev2._row_id], stream_scan_type: SnapshotBackfill, stream_key: [ev2._row_id], pk: [_row_id], dist: UpstreamHashShard(ev2._row_id) }
 - name: a union all of two aggregations, each narrowed
   before:
   - setup
@@ -345,29 +344,28 @@
             └─StreamFilter { predicate: last_value($expr3 order_by(src.ts ASC)) }
               └─StreamProject { exprs: [$expr2, last_value($expr3 order_by(src.ts ASC))] }
                 └─StreamHashAgg { group_key: [$expr2], aggs: [last_value($expr3 order_by(src.ts ASC)), count] }
-                  └─StreamExchange { dist: HashShard($expr2) }
-                    └─StreamUnion { all: true }
-                      ├─StreamExchange { dist: HashShard(src._row_id, null:Varchar, 0:Int32) }
-                      │ └─StreamProject { exprs: [src.ts, JsonbAccessStr($expr1, 'id':Varchar) as $expr2, IsNull(JsonbAccessStr($expr1, 'f':Varchar)) as $expr3, src._row_id, null:Varchar, 0:Int32], noop_update_hint: true }
-                      │   └─StreamProject { exprs: [src.j, src.ts, Case((JsonbAccessStr(src.j, 'kind':Varchar) = 'wrapped':Varchar), JsonbAccess(src.j, 'inner':Varchar), src.j) as $expr1, src._row_id] }
-                      │     └─StreamTableScan { table: src, columns: [src.j, src.ts, src._row_id], stream_scan_type: SnapshotBackfill, stream_key: [src._row_id], pk: [_row_id], dist: UpstreamHashShard(src._row_id) }
-                      ├─StreamExchange { dist: HashShard(null:Serial, l.s, 1:Int32) }
-                      │ └─StreamProject { exprs: [max(r.ts), Field(first_value($expr6 order_by(r.ts DESC)), 0:Int32) as $expr7, Field(first_value($expr6 order_by(r.ts DESC)), 1:Int32) as $expr8, null:Serial, l.s, 1:Int32] }
-                      │   └─StreamFilter { predicate: Field(first_value($expr6 order_by(r.ts DESC)), 2:Int32) }
-                      │     └─StreamProject { exprs: [l.s, first_value($expr6 order_by(r.ts DESC)), max(r.ts)] }
-                      │       └─StreamHashAgg { group_key: [l.s], aggs: [first_value($expr6 order_by(r.ts DESC)), max(r.ts), count] }
-                      │         └─StreamHashJoin { type: Inner, predicate: l.s = r.s, output: [l.s, r.ts, $expr6, l._row_id, r._row_id] }
-                      │           ├─StreamExchange { dist: HashShard(l.s) }
-                      │           │ └─StreamTableScan { table: l, columns: [l.s, l._row_id], stream_scan_type: SnapshotBackfill, stream_key: [l._row_id], pk: [_row_id], dist: UpstreamHashShard(l._row_id) }
-                      │           └─StreamExchange { dist: HashShard(r.s) }
-                      │             └─StreamProject { exprs: [r.s, r.ts, Row(JsonbAccessStr($expr5, 'id':Varchar), IsNull(JsonbAccessStr($expr5, 'f':Varchar)), Field($expr4, 1:Int32)) as $expr6, r._row_id] }
-                      │               └─StreamProject { exprs: [r.s, r.j, r.ts, Field($expr4, 0:Int32) as $expr5, $expr4, r._row_id] }
-                      │                 └─StreamProject { exprs: [r.s, r.j, r.ts, Row(Case((JsonbAccessStr(r.j, 'kind':Varchar) = 'wrapped':Varchar), JsonbAccess(r.j, 'inner':Varchar), r.j), IsDistinctFrom(JsonbAccessStr(r.j, 'kind':Varchar), 'skipped':Varchar)) as $expr4, r._row_id] }
-                      │                   └─StreamTableScan { table: r, columns: [r.s, r.j, r.ts, r._row_id], stream_scan_type: SnapshotBackfill, stream_key: [r._row_id], pk: [_row_id], dist: UpstreamHashShard(r._row_id) }
-                      └─StreamExchange { dist: HashShard(e._row_id, null:Varchar, 2:Int32) }
-                        └─StreamProject { exprs: [e.ts, JsonbAccessStr($expr9, 'id':Varchar) as $expr10, IsNull(JsonbAccessStr($expr9, 'f':Varchar)) as $expr11, e._row_id, null:Varchar, 2:Int32], noop_update_hint: true }
-                          └─StreamProject { exprs: [e.e, e.ts, JsonbAccess(e.e, 'data':Varchar) as $expr9, e._row_id], noop_update_hint: true }
-                            └─StreamTableScan { table: e, columns: [e.e, e.ts, e._row_id], stream_scan_type: SnapshotBackfill, stream_key: [e._row_id], pk: [_row_id], dist: UpstreamHashShard(e._row_id) }
+                  └─StreamUnion { all: true }
+                    ├─StreamExchange { dist: HashShard($expr2) }
+                    │ └─StreamProject { exprs: [src.ts, JsonbAccessStr($expr1, 'id':Varchar) as $expr2, IsNull(JsonbAccessStr($expr1, 'f':Varchar)) as $expr3, src._row_id, null:Varchar, 0:Int32], noop_update_hint: true }
+                    │   └─StreamProject { exprs: [src.j, src.ts, Case((JsonbAccessStr(src.j, 'kind':Varchar) = 'wrapped':Varchar), JsonbAccess(src.j, 'inner':Varchar), src.j) as $expr1, src._row_id] }
+                    │     └─StreamTableScan { table: src, columns: [src.j, src.ts, src._row_id], stream_scan_type: SnapshotBackfill, stream_key: [src._row_id], pk: [_row_id], dist: UpstreamHashShard(src._row_id) }
+                    ├─StreamExchange { dist: HashShard($expr7) }
+                    │ └─StreamProject { exprs: [max(r.ts), Field(first_value($expr6 order_by(r.ts DESC)), 0:Int32) as $expr7, Field(first_value($expr6 order_by(r.ts DESC)), 1:Int32) as $expr8, null:Serial, l.s, 1:Int32] }
+                    │   └─StreamFilter { predicate: Field(first_value($expr6 order_by(r.ts DESC)), 2:Int32) }
+                    │     └─StreamProject { exprs: [l.s, first_value($expr6 order_by(r.ts DESC)), max(r.ts)] }
+                    │       └─StreamHashAgg { group_key: [l.s], aggs: [first_value($expr6 order_by(r.ts DESC)), max(r.ts), count] }
+                    │         └─StreamHashJoin { type: Inner, predicate: l.s = r.s, output: [l.s, r.ts, $expr6, l._row_id, r._row_id] }
+                    │           ├─StreamExchange { dist: HashShard(l.s) }
+                    │           │ └─StreamTableScan { table: l, columns: [l.s, l._row_id], stream_scan_type: SnapshotBackfill, stream_key: [l._row_id], pk: [_row_id], dist: UpstreamHashShard(l._row_id) }
+                    │           └─StreamExchange { dist: HashShard(r.s) }
+                    │             └─StreamProject { exprs: [r.s, r.ts, Row(JsonbAccessStr($expr5, 'id':Varchar), IsNull(JsonbAccessStr($expr5, 'f':Varchar)), Field($expr4, 1:Int32)) as $expr6, r._row_id] }
+                    │               └─StreamProject { exprs: [r.s, r.j, r.ts, Field($expr4, 0:Int32) as $expr5, $expr4, r._row_id] }
+                    │                 └─StreamProject { exprs: [r.s, r.j, r.ts, Row(Case((JsonbAccessStr(r.j, 'kind':Varchar) = 'wrapped':Varchar), JsonbAccess(r.j, 'inner':Varchar), r.j), IsDistinctFrom(JsonbAccessStr(r.j, 'kind':Varchar), 'skipped':Varchar)) as $expr4, r._row_id] }
+                    │                   └─StreamTableScan { table: r, columns: [r.s, r.j, r.ts, r._row_id], stream_scan_type: SnapshotBackfill, stream_key: [r._row_id], pk: [_row_id], dist: UpstreamHashShard(r._row_id) }
+                    └─StreamExchange { dist: HashShard($expr10) }
+                      └─StreamProject { exprs: [e.ts, JsonbAccessStr($expr9, 'id':Varchar) as $expr10, IsNull(JsonbAccessStr($expr9, 'f':Varchar)) as $expr11, e._row_id, null:Varchar, 2:Int32], noop_update_hint: true }
+                        └─StreamProject { exprs: [e.e, e.ts, JsonbAccess(e.e, 'data':Varchar) as $expr9, e._row_id], noop_update_hint: true }
+                          └─StreamTableScan { table: e, columns: [e.e, e.ts, e._row_id], stream_scan_type: SnapshotBackfill, stream_key: [e._row_id], pk: [_row_id], dist: UpstreamHashShard(e._row_id) }
 - name: only the group key of the outer aggregation is read - the lower first_value is narrowed
   before:
   - setup
@@ -381,29 +379,28 @@
           └─StreamStatelessSimpleAgg { aggs: [count] }
             └─StreamProject { exprs: [$expr1], noop_update_hint: true }
               └─StreamHashAgg { group_key: [$expr1], aggs: [count] }
-                └─StreamExchange { dist: HashShard($expr1) }
-                  └─StreamUnion { all: true }
-                    ├─StreamExchange { dist: HashShard(src._row_id, null:Varchar, 0:Int32) }
-                    │ └─StreamProject { exprs: [JsonbAccessStr(Case((JsonbAccessStr(src.j, 'kind':Varchar) = 'wrapped':Varchar), JsonbAccess(src.j, 'inner':Varchar), src.j), 'id':Varchar) as $expr1, src._row_id, null:Varchar, 0:Int32], noop_update_hint: true }
-                    │   └─StreamFilter { predicate: IsNull(JsonbAccessStr(Case((JsonbAccessStr(src.j, 'kind':Varchar) = 'wrapped':Varchar), JsonbAccess(src.j, 'inner':Varchar), src.j), 'id':Varchar)) }
-                    │     └─StreamTableScan { table: src, columns: [src.j, src._row_id], stream_scan_type: SnapshotBackfill, stream_key: [src._row_id], pk: [_row_id], dist: UpstreamHashShard(src._row_id) }
-                    ├─StreamExchange { dist: HashShard(null:Serial, l.s, 1:Int32) }
-                    │ └─StreamProject { exprs: [Field(first_value($expr4 order_by(r.ts DESC)), 0:Int32) as $expr5, null:Serial, l.s, 1:Int32] }
-                    │   └─StreamFilter { predicate: Field(first_value($expr4 order_by(r.ts DESC)), 1:Int32) AND Field(first_value($expr4 order_by(r.ts DESC)), 2:Int32) }
-                    │     └─StreamProject { exprs: [l.s, first_value($expr4 order_by(r.ts DESC))] }
-                    │       └─StreamHashAgg { group_key: [l.s], aggs: [first_value($expr4 order_by(r.ts DESC)), count] }
-                    │         └─StreamHashJoin { type: Inner, predicate: l.s = r.s, output: [l.s, r.ts, $expr4, l._row_id, r._row_id] }
-                    │           ├─StreamExchange { dist: HashShard(l.s) }
-                    │           │ └─StreamTableScan { table: l, columns: [l.s, l._row_id], stream_scan_type: SnapshotBackfill, stream_key: [l._row_id], pk: [_row_id], dist: UpstreamHashShard(l._row_id) }
-                    │           └─StreamExchange { dist: HashShard(r.s) }
-                    │             └─StreamProject { exprs: [r.s, r.ts, Row(JsonbAccessStr(Field($expr3, 0:Int32), 'id':Varchar), Field($expr3, 1:Int32), Field($expr3, 2:Int32)) as $expr4, r._row_id] }
-                    │               └─StreamProject { exprs: [r.s, r.j, r.ts, Row($expr2, IsNull(JsonbAccessStr($expr2, 'id':Varchar)), IsDistinctFrom(JsonbAccessStr(r.j, 'kind':Varchar), 'skipped':Varchar)) as $expr3, r._row_id] }
-                    │                 └─StreamProject { exprs: [r.s, r.j, r.ts, Case((JsonbAccessStr(r.j, 'kind':Varchar) = 'wrapped':Varchar), JsonbAccess(r.j, 'inner':Varchar), r.j) as $expr2, r._row_id] }
-                    │                   └─StreamTableScan { table: r, columns: [r.s, r.j, r.ts, r._row_id], stream_scan_type: SnapshotBackfill, stream_key: [r._row_id], pk: [_row_id], dist: UpstreamHashShard(r._row_id) }
-                    └─StreamExchange { dist: HashShard(e._row_id, null:Varchar, 2:Int32) }
-                      └─StreamProject { exprs: [JsonbAccessStr(JsonbAccess(e.e, 'data':Varchar), 'id':Varchar) as $expr6, e._row_id, null:Varchar, 2:Int32], noop_update_hint: true }
-                        └─StreamFilter { predicate: IsNull(JsonbAccessStr(JsonbAccess(e.e, 'data':Varchar), 'id':Varchar)) }
-                          └─StreamTableScan { table: e, columns: [e.e, e._row_id], stream_scan_type: SnapshotBackfill, stream_key: [e._row_id], pk: [_row_id], dist: UpstreamHashShard(e._row_id) }
+                └─StreamUnion { all: true }
+                  ├─StreamExchange { dist: HashShard($expr1) }
+                  │ └─StreamProject { exprs: [JsonbAccessStr(Case((JsonbAccessStr(src.j, 'kind':Varchar) = 'wrapped':Varchar), JsonbAccess(src.j, 'inner':Varchar), src.j), 'id':Varchar) as $expr1, src._row_id, null:Varchar, 0:Int32], noop_update_hint: true }
+                  │   └─StreamFilter { predicate: IsNull(JsonbAccessStr(Case((JsonbAccessStr(src.j, 'kind':Varchar) = 'wrapped':Varchar), JsonbAccess(src.j, 'inner':Varchar), src.j), 'id':Varchar)) }
+                  │     └─StreamTableScan { table: src, columns: [src.j, src._row_id], stream_scan_type: SnapshotBackfill, stream_key: [src._row_id], pk: [_row_id], dist: UpstreamHashShard(src._row_id) }
+                  ├─StreamExchange { dist: HashShard($expr5) }
+                  │ └─StreamProject { exprs: [Field(first_value($expr4 order_by(r.ts DESC)), 0:Int32) as $expr5, null:Serial, l.s, 1:Int32] }
+                  │   └─StreamFilter { predicate: Field(first_value($expr4 order_by(r.ts DESC)), 1:Int32) AND Field(first_value($expr4 order_by(r.ts DESC)), 2:Int32) }
+                  │     └─StreamProject { exprs: [l.s, first_value($expr4 order_by(r.ts DESC))] }
+                  │       └─StreamHashAgg { group_key: [l.s], aggs: [first_value($expr4 order_by(r.ts DESC)), count] }
+                  │         └─StreamHashJoin { type: Inner, predicate: l.s = r.s, output: [l.s, r.ts, $expr4, l._row_id, r._row_id] }
+                  │           ├─StreamExchange { dist: HashShard(l.s) }
+                  │           │ └─StreamTableScan { table: l, columns: [l.s, l._row_id], stream_scan_type: SnapshotBackfill, stream_key: [l._row_id], pk: [_row_id], dist: UpstreamHashShard(l._row_id) }
+                  │           └─StreamExchange { dist: HashShard(r.s) }
+                  │             └─StreamProject { exprs: [r.s, r.ts, Row(JsonbAccessStr(Field($expr3, 0:Int32), 'id':Varchar), Field($expr3, 1:Int32), Field($expr3, 2:Int32)) as $expr4, r._row_id] }
+                  │               └─StreamProject { exprs: [r.s, r.j, r.ts, Row($expr2, IsNull(JsonbAccessStr($expr2, 'id':Varchar)), IsDistinctFrom(JsonbAccessStr(r.j, 'kind':Varchar), 'skipped':Varchar)) as $expr3, r._row_id] }
+                  │                 └─StreamProject { exprs: [r.s, r.j, r.ts, Case((JsonbAccessStr(r.j, 'kind':Varchar) = 'wrapped':Varchar), JsonbAccess(r.j, 'inner':Varchar), r.j) as $expr2, r._row_id] }
+                  │                   └─StreamTableScan { table: r, columns: [r.s, r.j, r.ts, r._row_id], stream_scan_type: SnapshotBackfill, stream_key: [r._row_id], pk: [_row_id], dist: UpstreamHashShard(r._row_id) }
+                  └─StreamExchange { dist: HashShard($expr6) }
+                    └─StreamProject { exprs: [JsonbAccessStr(JsonbAccess(e.e, 'data':Varchar), 'id':Varchar) as $expr6, e._row_id, null:Varchar, 2:Int32], noop_update_hint: true }
+                      └─StreamFilter { predicate: IsNull(JsonbAccessStr(JsonbAccess(e.e, 'data':Varchar), 'id':Varchar)) }
+                        └─StreamTableScan { table: e, columns: [e.e, e._row_id], stream_scan_type: SnapshotBackfill, stream_key: [e._row_id], pk: [_row_id], dist: UpstreamHashShard(e._row_id) }
 - name: kept - the whole value is read
   before:
   - setup

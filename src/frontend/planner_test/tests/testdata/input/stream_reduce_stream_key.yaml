@@ -6,6 +6,7 @@
 # group key is such a key is no longer kept for the key.
 - id: setup_off
   sql: |
+    set streaming_reduce_stream_key = false;
     set streaming_simplify_on_unique_key = true;
     set streaming_preserve_mv_key = true;
     set streaming_merge_union_scans = true;
@@ -13,6 +14,11 @@
     set streaming_expand_branch_keys = true;
     create table a (id varchar primary key, amount int, c1 int, c2 int, tag varchar);
     create table b (id varchar primary key, a_id varchar, x int);
+    create table c (id varchar primary key, a_id varchar, y int);
+    create table l (k int primary key, v int);
+    create table r (k int primary key, v int);
+    create table l2 (k1 int not null, k2 int not null, v int, primary key (k1, k2));
+    create table r2 (k1 int, k2 int, v int, primary key (k1, k2));
     create function _hid(p_prefix varchar, p_key varchar, p_extra varchar[], p_disc bigint) returns varchar language sql as $$ select substr(md5(p_prefix || array_to_string(array[p_key] || p_extra, ',') || ',' || p_disc), 1, 20) $$ with (unsafe_assume_injective = true);
     create function hid(p_prefix varchar, p_key varchar, p_extra varchar[]) returns varchar language sql as $$ select _hid(p_prefix, p_key, p_extra, 0::bigint) $$;
     create function plain(p_key varchar) returns varchar language sql as $$ select substr(md5(p_key), 1, 20) $$;
@@ -27,6 +33,11 @@
     set streaming_reduce_stream_key = true;
     create table a (id varchar primary key, amount int, c1 int, c2 int, tag varchar);
     create table b (id varchar primary key, a_id varchar, x int);
+    create table c (id varchar primary key, a_id varchar, y int);
+    create table l (k int primary key, v int);
+    create table r (k int primary key, v int);
+    create table l2 (k1 int not null, k2 int not null, v int, primary key (k1, k2));
+    create table r2 (k1 int, k2 int, v int, primary key (k1, k2));
     create function _hid(p_prefix varchar, p_key varchar, p_extra varchar[], p_disc bigint) returns varchar language sql as $$ select substr(md5(p_prefix || array_to_string(array[p_key] || p_extra, ',') || ',' || p_disc), 1, 20) $$ with (unsafe_assume_injective = true);
     create function hid(p_prefix varchar, p_key varchar, p_extra varchar[]) returns varchar language sql as $$ select _hid(p_prefix, p_key, p_extra, 0::bigint) $$;
     create function plain(p_key varchar) returns varchar language sql as $$ select substr(md5(p_key), 1, 20) $$;
@@ -42,6 +53,11 @@
     set streaming_reduce_stream_key_with_exchange = true;
     create table a (id varchar primary key, amount int, c1 int, c2 int, tag varchar);
     create table b (id varchar primary key, a_id varchar, x int);
+    create table c (id varchar primary key, a_id varchar, y int);
+    create table l (k int primary key, v int);
+    create table r (k int primary key, v int);
+    create table l2 (k1 int not null, k2 int not null, v int, primary key (k1, k2));
+    create table r2 (k1 int, k2 int, v int, primary key (k1, k2));
     create function _hid(p_prefix varchar, p_key varchar, p_extra varchar[], p_disc bigint) returns varchar language sql as $$ select substr(md5(p_prefix || array_to_string(array[p_key] || p_extra, ',') || ',' || p_disc), 1, 20) $$ with (unsafe_assume_injective = true);
     create function hid(p_prefix varchar, p_key varchar, p_extra varchar[]) returns varchar language sql as $$ select _hid(p_prefix, p_key, p_extra, 0::bigint) $$;
     create function plain(p_key varchar) returns varchar language sql as $$ select substr(md5(p_key), 1, 20) $$;
@@ -56,6 +72,11 @@
     set streaming_reduce_stream_key = true;
     create table a (id varchar primary key, amount int, c1 int, c2 int, tag varchar);
     create table b (id varchar primary key, a_id varchar, x int);
+    create table c (id varchar primary key, a_id varchar, y int);
+    create table l (k int primary key, v int);
+    create table r (k int primary key, v int);
+    create table l2 (k1 int not null, k2 int not null, v int, primary key (k1, k2));
+    create table r2 (k1 int, k2 int, v int, primary key (k1, k2));
     create function _hid(p_prefix varchar, p_key varchar, p_extra varchar[], p_disc bigint) returns varchar language sql as $$ select substr(md5(p_prefix || array_to_string(array[p_key] || p_extra, ',') || ',' || p_disc), 1, 20) $$ with (unsafe_assume_injective = true);
     create function hid(p_prefix varchar, p_key varchar, p_extra varchar[]) returns varchar language sql as $$ select _hid(p_prefix, p_key, p_extra, 0::bigint) $$;
     create function plain(p_key varchar) returns varchar language sql as $$ select substr(md5(p_key), 1, 20) $$;
@@ -204,5 +225,73 @@
   before: [setup_exchange]
   sql: |
     select b.id, hid('ns', a.id, array['k']) as aid, b.x from a join b on a.id = b.a_id;
+  expected_outputs:
+  - stream_plan
+
+# A key column that holds the value of another one (compared by the condition of an inner join
+# below) is not needed in the key: `b.a_id`, the join column of the second join, is `a.id`.
+- name: with exchange - a key column equal to another one through an inner join
+  before: [setup_exchange]
+  sql: |
+    select a.id, b.id as bid, c.id as cid from a join b on a.id = b.a_id join c on b.a_id = c.a_id;
+  expected_outputs:
+  - stream_plan
+- name: no exchange added - a key column equal to another one through an inner join
+  before: [setup]
+  sql: |
+    select a.id, b.id as bid, c.id as cid from a join b on a.id = b.a_id join c on b.a_id = c.a_id;
+  expected_outputs:
+  - stream_plan
+- name: off - a key column equal to another one through an inner join
+  before: [setup_off]
+  sql: |
+    select a.id, b.id as bid, c.id as cid from a join b on a.id = b.a_id join c on b.a_id = c.a_id;
+  expected_outputs:
+  - stream_plan
+
+# The merged column of a full outer join whose sides are keyed by the compared column.
+- name: merged column of a full outer join
+  before: [setup]
+  sql: |
+    select coalesce(l.k, r.k) as k, l.v as lv, r.v as rv from l full join r on l.k = r.k;
+  expected_outputs:
+  - stream_plan
+- name: off - merged column of a full outer join
+  before: [setup_off]
+  sql: |
+    select coalesce(l.k, r.k) as k, l.v as lv, r.v as rv from l full join r on l.k = r.k;
+  expected_outputs:
+  - stream_plan
+- name: merged columns of a full outer join on two columns that are never null on one side
+  before: [setup]
+  sql: |
+    select coalesce(l2.k1, r2.k1) as k1, coalesce(r2.k2, l2.k2) as k2, l2.v as lv, r2.v as rv
+    from l2 full join r2 on l2.k1 = r2.k1 and l2.k2 = r2.k2;
+  expected_outputs:
+  - stream_plan
+- name: kept - full outer join on two columns that may both be null
+  before: [setup]
+  sql: |
+    select coalesce(a.k1, b.k1) as k1, coalesce(a.k2, b.k2) as k2, a.v as lv, b.v as rv
+    from r2 a full join r2 b on a.k1 = b.k1 and a.k2 = b.k2;
+  expected_outputs:
+  - stream_plan
+- name: kept - full outer join with another conjunct
+  before: [setup]
+  sql: |
+    select coalesce(l.k, r.k) as k, l.v as lv, r.v as rv from l full join r on l.k = r.k and l.v > r.v;
+  expected_outputs:
+  - stream_plan
+- name: kept - full outer join whose side is not keyed by the compared column
+  before: [setup]
+  sql: |
+    select coalesce(l.k, r.v) as k, l.v as lv from l full join r on l.k = r.v;
+  expected_outputs:
+  - stream_plan
+- name: kept - only one of the two merged columns is output
+  before: [setup]
+  sql: |
+    select coalesce(l2.k1, r2.k1) as k1, l2.v as lv, r2.v as rv
+    from l2 full join r2 on l2.k1 = r2.k1 and l2.k2 = r2.k2;
   expected_outputs:
   - stream_plan

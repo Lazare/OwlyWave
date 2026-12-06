@@ -5,6 +5,8 @@
 # views that read it by theirs.
 - id: setup_off
   sql: |
+    set streaming_reduce_join_stream_key = false;
+    set streaming_reduce_stream_key = false;
     set streaming_simplify_on_unique_key = true;
     set streaming_preserve_mv_key = true;
     set streaming_merge_union_scans = true;
@@ -25,6 +27,7 @@
     set streaming_extended_unique_keys = true;
     set streaming_expand_branch_keys = true;
     set streaming_reduce_join_stream_key = true;
+    set streaming_reduce_stream_key = false;
     create table t (id varchar primary key, d_id int, v int, c1 int, c2 int);
     create table cfg (configuration_id varchar primary key, config varchar);
     create table d (part varchar, id int, label varchar, primary key (part, id));
@@ -41,6 +44,7 @@
     set streaming_expand_branch_keys = true;
     set streaming_reduce_join_stream_key = true;
     set streaming_reduce_stream_key = true;
+    set streaming_mv_distribution_guard = true;
     create table t (id varchar primary key, d_id int, v int, c1 int, c2 int);
     create table cfg (configuration_id varchar primary key, config varchar);
     create table d (part varchar, id int, label varchar, primary key (part, id));
@@ -61,8 +65,9 @@
     select t.id, t.v, c.config from (select *, 1 as one from t) t left join (select config, 1 as one from cfg where configuration_id = 'x') c on t.one = c.one;
   expected_outputs:
   - stream_plan
-# The view is then keyed by `id` alone: the constant join column is dropped too, and the rows,
-# which the constant join key puts on one virtual node, are distributed by `id`.
+# With `streaming_mv_distribution_guard` too, the view is keyed by `id` alone: the constant join
+# column is dropped, and the rows, which the constant join key puts on one virtual node, are
+# distributed by `id`.
 - name: with the reduced key of the view - one row of a table read by its key
   before: [setup_all]
   sql: |
