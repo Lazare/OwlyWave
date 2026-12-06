@@ -210,6 +210,8 @@ user streaming_separate_consecutive_join
 user streaming_separate_sink
 user streaming_set_operation_to_count
 user streaming_share_identical_subplans
+user streaming_share_table_scans
+user streaming_share_table_scans_min_mb
 user streaming_share_union_scans
 user streaming_simplify_exists_subquery
 user streaming_simplify_in_lists_and_coalesce
