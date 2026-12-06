@@ -4,6 +4,7 @@
 # that can not match are dropped before the join state.
 - id: setup_off
   sql: |
+    set streaming_transitive_predicates = false;
     create table o (id int primary key, region varchar, amount int, k numeric, f float8);
     create table s (sid int primary key, order_id int, region varchar, w int, k numeric, f float8);
     create view eu_o as select * from o where region = 'EU' and id > 1000;
@@ -20,7 +21,7 @@
     create view eu_o as select * from o where region = 'EU' and id > 1000;
   expected_outputs: []
 
-- name: off by default - the filter of the view stays on its side
+- name: off - the filter of the view stays on its side
   before: [setup_off]
   sql: |
     select o.id, s.sid from eu_o o join s on s.region = o.region and s.order_id = o.id;
@@ -214,5 +215,14 @@
   before: [setup_correlated]
   sql: |
     select coalesce((select sum(d) from t2 left join t3 on e = a and f = c left join t4 on g = a and h = c left join t5 on i = a and j = c where t1.a = t2.c and j in (select k from t6 where b = l)), 0) as col1, coalesce((select sum(d) from t2 left join t3 on e = a and f = c left join t4 on g = a and h = c left join t5 on i = a and j = c where t1.a = t2.c and j in (select k from t6 where b = l)), 0) as col2 from t1;
+  expected_outputs:
+  - stream_plan
+# A copy is evaluated on rows of the other side that the original predicate never saw: a predicate
+# that may raise an error (a division, a cast that may fail) is not copied; the infallible
+# conjuncts of the same filter are.
+- name: kept - a predicate that may raise an error is not copied, the infallible one is
+  before: [setup]
+  sql: |
+    select o.id, s.sid from (select * from o where 100 / id > 1 and id > 1000) o join s on s.order_id = o.id;
   expected_outputs:
   - stream_plan

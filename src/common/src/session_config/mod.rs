@@ -709,14 +709,14 @@ pub struct SessionConfig {
     /// every row of its other side (the filter of a view, a constant column, the tags of the
     /// branches of a `UNION ALL`) and only read the columns compared with `=`, rewritten on the
     /// columns they are compared with: the rows that can not match are dropped before the join
-    /// state. Defaults to false.
-    #[parameter(default = false, flags = "SESSION_INIT")]
+    /// state. Only predicates that cannot raise an error are copied. Defaults to true.
+    #[parameter(default = true, flags = "SESSION_INIT")]
     streaming_transitive_predicates: bool,
 
     /// The same as `streaming_transitive_predicates`, for batch queries; with
     /// `batch_cost_based_join_ordering`, the equalities implied by those between the inner joins
-    /// (`a.x = b.y` and `b.y = c.z` give `a.x = c.z`) also link their inputs. Defaults to false.
-    #[parameter(default = false, flags = "SESSION_INIT")]
+    /// (`a.x = b.y` and `b.y = c.z` give `a.x = c.z`) also link their inputs. Defaults to true.
+    #[parameter(default = true, flags = "SESSION_INIT")]
     batch_transitive_predicates: bool,
 
     // Rules `AggJoinTransposeRule` and `AggUnionTransposeRule`.
@@ -1020,8 +1020,8 @@ pub struct SessionConfig {
     /// which. An uncorrelated semi or anti join (`WHERE [NOT] EXISTS (SELECT ... FROM t)` without
     /// reference to the outer row) is joined with a gate of at most one row that tells whether `t`
     /// has rows (`count(*) > 0`), instead of the rows of `t`. Joins planned as dynamic filters or
-    /// temporal joins are not affected. Only turns an error into a plan. Defaults to false.
-    #[parameter(default = false, flags = "SESSION_INIT")]
+    /// temporal joins are not affected. Only turns an error into a plan. Defaults to true.
+    #[parameter(default = true, flags = "SESSION_INIT")]
     streaming_allow_cross_join: bool,
 
     // `LogicalJoin::logical_rewrite_for_stream` (`streaming_broadcast_small_join_side`).

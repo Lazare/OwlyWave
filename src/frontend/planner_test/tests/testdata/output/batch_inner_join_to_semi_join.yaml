@@ -379,7 +379,7 @@
     select s.id, s.v from (select id, v, 2 as two from ijs_t) s join ijs_d d on s.two = d.id;
   batch_plan: |-
     BatchExchange { order: [], dist: Single }
-    └─BatchLookupJoin { type: Inner, predicate: 2:Int32 = ijs_d.id, output: [ijs_t.id, ijs_t.v], lookup table: ijs_d }
+    └─BatchLookupJoin { type: Inner, predicate: 2:Int32 = ijs_d.id AND (ijs_d.id = 2:Int32), output: [ijs_t.id, ijs_t.v], lookup table: ijs_d }
       └─BatchExchange { order: [], dist: UpstreamHashShard(2:Int32) }
         └─BatchProject { exprs: [ijs_t.id, ijs_t.v, 2:Int32] }
           └─BatchScan { table: ijs_t, columns: [ijs_t.id, ijs_t.v], distribution: UpstreamHashShard(ijs_t.id) }

@@ -4,6 +4,7 @@
 # per virtual node, and the join is on the salt.
 - id: setup_off
   sql: |
+    set streaming_allow_cross_join = false;
     create table f (k int primary key, g int, x int);
     create table c (name varchar primary key, rate int, lo int);
   expected_outputs: []
@@ -229,7 +230,7 @@
   expected_outputs:
   - stream_plan
 
-# `streaming_allow_cross_join` (off by default): a join without equality is planned as the join on
+# `streaming_allow_cross_join` (on by default since rc19): a join without equality is planned as the join on
 # a constant key that users write by hand, in one actor, or with its small side copied to every
 # actor when `streaming_broadcast_small_join_side` applies.
 - name: cross join - refused without the variable
@@ -410,6 +411,7 @@
 - name: constant correlation - kept, a nullable inner column that nothing fixes
   before: [setup_gate]
   sql: |
+    set streaming_transitive_predicates = false;
     select f.k from (select k, x, 1 as one from f) f where exists (select 1 from s where s.val = f.one);
   expected_outputs:
   - stream_plan
@@ -467,6 +469,7 @@
 - name: column facts - kept, max of a constant without group key (NULL on an empty input)
   before: [setup_gate]
   sql: |
+    set streaming_transitive_predicates = false;
     select f.k, m.n from (select k, 1 as one from f) f join (select max(1) as one, count(*) as n from s) m on f.one = m.one;
   expected_outputs:
   - stream_plan

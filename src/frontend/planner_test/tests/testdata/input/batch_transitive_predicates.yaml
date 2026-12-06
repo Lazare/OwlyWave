@@ -15,9 +15,10 @@
     create table td (id int primary key, z int, v int);
   expected_outputs: []
 
-- name: off by default - the filter of the view stays on its side
+- name: off - the filter of the view stays on its side
   before: [setup]
   sql: |
+    set batch_transitive_predicates = false;
     set batch_enable_lookup_join = false;
     select o.id, s2.x from eu_o o join s2 on s2.region = o.region and s2.order_id = o.id;
   expected_outputs:
@@ -99,6 +100,7 @@
   before: [setup]
   sql: |
     set batch_cost_based_join_ordering = true;
+    set batch_transitive_predicates = false;
     set batch_enable_lookup_join = false;
     select ta.p, tb.q, tc.r from ta join tb on ta.x = tb.y join tc on tb.y = tc.z
     where ta.p = 1 and tc.r = 2;
@@ -168,5 +170,15 @@
     set batch_transitive_predicates = true;
     set batch_enable_lookup_join = false;
     select v.x, o.amount from (values (1), (2), (3)) v(x) join o on o.id = v.x;
+  expected_outputs:
+  - batch_plan
+# A copy is evaluated on rows of the other side that the original predicate never saw: a predicate
+# that may raise an error (a division by zero on a row of the other side would fail the query in
+# strict mode) is not copied; the infallible conjuncts of the same filter are.
+- name: kept - a predicate that may raise an error is not copied, the infallible one is
+  before: [setup]
+  sql: |
+    set batch_enable_lookup_join = false;
+    select o.id, s.sid from (select * from o where 100 / id > 1 and id > 1000) o join s on s.order_id = o.id;
   expected_outputs:
   - batch_plan

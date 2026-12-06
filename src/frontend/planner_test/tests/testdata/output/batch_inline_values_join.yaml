@@ -18,7 +18,7 @@
     BatchExchange { order: [], dist: Single }
     └─BatchHashJoin { type: Inner, predicate: t.code = *VALUES*_0.column_0, output: [t.k, *VALUES*_0.column_1] }
       ├─BatchExchange { order: [], dist: HashShard(t.code) }
-      │ └─BatchFilter { predicate: IsNotNull(t.code) }
+      │ └─BatchFilter { predicate: In(t.code, 'a':Varchar, 'b':Varchar) }
       │   └─BatchScan { table: t, columns: [t.k, t.code], distribution: UpstreamHashShard(t.k) }
       └─BatchExchange { order: [], dist: HashShard(*VALUES*_0.column_0) }
         └─BatchValues { rows: [['a':Varchar, 'Alpha':Varchar], ['b':Varchar, 'Beta':Varchar]] }
@@ -114,7 +114,7 @@
     BatchExchange { order: [], dist: Single }
     └─BatchHashJoin { type: Inner, predicate: t.code = *VALUES*_0.column_0, output: [t.k, *VALUES*_0.column_1] }
       ├─BatchExchange { order: [], dist: HashShard(t.code) }
-      │ └─BatchFilter { predicate: IsNotNull(t.code) }
+      │ └─BatchFilter { predicate: (t.code = 'a':Varchar) }
       │   └─BatchScan { table: t, columns: [t.k, t.code], distribution: UpstreamHashShard(t.k) }
       └─BatchExchange { order: [], dist: HashShard(*VALUES*_0.column_0) }
         └─BatchValues { rows: [['a':Varchar, 'Alpha':Varchar], ['a':Varchar, 'Again':Varchar]] }
@@ -128,7 +128,7 @@
     BatchExchange { order: [], dist: Single }
     └─BatchHashJoin { type: Inner, predicate: td.d = *VALUES*_0.column_0, output: [td.k, *VALUES*_0.column_0, *VALUES*_0.column_1] }
       ├─BatchExchange { order: [], dist: HashShard(td.d) }
-      │ └─BatchFilter { predicate: IsNotNull(td.d) }
+      │ └─BatchFilter { predicate: In(td.d, 1.5:Decimal, 2.5:Decimal) }
       │   └─BatchScan { table: td, columns: [td.k, td.d], distribution: UpstreamHashShard(td.k) }
       └─BatchExchange { order: [], dist: HashShard(*VALUES*_0.column_0) }
         └─BatchValues { rows: [[1.5:Decimal, 'a':Varchar], [2.5:Decimal, 'b':Varchar]] }
@@ -153,7 +153,7 @@
     └─BatchHashJoin { type: Inner, predicate: t.code = *VALUES*_0.column_0 AND ($expr1 > $expr2), output: [t.k, *VALUES*_0.column_1] }
       ├─BatchExchange { order: [], dist: HashShard(t.code) }
       │ └─BatchProject { exprs: [t.k, t.code, t.x::Float64 as $expr1] }
-      │   └─BatchFilter { predicate: IsNotNull(t.code) }
+      │   └─BatchFilter { predicate: In(t.code, 'a':Varchar, 'b':Varchar) }
       │     └─BatchScan { table: t, columns: [t.k, t.code, t.x], distribution: UpstreamHashShard(t.k) }
       └─BatchExchange { order: [], dist: HashShard(*VALUES*_0.column_0) }
         └─BatchProject { exprs: [*VALUES*_0.column_0, *VALUES*_0.column_1, (Random * Length(*VALUES*_0.column_1)::Float64) as $expr2] }

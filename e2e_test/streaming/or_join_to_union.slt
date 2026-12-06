@@ -17,13 +17,20 @@ create table sojt_b (id int primary key, id1 int, id2 int, y int);
 statement ok
 create table sojt_n (k int, v int);
 
-# Without the variable, a join on an `OR` of equalities can not be planned.
+# Without the variable (and without `streaming_allow_cross_join`, which would plan it as a
+# cross join on a constant key), a join on an `OR` of equalities can not be planned.
 
 statement ok
 set streaming_or_join_to_union = false;
 
+statement ok
+set streaming_allow_cross_join = false;
+
 statement error nested-loop join
 create materialized view sojt_refused as select a.id, b.id as bid from sojt_a a join sojt_b b on a.id = b.id1 or a.id = b.id2;
+
+statement ok
+set streaming_allow_cross_join = true;
 
 # Rows present before the materialized views are created: they go through the backfill.
 

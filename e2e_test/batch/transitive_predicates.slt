@@ -10,6 +10,9 @@ statement ok
 SET RW_IMPLICIT_FLUSH TO true;
 
 statement ok
+set batch_transitive_predicates = false;
+
+statement ok
 set batch_cost_based_join_ordering = true;
 
 statement ok
@@ -182,6 +185,12 @@ create table tpb_indf_kept_off (id int, sid int);
 
 statement ok
 create table tpb_indf_kept_on (id int, sid int);
+
+statement ok
+create table tpb_fallible_kept_off (id int, sid int);
+
+statement ok
+create table tpb_fallible_kept_on (id int, sid int);
 
 # Empty tables: every query runs without, then with the variable.
 
@@ -617,6 +626,24 @@ insert into tpb_indf_kept_on select o.id, s.sid from (select * from tpb_o where 
 statement ok
 set batch_transitive_predicates = false;
 
+statement ok
+delete from tpb_fallible_kept_off;
+
+statement ok
+delete from tpb_fallible_kept_on;
+
+statement ok
+insert into tpb_fallible_kept_off select o.id, s.sid from (select * from tpb_o where 100 / id > 1) o join tpb_s s on s.order_id = o.id;
+
+statement ok
+set batch_transitive_predicates = true;
+
+statement ok
+insert into tpb_fallible_kept_on select o.id, s.sid from (select * from tpb_o where 100 / id > 1) o join tpb_s s on s.order_id = o.id;
+
+statement ok
+set batch_transitive_predicates = false;
+
 # Empty tables: both results hold the same rows, each the same number of times.
 
 query III
@@ -811,6 +838,14 @@ select
 ----
 0 0 0
 
+query III
+select
+  (select count(*) from (select id, sid, count(*) as tpb_rows from tpb_fallible_kept_on group by id, sid except select id, sid, count(*) as tpb_rows from tpb_fallible_kept_off group by id, sid) x),
+  (select count(*) from (select id, sid, count(*) as tpb_rows from tpb_fallible_kept_off group by id, sid except select id, sid, count(*) as tpb_rows from tpb_fallible_kept_on group by id, sid) y),
+  (select count(*) from tpb_fallible_kept_on) - (select count(*) from tpb_fallible_kept_off);
+----
+0 0 0
+
 # First data: equal numeric values with different texts (1.0, 1.00), floats -0 and 0,
 # NULL keys, duplicate keys on the other side, rows without a match.
 
@@ -818,7 +853,7 @@ statement ok
 insert into tpb_o values (1, 'EU', 3, 1.0, -0.0), (11, 'EU', 7, 1.00, 0.0), (12, 'EU', 9, 1.5, 0.5), (13, 'US', 6, 2, 1), (14, null, 8, null, null), (15, 'EU', null, 1.0, 2), (16, 'A', 2, 3, -0.0);
 
 statement ok
-insert into tpb_s values (1, 11, 'EU', 1, 1.00, 0.0), (2, 11, 'EU', 2, 1.0, -0.0), (3, 12, 'EU', 3, 1.5, 0.5), (4, 12, 'US', 4, 1.50, 0.5), (5, 1, 'EU', 5, 1, 0), (6, null, 'EU', 6, null, null), (7, 13, null, 7, 2.0, 1), (8, 16, 'A', 8, 3, 0), (9, 11, 'B', 9, 1.0, 1), (10, 40, 'EU', 10, 9, 9);
+insert into tpb_s values (1, 11, 'EU', 1, 1.00, 0.0), (2, 11, 'EU', 2, 1.0, -0.0), (3, 12, 'EU', 3, 1.5, 0.5), (4, 12, 'US', 4, 1.50, 0.5), (5, 1, 'EU', 5, 1, 0), (6, null, 'EU', 6, null, null), (7, 13, null, 7, 2.0, 1), (8, 16, 'A', 8, 3, 0), (9, 11, 'B', 9, 1.0, 1), (10, 40, 'EU', 10, 9, 9), (16, 0, 'Z', 16, 0, 0);
 
 statement ok
 insert into tpb_s2 values ('EU', 11, 110), ('EU', 12, 120), ('US', 13, 130), ('EU', 1, 10), ('EU', 15, 150), ('A', 16, 160);
@@ -1275,6 +1310,24 @@ insert into tpb_indf_kept_on select o.id, s.sid from (select * from tpb_o where 
 statement ok
 set batch_transitive_predicates = false;
 
+statement ok
+delete from tpb_fallible_kept_off;
+
+statement ok
+delete from tpb_fallible_kept_on;
+
+statement ok
+insert into tpb_fallible_kept_off select o.id, s.sid from (select * from tpb_o where 100 / id > 1) o join tpb_s s on s.order_id = o.id;
+
+statement ok
+set batch_transitive_predicates = true;
+
+statement ok
+insert into tpb_fallible_kept_on select o.id, s.sid from (select * from tpb_o where 100 / id > 1) o join tpb_s s on s.order_id = o.id;
+
+statement ok
+set batch_transitive_predicates = false;
+
 # First data: both results hold the same rows, each the same number of times.
 
 query III
@@ -1466,6 +1519,14 @@ select
   (select count(*) from (select id, sid, count(*) as tpb_rows from tpb_indf_kept_on group by id, sid except select id, sid, count(*) as tpb_rows from tpb_indf_kept_off group by id, sid) x),
   (select count(*) from (select id, sid, count(*) as tpb_rows from tpb_indf_kept_off group by id, sid except select id, sid, count(*) as tpb_rows from tpb_indf_kept_on group by id, sid) y),
   (select count(*) from tpb_indf_kept_on) - (select count(*) from tpb_indf_kept_off);
+----
+0 0 0
+
+query III
+select
+  (select count(*) from (select id, sid, count(*) as tpb_rows from tpb_fallible_kept_on group by id, sid except select id, sid, count(*) as tpb_rows from tpb_fallible_kept_off group by id, sid) x),
+  (select count(*) from (select id, sid, count(*) as tpb_rows from tpb_fallible_kept_off group by id, sid except select id, sid, count(*) as tpb_rows from tpb_fallible_kept_on group by id, sid) y),
+  (select count(*) from tpb_fallible_kept_on) - (select count(*) from tpb_fallible_kept_off);
 ----
 0 0 0
 
@@ -1929,6 +1990,24 @@ insert into tpb_indf_kept_on select o.id, s.sid from (select * from tpb_o where 
 statement ok
 set batch_transitive_predicates = false;
 
+statement ok
+delete from tpb_fallible_kept_off;
+
+statement ok
+delete from tpb_fallible_kept_on;
+
+statement ok
+insert into tpb_fallible_kept_off select o.id, s.sid from (select * from tpb_o where 100 / id > 1) o join tpb_s s on s.order_id = o.id;
+
+statement ok
+set batch_transitive_predicates = true;
+
+statement ok
+insert into tpb_fallible_kept_on select o.id, s.sid from (select * from tpb_o where 100 / id > 1) o join tpb_s s on s.order_id = o.id;
+
+statement ok
+set batch_transitive_predicates = false;
+
 # Second data: both results hold the same rows, each the same number of times.
 
 query III
@@ -2120,6 +2199,14 @@ select
   (select count(*) from (select id, sid, count(*) as tpb_rows from tpb_indf_kept_on group by id, sid except select id, sid, count(*) as tpb_rows from tpb_indf_kept_off group by id, sid) x),
   (select count(*) from (select id, sid, count(*) as tpb_rows from tpb_indf_kept_off group by id, sid except select id, sid, count(*) as tpb_rows from tpb_indf_kept_on group by id, sid) y),
   (select count(*) from tpb_indf_kept_on) - (select count(*) from tpb_indf_kept_off);
+----
+0 0 0
+
+query III
+select
+  (select count(*) from (select id, sid, count(*) as tpb_rows from tpb_fallible_kept_on group by id, sid except select id, sid, count(*) as tpb_rows from tpb_fallible_kept_off group by id, sid) x),
+  (select count(*) from (select id, sid, count(*) as tpb_rows from tpb_fallible_kept_off group by id, sid except select id, sid, count(*) as tpb_rows from tpb_fallible_kept_on group by id, sid) y),
+  (select count(*) from tpb_fallible_kept_on) - (select count(*) from tpb_fallible_kept_off);
 ----
 0 0 0
 
@@ -2565,6 +2652,24 @@ insert into tpb_indf_kept_on select o.id, s.sid from (select * from tpb_o where 
 statement ok
 set batch_transitive_predicates = false;
 
+statement ok
+delete from tpb_fallible_kept_off;
+
+statement ok
+delete from tpb_fallible_kept_on;
+
+statement ok
+insert into tpb_fallible_kept_off select o.id, s.sid from (select * from tpb_o where 100 / id > 1) o join tpb_s s on s.order_id = o.id;
+
+statement ok
+set batch_transitive_predicates = true;
+
+statement ok
+insert into tpb_fallible_kept_on select o.id, s.sid from (select * from tpb_o where 100 / id > 1) o join tpb_s s on s.order_id = o.id;
+
+statement ok
+set batch_transitive_predicates = false;
+
 # Third data: both results hold the same rows, each the same number of times.
 
 query III
@@ -2759,7 +2864,21 @@ select
 ----
 0 0 0
 
+query III
+select
+  (select count(*) from (select id, sid, count(*) as tpb_rows from tpb_fallible_kept_on group by id, sid except select id, sid, count(*) as tpb_rows from tpb_fallible_kept_off group by id, sid) x),
+  (select count(*) from (select id, sid, count(*) as tpb_rows from tpb_fallible_kept_off group by id, sid except select id, sid, count(*) as tpb_rows from tpb_fallible_kept_on group by id, sid) y),
+  (select count(*) from tpb_fallible_kept_on) - (select count(*) from tpb_fallible_kept_off);
+----
+0 0 0
+
 # Cleanup.
+
+statement ok
+drop table tpb_fallible_kept_on;
+
+statement ok
+drop table tpb_fallible_kept_off;
 
 statement ok
 drop table tpb_indf_kept_on;
@@ -2934,3 +3053,6 @@ drop table tpb_o;
 
 statement ok
 set batch_cost_based_join_ordering = false;
+
+statement ok
+set batch_transitive_predicates = true;

@@ -148,7 +148,7 @@
     └─StreamUnion { all: true }
       ├─StreamExchange { dist: HashShard(t.k, r.id, 1:Int32, 0:Int32) }
       │ └─StreamProject { exprs: [t.k, $expr1, r.id, t.k, r.id, 1:Int32, 0:Int32] }
-      │   └─StreamHashJoin { type: Inner, predicate: 1:Int32 = r.one, output: [t.k, $expr1, r.id, 1:Int32, r.one] }
+      │   └─StreamHashJoin { type: Inner, predicate: 1:Int32 = r.one, output: [t.k, $expr1, r.id, 1:Int32] }
       │     ├─StreamExchange { dist: HashShard(1:Int32) }
       │     │ └─StreamShare { id: 5 }
       │     │   └─StreamProject { exprs: [t.k, 1:Int32, Case((count(t.v) = 0:Int64), null:Int64, sum(t.v)) as $expr1] }
@@ -157,9 +157,8 @@
       │     │         └─StreamExchange { dist: HashShard(t.k) }
       │     │           └─StreamTableScan { table: t, columns: [t.k, t.v, t.id], stream_scan_type: SnapshotBackfill, stream_key: [t.id], pk: [id], dist: UpstreamHashShard(t.id) }
       │     └─StreamExchange { dist: HashShard(r.one) }
-      │       └─StreamLocalityProvider { locality_columns: [r.one] }
-      │         └─StreamExchange { dist: HashShard(r.one) }
-      │           └─StreamTableScan { table: r, columns: [r.id, r.one], stream_scan_type: SnapshotBackfill, stream_key: [r.id], pk: [id], dist: UpstreamHashShard(r.id) }
+      │       └─StreamFilter { predicate: (r.one = 1:Int32) }
+      │         └─StreamTableScan { table: r, columns: [r.id, r.one], stream_scan_type: SnapshotBackfill, stream_key: [r.id], pk: [id], dist: UpstreamHashShard(r.id) }
       └─StreamExchange { dist: HashShard(t.k, null:Int32, null:Int32, 1:Int32) }
         └─StreamProject { exprs: [t.k, $expr1, null:Int32, t.k, null:Int32, null:Int32, 1:Int32] }
           └─StreamFilter { predicate: ($expr1 > 10:Int32) }
