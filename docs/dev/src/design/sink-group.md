@@ -94,6 +94,20 @@ default) or `batch`; any other value is refused when the connection or the sink 
   silent fallback.
 - **Cost.** One execution per chunk and per kind of write instead of one per row; the arrays of a
   chunk are built in memory once, about the size of the chunk.
+- **Why `row` stays the default** (rc19 review). `batch` was measured 1.5 to 4 times faster, and
+  gives the same rows for upserts, deletes, composite keys and `NULL` values, but it is not
+  equivalent in every case:
+  - array and composite columns are refused at creation, where `row` writes them;
+  - the keys of a chunk are made distinct with the equality of RisingWave. Two keys that differ
+    there but are equal once Postgres assigns them to the target column (a `numeric(p, s)` or
+    `timestamp(0)` column that rounds, a `citext` column or a case-insensitive collation, `char(n)` and its trailing spaces) are two rows of the one
+    `INSERT .. ON CONFLICT DO UPDATE`, which Postgres refuses (`ON CONFLICT DO UPDATE command
+    cannot affect row a second time`): the sink fails where the row statements overwrite each
+    other in order;
+  - a failed statement names the statement and the number of rows of the chunk, not the values of
+    the row;
+  - statement-level triggers of the target table fire once per chunk and kind instead of once per
+    row.
 
 ## Log function
 

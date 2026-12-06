@@ -14,7 +14,8 @@ including retractions, `NULL`s (three-valued logic) and watermarks. This is why 
 is opt-in through session variables that are off by default, and why the batch optimizer keeps its
 own rules. The batch rules are opt-in too, through `batch_` session variables that are off by
 default. Since rc16, the variables of the rules that are exact and only remove work are on by
-default (list and criterion in `docs/fork/README.md`, "Defaults since rc16"); the "default false"
+default, and since rc19 `streaming_allow_cross_join` and the transitive predicates (list and
+criterion in `docs/fork/README.md`, "Defaults since rc16"); the "default false"
 of the sections below describes the prototype.
 
 ## Status
@@ -2455,7 +2456,12 @@ Join(o.region = s.region AND o.id = s.order_id)       Join(...)
   select rows (share, dedup, top-n, limit, over window). At most 32 per node, `IN` lists of at
   most 64 values.
 - Copied: the deterministic predicates (columns, literals, pure functions: no `now()`, sub-query
-  or user-defined function) whose columns are all keys compared with `=` (same type), or with
+  or user-defined function) that cannot raise an error (since rc19: comparisons, `IN` lists, null
+  and boolean tests, `AND`, `OR`, `NOT`, `CASE`, `COALESCE`, casts that cannot fail, the
+  `is_infallible` of the group key filter pushdown; a copy is evaluated on rows of the other side
+  that the original never evaluated, so `100 / k > 1` or a cast that may fail would report an
+  error in a streaming job, or fail a batch query in strict mode, on a row that cannot match)
+  whose columns are all keys compared with `=` (same type), or with
   `IS NOT DISTINCT FROM` when both columns are never `NULL`, rewritten on the keys of the other
   side, unless the other side already holds them, and except `k IS NOT NULL` (implied by `=`).
 - Directions: inner and semi joins both ways; left outer and left anti joins from the left side

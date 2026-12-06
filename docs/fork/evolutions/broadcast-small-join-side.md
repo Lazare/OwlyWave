@@ -5,11 +5,11 @@
 | Kind | optimizer rule and distribution (streaming and batch); performance defect of upstream plans, not a wrong result |
 | Branch | `work/streaming-constant-join-broadcast` |
 | Status | prototype in rc17, extended in rc18 (constant correlations, column facts through `ProjectSet`, batch choice of the copied side) |
-| Variables | streaming: `streaming_allow_cross_join` (false), `streaming_broadcast_small_join_side` (false), `streaming_broadcast_small_join_side_max_proven_rows` (10), `streaming_broadcast_small_join_side_max_estimated_rows` (0); batch: `batch_broadcast_cross_join` (false, extended), `batch_broadcast_cross_join_max_proven_rows` (10), `batch_broadcast_cross_join_max_bytes` (8 MiB) |
+| Variables | streaming: `streaming_allow_cross_join` (true since rc19), `streaming_broadcast_small_join_side` (false), `streaming_broadcast_small_join_side_max_proven_rows` (10), `streaming_broadcast_small_join_side_max_estimated_rows` (0); batch: `batch_broadcast_cross_join` (false, extended), `batch_broadcast_cross_join_max_proven_rows` (10), `batch_broadcast_cross_join_max_bytes` (8 MiB) |
 
 ## Summary
 
-- **Streaming, cross joins accepted** (`streaming_allow_cross_join`, off by default). A join
+- **Streaming, cross joins accepted** (`streaming_allow_cross_join`, on by default since rc19). A join
   without equality between its sides (`CROSS JOIN`, a comma join, `ON true`, or only other
   conditions), which a streaming job refused, is planned as the join on a constant key that users
   write by hand (`ON 1 = 1`), with a notice at creation. It only turns an error into a plan.
@@ -29,6 +29,16 @@
   A side is small when it provably has at most `batch_broadcast_cross_join_max_proven_rows` rows
   (10), or when its estimated memory is at most `batch_broadcast_cross_join_max_bytes` (8 MiB): a
   batch plan lives for one query, so an estimate is enough there.
+
+**Defaults (rc19 review).** `streaming_allow_cross_join` is on by default since rc19.
+`streaming_broadcast_small_join_side` and `batch_broadcast_cross_join` stay off, even restricted to
+the proven bound on rows: the copies are bounded in rows, not in bytes (one wide row of a
+`string_agg` copied to every actor or task), and the output of the join needs one more exchange
+(streaming, when the view inherited the distribution of the join) or a gather of every output row
+(batch, under a root that wants one task) where the plan in one actor or task already had it in one
+place: for a small side of 10 rows that output is ten times the large side. At a parallelism of 1
+the copies cost and gain nothing. The trade is positive when the large side is large and the job
+parallel, not in every case.
 
 **Limits.** Each limit is a session variable (`SET`, `ALTER SYSTEM SET`, `[session_init]`), and 0
 disables its test. The boolean `streaming_broadcast_small_join_side` stays the switch of the
@@ -212,13 +222,18 @@ qualifies).
   join does not output.
 - **Not affected:** joins with an equality, dynamic filters, temporal joins, joins whose condition
   has `now()` (refused as before).
-- **Default false.** No plan that was accepted changes: the rewrite only applies where planning
-  failed, so it could be on by default. It is off because upstream tests assert the refusal
-  (`e2e_test/streaming/natural_and_cross_join.slt` expects `CREATE MATERIALIZED VIEW ... CROSS
-  JOIN` to fail, and 14 planner test cases in 7 files expect the error `streaming nested-loop
-  join`), and because an accidental cross join of two large relations would then create a job whose
-  state and output grow with the product of their sizes, in one actor, with only a notice. Turning
-  it on by default needs those upstream tests adjusted (a session variable in each).
+- **Default true since rc19** (false in rc17 and rc18). No plan that was accepted changes: the
+  rewrite only applies where planning failed (an error becomes a plan, as for
+  `streaming_or_join_to_union`). An accidental cross join of two large relations now creates a job
+  whose state and output grow with the product of their sizes, in one actor, with only a notice:
+  set the variable to `false` to keep the refusal. The upstream e2e test that expects
+  `CREATE MATERIALIZED VIEW ... CROSS JOIN` to fail (`natural_and_cross_join.slt`), the refused
+  case of the `OR` join test and the exact `NOT IN` without equality of `correctness_fixes.slt`
+  turn the variable off, and so do the upstream planner cases that expect the error `streaming
+  nested-loop join` (one upstream case, a right join with a temporal side, now fails with the
+  error of the temporal join instead). With `streaming_exact_not_in_without_equality`, a
+  correlated `NOT IN` without equality now plans (an exact anti join on a constant key) instead of
+  failing.
 
 ## Constant correlations (rc18)
 

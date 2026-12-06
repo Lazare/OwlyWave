@@ -45,8 +45,9 @@ Two workflows (see [ci-validation](evolutions/ci-validation.md)) check each bran
 Every rule of this line is behind a session variable, except the
 [state reads of new hash aggregation groups](evolutions/hash-agg-new-group-state-reads.md) (rc15, no
 variable). The [locality backfill rules](evolutions/locality-backfill-rules.md) are on by default
-since rc14, and the rules that never change a result and only remove work are on by default since
-rc16 (see [Defaults since rc16](#defaults-since-rc16)); every other rule is **off by default**. Images
+since rc14, the rules that never change a result and only remove work are on by default since
+rc16, and three more since rc19 (see [Defaults since rc16](#defaults-since-rc16)); every other rule
+is **off by default**. Images
 of this line are built with the [multi-arch workflow](evolutions/ci-multiarch-image.md) and tagged
 `integration-v3.1.2-plan-reduction-rc<N>`; **rc8** (commit `ef92fca4cd`) is the current one. The
 main design note of the line is `docs/dev/src/design/streaming-plan-reduction.md` (it covers batch
@@ -66,6 +67,7 @@ First release candidate per evolution (rc4 is the earliest image considered here
 | rc16 | head of `integration/v3.1.2-plan-reduction` at rc16 | the exact plan reductions on by default (see [Defaults since rc16](#defaults-since-rc16)); an upsert Postgres sink sends only the last operation of a batch on each key |
 | rc17 | head of `integration/v3.1.2-plan-reduction` at rc17 | cross joins with a small side copied to every actor or task, cross joins and uncorrelated `EXISTS` in streaming jobs (one-row gate), distribution of materialized views over joins (all opt-in) |
 | rc18 | head of `integration/v3.1.2-plan-reduction` at rc18 | semi and anti joins whose correlation is fixed to the same constant on both sides test the one-row gate, column facts through `ProjectSet`, batch copies the proven one-row side of an inner nested loop join (within the rc17 variables); unique keys through `Expand` branches and of full outer joins, functional dependencies of materialized views in the catalog (opt-in); Postgres sink `write_mode = 'batch'` (opt-in); fix: a join without equality over scans shared by `streaming_share_union_scans` is no longer refused as a nested-loop join |
+| rc19 | head of `integration/v3.1.2-plan-reduction` at rc19 | on by default: cross joins and uncorrelated `EXISTS` in streaming jobs (`streaming_allow_cross_join`), transitive predicates (`streaming_transitive_predicates`, `batch_transitive_predicates`), which no longer copy a predicate that may raise an error (see [Defaults since rc16](#defaults-since-rc16)) |
 
 ### Enabling a session variable
 
@@ -112,6 +114,74 @@ read through `internal_last_seen_value` keeps the scale of the stored value, `21
 group key printed it normalized, `219709.6`: equal values, different text; seen on TPC-H Q18), and
 `batch_reduce_keys_after_conversions` (its second pass of the key reductions changes the plan of a
 status ladder so that `batch_status_ladder_case` no longer applies).
+
+#### Changes in rc19
+
+The rc19 review kept the criterion above and accepted, in addition, a rule whose trade-off is
+**proven positive in every case where it fires** (not on estimates). It covered the rules added in
+rc17 and rc18, re-examined every rule kept off in rc16, and the engine and scheduler switches.
+
+On by default since rc19:
+
+- `streaming_allow_cross_join`: it only plans the joins that a streaming job refused (a join
+  without equality that is neither a dynamic filter nor a temporal join, an uncorrelated `EXISTS`
+  or `NOT EXISTS`): an error becomes a plan, exact for every join type, as for
+  `streaming_or_join_to_union` in rc16. The job is created with a notice that names the cross join
+  and whether a side is copied to every actor. A cross join written by mistake between two large
+  relations is now created instead of refused: its state and output grow with the product of
+  their sizes. Set the variable to `false` to keep the refusal.
+- `streaming_transitive_predicates`, `batch_transitive_predicates`: a predicate that holds on every
+  row of one side of a join and reads only its equi-join columns is copied to the other side (a
+  deterministic row filter below the join: fewer rows in the join state, the exchanges and the
+  hash tables, and key ranges for the scans). Kept off in rc16 because a copy could be fallible
+  (`100 / k > 1`, a cast) and be evaluated on rows that the original plan never evaluated: since
+  rc19, only predicates that cannot raise an error are copied (comparisons, `IN` lists, null and
+  boolean tests, `AND`, `OR`, `NOT`, `CASE`, `COALESCE`, casts that cannot fail), the same guard as
+  the filters pushed below a top-n with an offset.
+
+On a planner replay of a real workload of about 450 streaming jobs, `streaming_allow_cross_join`
+changes no plan (its cross joins are written `ON 1 = 1`), and the transitive predicates change about
+2 % of the plans: a few jobs lose joins, aggregations, scans and exchanges (about 0.6 % of all plan
+nodes), the others only gain filters below their joins. No plan gets more joins, aggregations,
+scans or exchanges. In the planner tests, two batch lookup joins carry a redundant copy of their key
+predicate (one more comparison per row looked up).
+
+Examined for rc19 and left off:
+
+- `streaming_broadcast_small_join_side` and `batch_broadcast_cross_join`, even with only the
+  proven bound on rows (`..._max_proven_rows`, the estimate thresholds set to 0): the copies are
+  bounded in rows, not in bytes (one row of a `string_agg` or `array_agg` is copied to every actor
+  or task), and the output of the join leaves the actors or tasks of the large side through one
+  more exchange or gather where the single-actor plan already had it in one place. For a side of
+  10 rows the output is ten times the large side, so moving it costs more than moving the large
+  side once. At a parallelism of 1 the copies cost and gain nothing. The gains are large when the
+  large side is large and the job parallel, but not in every case.
+- `streaming_mv_distribution_guard`: one more exchange of every output row, a gain only when the
+  join key has few values; not decidable from the plan.
+- `locality_backfill_skip_provider_below_materialized_agg`: measured faster on small joins and
+  slower on large unions.
+- `streaming_extended_unique_keys`, `batch_extended_unique_keys`: exact, but their new functional
+  dependencies also feed the upstream `AggGroupBySimplifyRule`, which reads a dependent group
+  column through `internal_last_seen_value`: the text of a `numeric` value then keeps its stored
+  scale, the difference that keeps `*_reduce_group_keys` off. Left to the review of the key rules.
+- The rules kept off in rc16 as trade-offs: none has a trade proven positive in every case. Parts
+  that could be split off as provably no worse, with code changes not done: the plain `LIMIT`
+  (without order) of `batch_push_down_limit`, `batch_merge_union_scans` when no branch has a key
+  range or an index to use.
+- `streaming_exact_not_in_without_equality`: with `streaming_allow_cross_join` the exact anti join
+  now plans (on a constant key, in one actor), but it trades the parallel hash join on `=` for
+  exactness with `NULL`s: a choice of semantics, not a gain.
+- Engine and scheduler switches (`batch_cardinality_feedback*`, `batch_spill_on_memory_wait`,
+  `batch_spill_group_topn`, `batch_compact_shuffle_output`, `batch_phased_stages`,
+  `batch_admission_by_estimate`): each can make some query slower (observation overhead, spilling
+  where waiting would have been shorter, a reservation at admission, a copy of each row, less
+  pipelining, waiting at admission).
+- The Postgres sink option `write_mode = 'batch'` stays opt-in (`row` by default): it refuses array
+  and composite columns at creation, and its single `INSERT .. ON CONFLICT DO UPDATE` per chunk
+  fails (`cannot affect row a second time`) when two keys that are distinct in RisingWave become
+  equal in the target column (a `numeric(p, s)` or `timestamp(0)` key that rounds, a `citext` or a
+  case-insensitive collation, `char(n)`), where the row statements overwrite each other; its error
+  names the statement and the number of rows, not the row.
 
 A new default only reaches a **new cluster**: the meta node stores every session parameter at
 startup and the stored value wins over the built-in default, so a cluster that already ran an
@@ -168,8 +238,9 @@ in any image), **in progress** (no published code).
 | [Unique keys through the branches of an `Expand`](evolutions/expand-branch-keys.md) | optimizer rule | `work/keys-expand-discriminator` | prototype in rc18 | `streaming_expand_branch_keys`, `batch_expand_branch_keys` (false) |
 | [Unique keys of full outer joins](evolutions/full-outer-join-keys.md) | optimizer rule | `work/keys-full-outer-join` | prototype in rc18 | `streaming_full_outer_join_keys`, `batch_full_outer_join_keys` (false) |
 | [Functional dependencies of materialized views in the catalog](evolutions/mv-functional-dependencies.md) | optimizer rule, catalog | `work/keys-catalog-fds` | prototype in rc18 | `streaming_mv_functional_dependencies`, `batch_mv_functional_dependencies` (false) |
+| [Transitive predicates](../dev/src/design/streaming-plan-reduction.md) (design note, section "TP") | optimizer rule | `proto/plan-reduction-transitive-preds` | prototype in rc14, infallibility guard in rc19 | `streaming_transitive_predicates`, `batch_transitive_predicates` (true since rc19) |
 | [State reads of new hash aggregation groups](evolutions/hash-agg-new-group-state-reads.md) | engine | `work/agg-skip-empty-minput-loads` | prototype in rc15 | none |
-| [Cross joins with a small side copied to every actor or task](evolutions/broadcast-small-join-side.md) | optimizer rule | `work/streaming-constant-join-broadcast`, `work/constant-facts-and-gate` | prototype in rc17, extended in rc18 (constant correlations, facts through `ProjectSet`) | `streaming_allow_cross_join` (false), `streaming_broadcast_small_join_side` (false), `streaming_broadcast_small_join_side_max_proven_rows` (10), `streaming_broadcast_small_join_side_max_estimated_rows` (0), `batch_broadcast_cross_join_max_proven_rows` (10), `batch_broadcast_cross_join_max_bytes` (8 MiB) |
+| [Cross joins with a small side copied to every actor or task](evolutions/broadcast-small-join-side.md) | optimizer rule | `work/streaming-constant-join-broadcast`, `work/constant-facts-and-gate` | prototype in rc17, extended in rc18 (constant correlations, facts through `ProjectSet`) | `streaming_allow_cross_join` (true since rc19), `streaming_broadcast_small_join_side` (false), `streaming_broadcast_small_join_side_max_proven_rows` (10), `streaming_broadcast_small_join_side_max_estimated_rows` (0), `batch_broadcast_cross_join_max_proven_rows` (10), `batch_broadcast_cross_join_max_bytes` (8 MiB) |
 | [Rules in progress](evolutions/in-progress-rules.md) (limit-distinct, null-safe equality, `EXISTS` simplification, outer join reduction) | optimizer rule | none published | in progress | not defined |
 
 ## Validation
