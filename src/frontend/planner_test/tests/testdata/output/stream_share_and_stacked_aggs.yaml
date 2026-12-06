@@ -132,37 +132,26 @@
       (select count(*) from h where h.sid = a.k and h.st = 'x') as c2
     from a;
   stream_plan: |-
-    StreamMaterialize { columns: [id, m1, c2, a.k(hidden), a.k#1(hidden), a.k#2(hidden)], stream_key: [id, a.k#2, a.k], pk_columns: [id, a.k#2, a.k], pk_conflict: NoCheck }
-    └─StreamExchange { dist: HashShard(a.id, a.k, a.k) }
-      └─StreamHashJoin { type: LeftOuter, predicate: a.k IS NOT DISTINCT FROM a.k, output: [a.id, max(h.v), count(1:Int32), a.k, a.k, a.k] }
-        ├─StreamExchange { dist: HashShard(a.k) }
-        │ └─StreamTableScan { table: a, columns: [a.id, a.k], stream_scan_type: SnapshotBackfill, stream_key: [a.id], pk: [id], dist: UpstreamHashShard(a.id) }
-        └─StreamExchange { dist: HashShard(a.k) }
-          └─StreamFilter { predicate: (IsNotNull(a.k) OR IsNotNull(a.k)) }
-            └─StreamHashJoin { type: FullOuter, predicate: a.k IS NOT DISTINCT FROM a.k, output: [a.k, max(h.v), count(1:Int32), a.k] }
-              ├─StreamProject { exprs: [a.k, max(h.v)] }
-              │ └─StreamHashAgg { group_key: [a.k], aggs: [max(h.v), count] }
-              │   └─StreamHashJoin { type: LeftOuter, predicate: a.k = h.sid, output: [a.k, h.v, h.id] }
-              │     ├─StreamShare { id: 5 }
-              │     │ └─StreamProject { exprs: [a.k], noop_update_hint: true }
-              │     │   └─StreamHashAgg { group_key: [a.k], aggs: [count] }
-              │     │     └─StreamExchange { dist: HashShard(a.k) }
-              │     │       └─StreamTableScan { table: a, columns: [a.k, a.id], stream_scan_type: SnapshotBackfill, stream_key: [a.id], pk: [id], dist: UpstreamHashShard(a.id) }
-              │     └─StreamExchange { dist: HashShard(h.sid) }
-              │       └─StreamFilter { predicate: IsNotNull(h.sid) }
-              │         └─StreamTableScan { table: h, columns: [h.sid, h.v, h.id], stream_scan_type: SnapshotBackfill, stream_key: [h.id], pk: [id], dist: UpstreamHashShard(h.id) }
-              └─StreamProject { exprs: [a.k, count(1:Int32)] }
-                └─StreamHashAgg { group_key: [a.k], aggs: [count(1:Int32), count] }
-                  └─StreamHashJoin { type: LeftOuter, predicate: a.k = h.sid, output: [a.k, 1:Int32, h.id] }
-                    ├─StreamShare { id: 5 }
-                    │ └─StreamProject { exprs: [a.k], noop_update_hint: true }
-                    │   └─StreamHashAgg { group_key: [a.k], aggs: [count] }
-                    │     └─StreamExchange { dist: HashShard(a.k) }
-                    │       └─StreamTableScan { table: a, columns: [a.k, a.id], stream_scan_type: SnapshotBackfill, stream_key: [a.id], pk: [id], dist: UpstreamHashShard(a.id) }
+    StreamMaterialize { columns: [id, m1, c2, a.k(hidden)], stream_key: [id, a.k], pk_columns: [id, a.k], pk_conflict: NoCheck }
+    └─StreamProject { exprs: [a.id, max(h.v), Case(IsNotNull(h.sid), count filter((h.st = 'x':Varchar)), 0:Int64) as $expr1, a.k] }
+      └─StreamHashJoin { type: LeftOuter, predicate: a.k = h.sid, output: [a.id, max(h.v), count filter((h.st = 'x':Varchar)), h.sid, a.k] }
+        ├─StreamHashJoin { type: LeftOuter, predicate: a.k = h.sid, output: all }
+        │ ├─StreamExchange { dist: HashShard(a.k) }
+        │ │ └─StreamTableScan { table: a, columns: [a.id, a.k], stream_scan_type: SnapshotBackfill, stream_key: [a.id], pk: [id], dist: UpstreamHashShard(a.id) }
+        │ └─StreamProject { exprs: [max(h.v), h.sid] }
+        │   └─StreamShare { id: 5 }
+        │     └─StreamProject { exprs: [h.sid, max(h.v), count filter((h.st = 'x':Varchar))] }
+        │       └─StreamHashAgg { group_key: [h.sid], aggs: [max(h.v), count filter((h.st = 'x':Varchar)), count] }
+        │         └─StreamExchange { dist: HashShard(h.sid) }
+        │           └─StreamTableScan { table: h, columns: [h.sid, h.st, h.v, h.id], stream_scan_type: SnapshotBackfill, stream_key: [h.id], pk: [id], dist: UpstreamHashShard(h.id) }
+        └─StreamProject { exprs: [count filter((h.st = 'x':Varchar)), h.sid] }
+          └─StreamFilter { predicate: (count filter((h.st = 'x':Varchar)) > 0:Int64) }
+            └─StreamProject { exprs: [h.sid, count filter((h.st = 'x':Varchar))] }
+              └─StreamShare { id: 5 }
+                └─StreamProject { exprs: [h.sid, max(h.v), count filter((h.st = 'x':Varchar))] }
+                  └─StreamHashAgg { group_key: [h.sid], aggs: [max(h.v), count filter((h.st = 'x':Varchar)), count] }
                     └─StreamExchange { dist: HashShard(h.sid) }
-                      └─StreamProject { exprs: [h.sid, 1:Int32, h.id] }
-                        └─StreamFilter { predicate: IsNotNull(h.sid) AND (h.st = 'x':Varchar) }
-                          └─StreamTableScan { table: h, columns: [h.sid, h.id, h.st], stream_scan_type: SnapshotBackfill, stream_key: [h.id], pk: [id], dist: UpstreamHashShard(h.id) }
+                      └─StreamTableScan { table: h, columns: [h.sid, h.st, h.v, h.id], stream_scan_type: SnapshotBackfill, stream_key: [h.id], pk: [id], dist: UpstreamHashShard(h.id) }
 - name: kept - identical filtered scans without state are not shared
   before:
   - setup_share

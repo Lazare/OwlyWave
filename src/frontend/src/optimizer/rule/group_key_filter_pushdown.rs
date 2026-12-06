@@ -96,10 +96,20 @@ fn reads_only_group_columns(expr: &ExprImpl, group: &[usize], schema: &Schema) -
 /// `varchar` from a type whose text form does not depend on the session, from an integer to a
 /// wider integer, a float or `numeric`, from `real` to `double precision`). Conservative: other functions may fail. Also used by `TransitivePredicateRule`.
 pub(super) fn is_infallible(expr: &ExprImpl) -> bool {
+    is_infallible_ext(expr, false)
+}
+
+/// [`is_infallible`], and with `jsonb_access` also the columns of an outer row
+/// (`CorrelatedInputRef`) and the jsonb accessors `->` and `->>`, by key or by index: they return
+/// `NULL` for a missing key, an index out of range or a value of another kind, never an error.
+/// Used by `*_subquery_agg_left_join` and `streaming_narrow_join_inputs`.
+pub(super) fn is_infallible_ext(expr: &ExprImpl, jsonb_access: bool) -> bool {
     match expr {
         ExprImpl::InputRef(_) | ExprImpl::Literal(_) => true,
+        ExprImpl::CorrelatedInputRef(_) => jsonb_access,
         ExprImpl::FunctionCall(call) => {
             let known = match call.func_type() {
+                ExprType::JsonbAccess | ExprType::JsonbAccessStr => jsonb_access,
                 ExprType::Equal
                 | ExprType::NotEqual
                 | ExprType::LessThan
@@ -125,7 +135,11 @@ pub(super) fn is_infallible(expr: &ExprImpl) -> bool {
                 }
                 _ => false,
             };
-            known && call.inputs().iter().all(is_infallible)
+            known
+                && call
+                    .inputs()
+                    .iter()
+                    .all(|input| is_infallible_ext(input, jsonb_access))
         }
         _ => false,
     }

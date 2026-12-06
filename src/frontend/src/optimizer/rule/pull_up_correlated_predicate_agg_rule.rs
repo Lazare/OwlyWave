@@ -19,8 +19,12 @@ use risingwave_common::util::column_index_mapping::ColIndexMapping;
 use risingwave_expr::aggregate::{AggType, PbAggKind};
 use risingwave_pb::plan_common::JoinType;
 
+use super::group_key_filter_pushdown::is_infallible_ext;
 use super::prelude::{PlanRef, *};
-use crate::expr::{Expr, ExprImpl, ExprRewriter, ExprType, FunctionCall, InputRef, Literal};
+use crate::expr::{
+    CorrelatedId, CorrelatedInputRef, Expr, ExprImpl, ExprRewriter, ExprType, ExprVisitor,
+    FunctionCall, InputRef, Literal,
+};
 use crate::optimizer::plan_expr_visitor::Strong;
 use crate::optimizer::plan_node::generic::{Agg, GenericPlanNode, GenericPlanRef};
 use crate::optimizer::plan_node::*;
@@ -68,8 +72,20 @@ use crate::utils::{Condition, IndexSet};
 /// aggregation without group key does), and only to a left outer apply, the form of a subquery in
 /// a select list or a condition. Nothing in it is specific to streaming: batch plans use it too,
 /// behind `batch_simplify_subquery_unnesting`.
+///
+/// The variant for correlations on expressions (`create_on_expressions`, rule A of
+/// `streaming_subquery_agg_left_join` and `batch_subquery_agg_left_join`) also accepts a
+/// correlation `inner_expr = outer_expr`, where `inner_expr` reads only columns of the inner side
+/// and `outer_expr` only columns of the outer row (an expression of the outputs of a set-returning
+/// function, a jsonb field): the aggregation is grouped by `inner_expr`, and `outer_expr` is
+/// computed in a projection of the outer side. Since the aggregation then runs over every inner
+/// row, not only over the rows that some outer row correlates, it applies only when nothing it
+/// moves can raise an error (`is_infallible_ext`: no cast that may fail, no division) and every
+/// aggregate is one that cannot fail either (`agg_cannot_fail`). See the design note
+/// `streaming-plan-reduction.md`, section "SA".
 pub struct PullUpCorrelatedPredicateAggRule {
     for_stream: bool,
+    on_expressions: bool,
 }
 impl Rule<Logical> for PullUpCorrelatedPredicateAggRule {
     fn apply(&self, plan: PlanRef) -> Option<PlanRef> {
@@ -83,6 +99,7 @@ impl Rule<Logical> for PullUpCorrelatedPredicateAggRule {
         let (apply_left, apply_right, apply_on, join_type, correlated_id, _, max_one_row) =
             apply.clone().decompose();
 
+        let on_expressions = self.on_expressions;
         if max_one_row && !self.for_stream {
             return None;
         }
@@ -118,6 +135,11 @@ impl Rule<Logical> for PullUpCorrelatedPredicateAggRule {
         } else {
             vec![]
         };
+        // Rule A: only the aggregates that cannot raise an error on any group, with filters that
+        // cannot either.
+        if on_expressions && !agg_calls.iter().all(agg_cannot_fail) {
+            return None;
+        }
         // Subqueries with the same correlated filter share it: the variant for streaming looks
         // through the share, the general way would remove it too.
         let input = if self.for_stream {
@@ -134,6 +156,14 @@ impl Rule<Logical> for PullUpCorrelatedPredicateAggRule {
             )
         };
         let (mut bottom_proj_exprs, _) = bottom_project.clone().decompose();
+        // Rule A: the arguments of the aggregates are computed on every inner row.
+        if on_expressions
+            && !bottom_proj_exprs
+                .iter()
+                .all(|expr| is_infallible_ext(expr, true) && expr.is_pure())
+        {
+            return None;
+        }
         let bottom_project_input = if self.for_stream {
             skip_share(bottom_project.input())
         } else {
@@ -155,15 +185,24 @@ impl Rule<Logical> for PullUpCorrelatedPredicateAggRule {
                 }
             });
 
-        // Ensure all correlated expressions look like [correlated_input_ref = input_ref]
-        let mut cor_eq_exprs = vec![];
+        // Ensure all correlated expressions look like [correlated_input_ref = input_ref], or, for
+        // rule A, [outer expression = inner expression]: each pair is (the inner expression, over
+        // the input of the filter; the outer expression, over the outer side).
+        let mut cor_eq_exprs: Vec<(ExprImpl, ExprImpl)> = vec![];
         for cor_expr in &cor_exprs {
             if let Some((input_ref, cor_input_ref)) = cor_expr.as_eq_correlated_input_ref() {
                 if cor_input_ref.correlated_id() == correlated_id {
-                    cor_eq_exprs.push((input_ref, cor_input_ref));
+                    cor_eq_exprs.push((
+                        input_ref.into(),
+                        InputRef::new(cor_input_ref.index(), cor_input_ref.return_type()).into(),
+                    ));
                 } else {
                     return None;
                 }
+            } else if on_expressions
+                && let Some(pair) = correlated_expression_pair(cor_expr, correlated_id)
+            {
+                cor_eq_exprs.push(pair);
             } else {
                 return None;
             }
@@ -179,11 +218,7 @@ impl Rule<Logical> for PullUpCorrelatedPredicateAggRule {
 
         // Append `InputRef`s in the predicate expression to be pulled to the project, so that they
         // are accessible by the expression after it is pulled.
-        bottom_proj_exprs.extend(
-            cor_eq_exprs
-                .iter()
-                .map(|(input_ref, _)| ExprImpl::InputRef(input_ref.clone().into())),
-        );
+        bottom_proj_exprs.extend(cor_eq_exprs.iter().map(|(inner, _)| inner.clone()));
 
         let new_bottom_proj: PlanRef = LogicalProject::new(filter, bottom_proj_exprs).into();
 
@@ -299,24 +334,48 @@ impl Rule<Logical> for PullUpCorrelatedPredicateAggRule {
 
         let new_top_proj: PlanRef = LogicalProject::new(new_agg.into(), top_proj_exprs).into();
 
+        // The outer expressions that are not columns are computed by a projection of the outer
+        // side (rule A); `outer_columns[i]` is the column of the new outer side compared with the
+        // `i`-th group key column.
+        let apply_left_len = apply_left.schema().len();
+        let mut outer_exprs: Vec<ExprImpl> = vec![];
+        let mut outer_columns = vec![];
+        for (_, outer) in &cor_eq_exprs {
+            match outer.as_input_ref() {
+                Some(input_ref) => outer_columns.push(input_ref.index()),
+                None => {
+                    outer_columns.push(apply_left_len + outer_exprs.len());
+                    outer_exprs.push(outer.clone());
+                }
+            }
+        }
+        let new_left: PlanRef = if outer_exprs.is_empty() {
+            apply_left
+        } else {
+            let exprs = apply_left
+                .schema()
+                .fields()
+                .iter()
+                .enumerate()
+                .map(|(i, field)| InputRef::new(i, field.data_type()).into())
+                .chain(outer_exprs.iter().cloned())
+                .collect();
+            LogicalProject::new(apply_left, exprs).into()
+        };
+        let new_left_len = new_left.schema().len();
+
         let cor_eq_exprs = cor_eq_exprs
             .into_iter()
             .enumerate()
-            .map(|(i, (input_ref, correlated_input_ref))| {
+            .map(|(i, (inner, outer))| {
                 ExprImpl::FunctionCall(
                     FunctionCall::new_unchecked(
                         ExprType::Equal,
                         vec![
+                            InputRef::new(outer_columns[i], outer.return_type()).into(),
                             InputRef::new(
-                                correlated_input_ref.index(),
-                                correlated_input_ref.return_type(),
-                            )
-                            .into(),
-                            InputRef::new(
-                                new_top_proj.schema().len() - cor_eq_exprs_len
-                                    + i
-                                    + apply_left.schema().len(),
-                                input_ref.return_type(),
+                                new_top_proj.schema().len() - cor_eq_exprs_len + i + new_left_len,
+                                inner.return_type(),
                             )
                             .into(),
                         ],
@@ -335,27 +394,55 @@ impl Rule<Logical> for PullUpCorrelatedPredicateAggRule {
             return None;
         }
 
-        // Merge these expressions with LogicalApply into LogicalJoin.
+        // Merge these expressions with LogicalApply into LogicalJoin. The condition of the apply
+        // reads the columns of the inner side after those of the outer side, which the
+        // projection of rule A moves to the right.
+        let apply_on = if new_left_len == apply_left_len {
+            apply_on
+        } else {
+            let mut shift_right = ColIndexMapping::new(
+                (0..apply_left_len + apply_right.schema().len())
+                    .map(|i| {
+                        Some(if i < apply_left_len {
+                            i
+                        } else {
+                            i + new_left_len - apply_left_len
+                        })
+                    })
+                    .collect(),
+                new_left_len + new_top_proj.schema().len(),
+            );
+            apply_on.rewrite_expr(&mut shift_right)
+        };
         let on = apply_on.and(Condition {
             conjunctions: cor_eq_exprs,
         });
 
         let apply_len = apply.schema().len();
-        let apply_left_len = apply_left.schema().len();
+        // The output columns of the apply, as columns of the join.
+        let apply_outputs = (0..apply_len)
+            .map(|i| {
+                if i < apply_left_len {
+                    i
+                } else {
+                    i + new_left_len - apply_left_len
+                }
+            })
+            .collect_vec();
         if empty_outputs.iter().any(Option::is_some) {
             // Keep the first group key column: it is NULL exactly when no group matched, because the
             // join compares it with `=`.
-            let key_position = apply_left_len + new_top_proj.schema().len() - cor_eq_exprs_len;
+            let key_position = new_left_len + new_top_proj.schema().len() - cor_eq_exprs_len;
             let key_type = new_top_proj.schema().fields()
                 [new_top_proj.schema().len() - cor_eq_exprs_len]
                 .data_type
                 .clone();
             let new_join: PlanRef = LogicalJoin::with_output_indices(
-                apply_left,
+                new_left,
                 new_top_proj,
                 join_type,
                 on,
-                (0..apply_len).chain([key_position]).collect(),
+                apply_outputs.into_iter().chain([key_position]).collect(),
             )
             .into();
             let matched: ExprImpl = FunctionCall::new_unchecked(
@@ -390,14 +477,9 @@ impl Rule<Logical> for PullUpCorrelatedPredicateAggRule {
             });
         }
 
-        let new_join = LogicalJoin::with_output_indices(
-            apply_left,
-            new_top_proj,
-            join_type,
-            on,
-            (0..apply_len).collect(),
-        )
-        .into();
+        let new_join =
+            LogicalJoin::with_output_indices(new_left, new_top_proj, join_type, on, apply_outputs)
+                .into();
 
         if top_filter.predicate().always_true() {
             Some(new_join)
@@ -473,13 +555,140 @@ fn empty_input_value(call: &PlanAggCall) -> Option<ExprImpl> {
     Some(Literal::new(datum, call.return_type.clone()).into())
 }
 
+/// Rule A: whether an aggregate call cannot raise an error on any group: `min`, `max`, `count`,
+/// `first_value`, `last_value`, `array_agg`, `string_agg`, and `sum` and `avg` of integers and
+/// floats (integers are summed in a wider type: an overflow needs billions of rows in a group;
+/// floats overflow to infinity), with a filter that cannot raise an error either.
+fn agg_cannot_fail(call: &PlanAggCall) -> bool {
+    let AggType::Builtin(kind) = &call.agg_type else {
+        return false;
+    };
+    let known = match kind {
+        PbAggKind::Min
+        | PbAggKind::Max
+        | PbAggKind::Count
+        | PbAggKind::FirstValue
+        | PbAggKind::LastValue
+        | PbAggKind::ArrayAgg
+        | PbAggKind::StringAgg => true,
+        PbAggKind::Sum | PbAggKind::Avg => call.inputs.iter().all(|input| {
+            matches!(
+                input.return_type(),
+                DataType::Int16
+                    | DataType::Int32
+                    | DataType::Int64
+                    | DataType::Float32
+                    | DataType::Float64
+            )
+        }),
+        _ => false,
+    };
+    known
+        && call
+            .filter
+            .conjunctions
+            .iter()
+            .all(|conjunct| is_infallible_ext(conjunct, true))
+}
+
+/// Rule A: `expr`, an equality of the correlated filter, as (the inner expression, the outer
+/// expression over the outer side), when one operand reads only columns of the inner side and the
+/// other only columns of the outer row of this apply, both deterministic and unable to raise an
+/// error, at least one of them not a plain column (the plain case is the general rule's).
+fn correlated_expression_pair(
+    expr: &ExprImpl,
+    correlated_id: CorrelatedId,
+) -> Option<(ExprImpl, ExprImpl)> {
+    let call = expr.as_function_call()?;
+    if call.func_type() != ExprType::Equal {
+        return None;
+    }
+    let [a, b] = call.inputs() else {
+        return None;
+    };
+    let usable = |e: &ExprImpl| e.is_pure() && !e.has_subquery() && is_infallible_ext(e, true);
+    if !usable(a) || !usable(b) {
+        return None;
+    }
+    let inner_only = |e: &ExprImpl| {
+        let mut finder = CorrelatedRefFinder::default();
+        finder.visit_expr(e);
+        !finder.any && e.has_input_ref()
+    };
+    for (inner, outer) in [(a, b), (b, a)] {
+        if inner_only(inner)
+            && let Some(outer) = outer_expression(outer, correlated_id)
+        {
+            return Some((inner.clone(), outer));
+        }
+    }
+    None
+}
+
+/// `expr` over the outer side, with its correlated columns replaced by the columns of the outer
+/// side, when it reads columns of the outer row of the apply `correlated_id` and nothing else.
+fn outer_expression(expr: &ExprImpl, correlated_id: CorrelatedId) -> Option<ExprImpl> {
+    struct ToOuter {
+        correlated_id: CorrelatedId,
+        found: bool,
+        other: bool,
+    }
+    impl ExprRewriter for ToOuter {
+        fn rewrite_input_ref(&mut self, input_ref: InputRef) -> ExprImpl {
+            self.other = true;
+            input_ref.into()
+        }
+
+        fn rewrite_correlated_input_ref(&mut self, input_ref: CorrelatedInputRef) -> ExprImpl {
+            if input_ref.correlated_id() != self.correlated_id {
+                self.other = true;
+                return input_ref.into();
+            }
+            self.found = true;
+            InputRef::new(input_ref.index(), input_ref.return_type()).into()
+        }
+    }
+    let mut rewriter = ToOuter {
+        correlated_id,
+        found: false,
+        other: false,
+    };
+    let outer = rewriter.rewrite_expr(expr.clone());
+    (rewriter.found && !rewriter.other).then_some(outer)
+}
+
+#[derive(Default)]
+struct CorrelatedRefFinder {
+    any: bool,
+}
+impl ExprVisitor for CorrelatedRefFinder {
+    fn visit_correlated_input_ref(&mut self, _: &CorrelatedInputRef) {
+        self.any = true;
+    }
+}
+
 impl PullUpCorrelatedPredicateAggRule {
     pub fn create() -> BoxedRule {
-        Box::new(PullUpCorrelatedPredicateAggRule { for_stream: false })
+        Box::new(PullUpCorrelatedPredicateAggRule {
+            for_stream: false,
+            on_expressions: false,
+        })
     }
 
     /// The variant for streaming plans, see the rule.
     pub fn create_for_stream() -> BoxedRule {
-        Box::new(PullUpCorrelatedPredicateAggRule { for_stream: true })
+        Box::new(PullUpCorrelatedPredicateAggRule {
+            for_stream: true,
+            on_expressions: false,
+        })
+    }
+
+    /// Rule A (`*_subquery_agg_left_join`): the variant for streaming plans that also accepts
+    /// correlations on expressions, see the rule.
+    pub fn create_on_expressions() -> BoxedRule {
+        Box::new(PullUpCorrelatedPredicateAggRule {
+            for_stream: true,
+            on_expressions: true,
+        })
     }
 }

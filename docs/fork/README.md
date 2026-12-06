@@ -183,6 +183,21 @@ Examined for rc19 and left off:
   case-insensitive collation, `char(n)`), where the row statements overwrite each other; its error
   names the statement and the number of rows, not the row.
 
+#### Proposed after rc19
+
+With `work/subquery-agg-left-join-and-narrow-join-inputs`:
+
+- On: `streaming_subquery_agg_left_join` (a correlated aggregating subquery compared with
+  expressions of the outer row becomes a left join with the aggregation grouped by the inner
+  expressions): exact, nothing moved can raise an error, and in a streaming job it only removes the
+  domain, two joins, an aggregation and a second read of the outer side (a streaming join already
+  keeps every inner row). `batch_subquery_agg_left_join` stays off: a batch query with few outer
+  rows aggregates every group of the inner table instead of the referenced ones.
+- Off, proposed for on: `streaming_narrow_join_inputs` (the jsonb fields read above a join are
+  computed below it). Exact, and much narrower on the real cases, but a small document read
+  through several array elements, missing fields or numbers read as text can take a few bytes more
+  per row: not narrower for every input.
+
 A new default only reaches a **new cluster**: the meta node stores every session parameter at
 startup and the stored value wins over the built-in default, so a cluster that already ran an
 earlier image keeps `false` until `ALTER SYSTEM SET <variable> = true` (or `= DEFAULT`).
@@ -241,6 +256,8 @@ in any image), **in progress** (no published code).
 | [Reduced stream key of materialized views](evolutions/stream-key-reduction.md) | optimizer rule, catalog | `work/keys-stage-b` | prototype | `streaming_reduce_stream_key` (true: never a wider key, never more columns, never one more exchange), `streaming_reduce_stream_key_with_exchange` (false: one more exchange for a narrower key) |
 | [Stream key of a join whose side is read by a constant key](evolutions/join-stream-key-constants.md) | optimizer rule | `work/keys-r4` | prototype | `streaming_reduce_join_stream_key` (true: same message classes, only removes key columns) |
 | [Union inputs shuffled once by a key outside the stream key](evolutions/distributed-union-widen-key.md) | optimizer rule | `work/keys-extend` | prototype | `streaming_distributed_union_widen_key` (true: one exchange and one fragment fewer per union, nothing added) |
+| [Correlated aggregating subquery on expressions of the outer row](evolutions/subquery-agg-left-join.md) | optimizer rule | `work/subquery-agg-left-join-and-narrow-join-inputs` | candidate | `streaming_subquery_agg_left_join` (true), `batch_subquery_agg_left_join` (false) |
+| [Join inputs narrowed to the jsonb fields read above](evolutions/narrow-join-inputs.md) | optimizer rule | `work/subquery-agg-left-join-and-narrow-join-inputs` | candidate | `streaming_narrow_join_inputs` (false) |
 | [Transitive predicates](../dev/src/design/streaming-plan-reduction.md) (design note, section "TP") | optimizer rule | `proto/plan-reduction-transitive-preds` | prototype in rc14, infallibility guard in rc19 | `streaming_transitive_predicates`, `batch_transitive_predicates` (true since rc19) |
 | [State reads of new hash aggregation groups](evolutions/hash-agg-new-group-state-reads.md) | engine | `work/agg-skip-empty-minput-loads` | prototype in rc15 | none |
 | [Cross joins with a small side copied to every actor or task](evolutions/broadcast-small-join-side.md) | optimizer rule | `work/streaming-constant-join-broadcast`, `work/constant-facts-and-gate` | prototype in rc17, extended in rc18 (constant correlations, facts through `ProjectSet`) | `streaming_allow_cross_join` (true since rc19), `streaming_broadcast_small_join_side` (false), `streaming_broadcast_small_join_side_max_proven_rows` (10), `streaming_broadcast_small_join_side_max_estimated_rows` (0), `batch_broadcast_cross_join_max_proven_rows` (10), `batch_broadcast_cross_join_max_bytes` (8 MiB) |
