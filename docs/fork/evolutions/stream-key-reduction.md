@@ -5,7 +5,7 @@
 | Kind | optimizer (stream key of a streaming job), catalog |
 | Branch | `work/keys-stage-b` |
 | Status | prototype |
-| Variables | `streaming_reduce_stream_key`, `streaming_reduce_stream_key_with_exchange` (false) |
+| Variables | `streaming_reduce_stream_key` (true), `streaming_reduce_stream_key_with_exchange` (false) |
 | Design note | [`streaming-stream-key-reduction.md`](../../dev/src/design/streaming-stream-key-reduction.md) |
 
 ## Summary
@@ -21,7 +21,11 @@ no longer computed nor stored:
 - in a `UNION ALL`, and in branches merged into an `Expand`, a column that tells the branches
   apart (a different constant per branch, a call of one injective function with a different
   constant argument) stands for the hidden branch number (`$src`) or `flag`;
-- a key column that holds one constant is dropped from the key.
+- a key column that holds one constant is dropped from the key, as is a key column that holds the
+  value of another column of the key (compared by a filter or by an inner join below);
+- the merged columns `coalesce(l.k, r.k)` of a full outer join whose sides are keyed by the
+  compared columns stand for the columns of both sides (see the design note, section 11, for the
+  conditions on `NULL`).
 
 With `streaming_preserve_mv_key`, the key tried first is the primary key that the view has without
 the plan reductions, and an aggregation, top-1 or dedup at the top of the view is no longer kept
@@ -47,9 +51,17 @@ by them: one more exchange, a shuffle of every change of the view. By default th
 the columns that the rows are distributed by are added to the new key (a superset of a stream key
 is one), kept as hidden columns if they were, and the key is left as it is when the result is
 neither narrower nor free of hidden columns. `streaming_reduce_stream_key_with_exchange` accepts
-the exchange. The key asked for by `streaming_preserve_mv_key` (the key of the view without the
+the exchange. A view whose rows are distributed by constant columns only (all on one virtual node)
+is shuffled by its reduced key when `streaming_mv_distribution_guard` is on. The key asked for by `streaming_preserve_mv_key` (the key of the view without the
 plan reductions, when the operator that gave it is removed) is always used: the exchange by that
 key was already there, below the removed operator.
+
+## Default
+
+`streaming_reduce_stream_key` is on by default: the key it gives is never wider than the stream
+key, the view never stores more columns, and no exchange is added. The one cost is a projection of
+columns at the top of a plan that had none. `streaming_reduce_stream_key_with_exchange` is off: a
+narrower key against one more shuffle of every change of the view is not always a gain.
 
 ## Correctness
 
@@ -71,9 +83,7 @@ message, the key that it replaces, which holds the distribution key.
 - Only the top of the plan of a materialized view is re-keyed (one projection). The operators
   below, and their state tables, keep their stream keys.
 - Not for sinks (an upsert sink derives its key from the stream key), indexes or tables.
-- Not done yet: key columns made equal by a filter or an inner join condition; a full outer join
-  keyed by `coalesce(l.k, r.k)`; any proven key of an append-only stream; widening the key of a
-  union to shuffle its inputs once (R1 for equalities, R4, R5 and R6 of the design note).
+- Not done: any proven key of an append-only stream (R5 of the design note).
 - The key is not reduced when the top projection holds an expression that is not pure, or when an
   order or a distribution is required of the view.
 
@@ -93,6 +103,7 @@ equality rules) then apply to joins of views.
 ## Tests
 
 - Planner: `stream_reduce_stream_key.yaml`.
-- Differential: `e2e_test/streaming/reduce_stream_key.slt`, with four actors per fragment (rows
+- Differential: `e2e_test/streaming/reduce_stream_key_default.slt` (the default path) and
+  `e2e_test/streaming/reduce_stream_key.slt` (with the exchange), with four actors per fragment (rows
   moved between branches, updates of the columns that the key is computed from, deletes and
   inserts of the same key, jobs that backfill and join the re-keyed views).

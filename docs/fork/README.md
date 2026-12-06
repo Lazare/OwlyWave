@@ -165,14 +165,26 @@ in any image), **in progress** (no published code).
 | [Locality backfill through joins and computed columns](evolutions/locality-backfill-rules.md) | optimizer rule | `work/locality-backfill-precise-rule`, `work/locality-backfill-rule-refine`, `work/locality-provider-below-agg` | prototype in rc14 (refinements rc15) | `locality_backfill_through_joins` (true), `locality_backfill_through_expressions` (`order_preserving`), `locality_backfill_through_monotone_expressions` (true), `locality_backfill_skip_provider_below_materialized_agg` (false) |
 | [Distribution of materialized views over joins](evolutions/mv-distribution-guard.md) | optimizer rule | `work/mv-distribution-guard` | prototype in rc17 | `streaming_mv_distribution_guard` (false) |
 | [Injective functions and extended unique keys](evolutions/injective-functions-and-extended-unique-keys.md) | optimizer rule | `work/injective-functions-agg-removal` | prototype in rc15 | `streaming_extended_unique_keys`, `batch_extended_unique_keys` (false), `CREATE FUNCTION ... WITH (unsafe_assume_injective = true)` |
-| [Unique keys through the branches of an `Expand`](evolutions/expand-branch-keys.md) | optimizer rule | `work/keys-expand-discriminator` | prototype in rc18 | `streaming_expand_branch_keys`, `batch_expand_branch_keys` (false) |
-| [Unique keys of full outer joins](evolutions/full-outer-join-keys.md) | optimizer rule | `work/keys-full-outer-join` | prototype in rc18 | `streaming_full_outer_join_keys`, `batch_full_outer_join_keys` (false) |
-| [Functional dependencies of materialized views in the catalog](evolutions/mv-functional-dependencies.md) | optimizer rule, catalog | `work/keys-catalog-fds` | prototype in rc18 | `streaming_mv_functional_dependencies`, `batch_mv_functional_dependencies` (false) |
-| [Reduced stream key of materialized views](evolutions/stream-key-reduction.md) | optimizer rule, catalog | `work/keys-stage-b` | prototype | `streaming_reduce_stream_key`, `streaming_reduce_stream_key_with_exchange` (false) |
-| [Stream key of a join whose side is read by a constant key](evolutions/join-stream-key-constants.md) | optimizer rule | `work/keys-r4` | prototype | `streaming_reduce_join_stream_key` (false) |
+| [Unique keys through the branches of an `Expand`](evolutions/expand-branch-keys.md) | optimizer rule | `work/keys-expand-discriminator` | prototype in rc18 | `streaming_expand_branch_keys`, `batch_expand_branch_keys` (true: derive keys only; inert while `*_extended_unique_keys` is off) |
+| [Unique keys of full outer joins](evolutions/full-outer-join-keys.md) | optimizer rule | `work/keys-full-outer-join` | prototype in rc18 | `streaming_full_outer_join_keys`, `batch_full_outer_join_keys` (true: derive keys only) |
+| [Functional dependencies of materialized views in the catalog](evolutions/mv-functional-dependencies.md) | optimizer rule, catalog | `work/keys-catalog-fds` | prototype in rc18 | `streaming_mv_functional_dependencies`, `batch_mv_functional_dependencies` (false: the recorded facts of a view are not refreshed in the jobs that read it when its query is replaced) |
+| [Reduced stream key of materialized views](evolutions/stream-key-reduction.md) | optimizer rule, catalog | `work/keys-stage-b` | prototype | `streaming_reduce_stream_key` (true: never a wider key, never more columns, never one more exchange), `streaming_reduce_stream_key_with_exchange` (false: one more exchange for a narrower key) |
+| [Stream key of a join whose side is read by a constant key](evolutions/join-stream-key-constants.md) | optimizer rule | `work/keys-r4` | prototype | `streaming_reduce_join_stream_key` (true: same message classes, only removes key columns) |
+| [Union inputs shuffled once by a key outside the stream key](evolutions/distributed-union-widen-key.md) | optimizer rule | `work/keys-extend` | prototype | `streaming_distributed_union_widen_key` (true: one exchange and one fragment fewer per union, nothing added) |
 | [State reads of new hash aggregation groups](evolutions/hash-agg-new-group-state-reads.md) | engine | `work/agg-skip-empty-minput-loads` | prototype in rc15 | none |
 | [Cross joins with a small side copied to every actor or task](evolutions/broadcast-small-join-side.md) | optimizer rule | `work/streaming-constant-join-broadcast`, `work/constant-facts-and-gate` | prototype in rc17, extended in rc18 (constant correlations, facts through `ProjectSet`) | `streaming_allow_cross_join` (false), `streaming_broadcast_small_join_side` (false), `streaming_broadcast_small_join_side_max_proven_rows` (10), `streaming_broadcast_small_join_side_max_estimated_rows` (0), `batch_broadcast_cross_join_max_proven_rows` (10), `batch_broadcast_cross_join_max_bytes` (8 MiB) |
 | [Rules in progress](evolutions/in-progress-rules.md) (limit-distinct, null-safe equality, `EXISTS` simplification, outer join reduction) | optimizer rule | none published | in progress | not defined |
+
+### Key reductions on by default
+
+On by default since the release candidate that follows rc18 (the argument for each is in the table
+below and in section 14 of `docs/dev/src/design/streaming-stream-key-reduction.md`):
+`streaming_distributed_union_widen_key`, `streaming_reduce_join_stream_key`,
+`streaming_reduce_stream_key`, `streaming_full_outer_join_keys`, `batch_full_outer_join_keys`,
+`streaming_expand_branch_keys`, `batch_expand_branch_keys`. Left off:
+`streaming_reduce_stream_key_with_exchange` (a trade-off) and `*_mv_functional_dependencies`
+(facts recorded for a view are not refreshed downstream when its query is replaced). As for every
+default, they only reach a new cluster.
 
 ## Known divergences
 

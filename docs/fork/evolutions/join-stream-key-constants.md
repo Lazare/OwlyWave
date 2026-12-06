@@ -5,7 +5,7 @@
 | Kind | optimizer (stream key of a streaming job) |
 | Branch | `work/keys-r4` (on `work/keys-stage-b`) |
 | Status | prototype |
-| Variables | `streaming_reduce_join_stream_key` (false) |
+| Variables | `streaming_reduce_join_stream_key` (true) |
 | Design note | [`streaming-stream-key-reduction.md`](../../dev/src/design/streaming-stream-key-reduction.md), section 10 |
 
 ## Summary
@@ -42,8 +42,9 @@ by the join columns, order of the messages that the executor emits, scaling, rec
 
 ## Effect with `streaming_reduce_stream_key`
 
-The view is keyed by its natural key (the constant join column is dropped, and the rows, which a
-constant join key puts on one virtual node, are distributed by the key). A view that reads it and
+The constant join column is dropped from the key of the view too when the view is shuffled by its
+key, which a view whose rows are all on one virtual node (a constant join key) is only with
+`streaming_mv_distribution_guard`. The view is then keyed by its natural key. A view that reads it and
 ends with an aggregation grouped by an identifier of that key (an injective call per branch of a
 union) then loses the aggregation and keeps the identifier as its primary key under
 `streaming_preserve_mv_key`: the prediction of the key goes through inner and left outer joins.
@@ -54,3 +55,9 @@ union) then loses the aggregation and keeps the identifier as its primary key un
 - Differential: `e2e_test/streaming/reduce_join_stream_key.slt`, four actors per fragment (the
   constant-keyed row updated, deleted and written again while the other side changes, join columns
   updated, rows entering and leaving the constant part, views over the view).
+
+## Default
+
+On by default: the key without its constant columns has the same classes of messages, the rule
+only removes key columns (from the join, its state tables and the views above), and its one cost
+is a projection of columns, without computation, on the side read by a constant key.

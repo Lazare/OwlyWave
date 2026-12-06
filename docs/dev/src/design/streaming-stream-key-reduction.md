@@ -263,3 +263,94 @@ join `ON 1 = 1`) is dropped too, and since rows distributed by constant columns 
 virtual node, the view is then distributed by its key (one exchange). The views that read it are
 keyed accordingly; the prediction used by `streaming_preserve_mv_key`
 (`key_determined(.., rewritten = false)`) goes through inner and left outer joins for that.
+
+## 11. The merged columns of a full outer join as a stream key (R4)
+
+Implemented in `full_outer_join_merged_key` (`rule/stream_key_reduction.rs`), under
+`streaming_reduce_stream_key`. A projection of `coalesce(l.k, r.k)` (either order) for every pair
+of columns compared by a full outer join below it (through filters and projections of columns) is
+keyed by these columns instead of `(l.k, r.k)`, when:
+
+1. the condition holds nothing but `=` between a column of each side (simple types);
+2. the stream key of each side is within its compared columns, up to constant columns;
+3. no pair can be `NULL` on both sides in two rows without match: one column of the pair is never
+   `NULL` (`column_facts`: a `NOT NULL` constraint, a filter, the never-`NULL` columns recorded
+   for a view), or the join compares a single pair and a filter above it removes the rows whose two
+   columns are both `NULL` (`LogicalFilter::filter_out_all_null_keys`, which the streaming rewrite
+   of a full outer join adds).
+
+This is not a determination of the old key (the value `5` stands for `(5, NULL)`, `(NULL, 5)` and
+`(5, 5)` over time); (A) and (B) are proven directly.
+
+- **(B).** Both sides are hash-distributed by their compared columns (`LogicalJoin::to_stream`). A
+  row whose merged columns hold `v` holds `l.k = v` or `r.k = v` (for a match, both; the values
+  are equal and, for simple types, indistinguishable): it is emitted by the actor of `v`.
+- **(A).** In that actor, by 2, at most one row of each side is live for `v` at every instant, and
+  the changes of each arrive in order. By 1, when both are live they match: one output row
+  `(l, r)`. When one is live: one padded row. By 3, a padded left row and a padded right row never
+  both hold `NULL` in all merged columns. So at most one output row per value at every instant.
+  The transitions emit the delete first: a row arriving on a side that finds the other side's row
+  unmatched emits `-(padded)` then `+(l, r)` (`JoinChunkBuilder::with_match_on_insert`, outer
+  branch); a row leaving emits `-(l, r)` then `+(padded)` (`with_match_on_delete`); a row with no
+  match on the other side is a single insert or delete (`forward_if_not_matched`).
+- Scaling and recovery: as in section 10, step 5.
+
+With two or more compared pairs, `l = (1, NULL)` and `r = (1, NULL)` are both without match and
+merge to the same value: condition 3 must hold for every pair, and the filter is not enough.
+
+## 12. Key columns equal to another column (R1 with equalities)
+
+`message_equal_columns` gives the sets of columns that hold the same value in every message:
+compared with `=` by a filter (every row that passes) or by the condition of an inner join (every
+output row), of simple types, through projections of columns and shared sub-plans. Not through
+outer joins (a padded row holds `NULL` on one side only). A key column that holds the value of a
+column of the new key is determined by it, message by message: `key_determined` counts it as
+given, like a constant. Typical use: `a JOIN b ON a.id = b.a_id JOIN c ON b.a_id = c.a_id`, whose
+key holds `b.a_id` besides `a.id`.
+
+## 13. Widening the stream key of a union to shuffle its inputs once (R6)
+
+`streaming_distributed_union_widen_key`, in `LogicalUnion::to_stream_with_dist_required`. When the
+operator above a `UNION ALL` needs a hash distribution by columns `R` that are not all in the
+stream key `K` of the union, the inputs are shuffled by `R` directly and the union is keyed by
+`K + R` (`generic::Union::extra_stream_key`), instead of shuffling the inputs by `K` and the union
+again by `R`.
+
+- Each input is a valid stream keyed by `K_i`, distributed within `K_i`; the exchange by `R`
+  satisfies the assertion of `StreamExchange::new` on its input.
+- **`K + R` is valid after the exchange.** (B): the messages of one value of `K + R` are sent to
+  the actor of that value of `R`. (A): the messages of one value `k` of `K` alternate insert and
+  delete in their input, and each delete carries the columns of the row that it deletes; the
+  messages of one value `(k, r)` are a sub-sequence that alternates too (an update that changes
+  `R` is a delete of `(k, r1)` and an insert of `(k, r2)`, two key values, possibly in two
+  actors). The hash dispatcher keeps the order of what it sends to one actor.
+- The union's stream key then holds its distribution key, as the exchanges above require.
+- The operator above holds `R` in its own key: the group key of an aggregation or top-n, the join
+  key that a join adds to its stream key (`generic::Join::stream_key`) and to the key of its state
+  table. The wider key of the union therefore changes neither the key nor the state of that
+  operator; projections in between map the columns of `R` (the requirement only passes through a
+  projection that outputs them as they are).
+
+One exchange and one fragment fewer per union; nothing is added.
+
+## 14. Defaults
+
+| Variable | Default | Argument |
+|---|---|---|
+| `streaming_distributed_union_widen_key` | true | removes an exchange and a fragment per union; adds nothing (section 13) |
+| `streaming_reduce_join_stream_key` | true | same message classes; only removes key columns from joins, their state tables and the views above; costs a projection of columns (no computation) on the side read by a constant key |
+| `streaming_reduce_stream_key` | true | the new key is never wider, the view never stores more columns, and no exchange is added: a reduction that needs one keeps the distribution columns in the key, or is not done; with `streaming_preserve_mv_key` it removes an aggregation whose exchange was already there |
+| `streaming_full_outer_join_keys`, `batch_full_outer_join_keys` | true | derive keys only; the rules that use them remove operators |
+| `streaming_expand_branch_keys`, `batch_expand_branch_keys` | true | derive keys only; without effect while `*_extended_unique_keys` is off |
+| `streaming_reduce_stream_key_with_exchange` | false | one more exchange for a narrower key: not always a gain |
+| `streaming_mv_functional_dependencies`, `batch_mv_functional_dependencies` | false | a job planned with the recorded facts of a view relies on the definition that the view had; `ALTER MATERIALIZED VIEW .. AS` does not plan the jobs that read it again |
+
+A view whose rows are all on one virtual node (distributed by constant columns only) is shuffled
+by its reduced key only with `streaming_mv_distribution_guard`, the variable that accepts an
+exchange for the distribution of a view. The chain "a view over a join `ON 1 = 1` with one row of
+a table, read by a view that ends with an aggregation grouped by an identifier" therefore loses
+that aggregation when `streaming_reduce_join_stream_key`, `streaming_reduce_stream_key` and
+`streaming_mv_distribution_guard` are on.
+
+Not done: any proven key for an append-only stream (R5; no use found), the prediction of
+`streaming_preserve_mv_key` through `ProjectSet` and `OverWindow`.
