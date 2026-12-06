@@ -23,28 +23,28 @@ COMMON = [('streaming_parallelism', '4')]
 
 TABLES = [
     ('o', 'id int primary key, doc jsonb, arr jsonb, s varchar'),
-    ('t', 'id int primary key, ref varchar, seen_at timestamp, amount int, txt varchar'),
+    ('t', 'id int primary key, rk varchar, seen_at timestamp, amount int, txt varchar'),
 ]
 
 # (name, columns of the result, query)
 CASES = [
     ('min_field', 'id, m',
-     "select o.id, (select min(t.seen_at) from {p}t t where t.ref = (o.doc ->> 'ref')) as m from {p}o o"),
+     "select o.id, (select min(t.seen_at) from {p}t t where t.rk = (o.doc ->> 'rk')) as m from {p}o o"),
     ('count_field', 'id, n',
-     "select o.id, (select count(*) from {p}t t where t.ref = (o.doc ->> 'ref')) as n from {p}o o"),
+     "select o.id, (select count(*) from {p}t t where t.rk = (o.doc ->> 'rk')) as n from {p}o o"),
     ('sum_avg_field', 'id, s, a',
-     "select o.id, (select sum(t.amount) from {p}t t where t.ref = (o.doc -> 'x' ->> 'ref')) as s, "
-     "(select avg(t.amount) from {p}t t where t.ref = (o.doc -> 'x' ->> 'ref')) as a from {p}o o"),
+     "select o.id, (select sum(t.amount) from {p}t t where t.rk = (o.doc -> 'x' ->> 'rk')) as s, "
+     "(select avg(t.amount) from {p}t t where t.rk = (o.doc -> 'x' ->> 'rk')) as a from {p}o o"),
     ('inner_expr', 'id, m',
-     "select o.id, (select max(t.amount) from {p}t t where coalesce(t.ref, t.txt) = (o.doc ->> 'k') and t.amount > 0) as m from {p}o o"),
+     "select o.id, (select max(t.amount) from {p}t t where coalesce(t.rk, t.txt) = (o.doc ->> 'k') and t.amount > 0) as m from {p}o o"),
     ('two_keys', 'id, m',
-     "select o.id, (select string_agg(t.txt, ',' order by t.id) from {p}t t where t.ref = (o.doc ->> 'ref') and t.txt = o.s) as m from {p}o o"),
+     "select o.id, (select string_agg(t.txt, ',' order by t.id) from {p}t t where t.rk = (o.doc ->> 'rk') and t.txt = o.s) as m from {p}o o"),
     ('array_case', 'id, ord, first_at',
      "select o.id, e.ord, case when e.v ->> 'kind' = 'deferred' then "
-     "(select min(t.seen_at) from {p}t t where t.ref = (e.v ->> 'key')) end as first_at "
+     "(select min(t.seen_at) from {p}t t where t.rk = (e.v ->> 'key')) end as first_at "
      "from {p}o o cross join jsonb_array_elements(o.arr) with ordinality as e(v, ord)"),
     ('in_where', 'id',
-     "select o.id from {p}o o where coalesce((select count(*) from {p}t t where t.ref = (o.doc ->> 'ref')), 0) >= 2"),
+     "select o.id from {p}o o where coalesce((select count(*) from {p}t t where t.rk = (o.doc ->> 'rk')), 0) >= 2"),
     # Left in the general way (a cast that may fail): the result must not change either.
     ('kept_cast', 'id, m',
      "select o.id, (select min(t.seen_at) from {p}t t where t.amount = (o.doc ->> 'n')::int) as m from {p}o o"),
@@ -53,28 +53,28 @@ CASES = [
 ROUNDS = [
     ('First data', [
         "insert into {p}o values "
-        "(1, '{\"ref\": \"a\", \"k\": \"x\", \"x\": {\"ref\": \"a\"}, \"n\": \"1\"}', '[{\"kind\": \"deferred\", \"key\": \"a\"}, {\"kind\": \"manual\", \"key\": \"b\"}]', 'x'), "
-        "(2, '{\"ref\": \"a\", \"k\": \"y\", \"x\": {\"ref\": \"b\"}, \"n\": \"2\"}', '[{\"kind\": \"deferred\", \"key\": \"b\"}]', 'y'), "
-        "(3, '{\"ref\": \"b\", \"x\": {}}', '[]', null), "
+        "(1, '{\"rk\": \"a\", \"k\": \"x\", \"x\": {\"rk\": \"a\"}, \"n\": \"1\"}', '[{\"kind\": \"deferred\", \"key\": \"a\"}, {\"kind\": \"manual\", \"key\": \"b\"}]', 'x'), "
+        "(2, '{\"rk\": \"a\", \"k\": \"y\", \"x\": {\"rk\": \"b\"}, \"n\": \"2\"}', '[{\"kind\": \"deferred\", \"key\": \"b\"}]', 'y'), "
+        "(3, '{\"rk\": \"b\", \"x\": {}}', '[]', null), "
         "(4, '{\"other\": 1}', '[{\"kind\": \"deferred\"}, {\"kind\": \"deferred\", \"key\": \"zz\"}]', 'x'), "
         "(5, null, null, 'x'), "
-        "(6, '{\"ref\": null, \"k\": \"X\"}', '[{\"kind\": \"deferred\", \"key\": null}]', null), "
-        "(7, '{\"ref\": \"c\", \"x\": {\"ref\": \"c\"}, \"n\": \"3\"}', '[{\"kind\": \"deferred\", \"key\": \"c\"}, {\"kind\": \"deferred\", \"key\": \"c\"}]', 'z')",
+        "(6, '{\"rk\": null, \"k\": \"X\"}', '[{\"kind\": \"deferred\", \"key\": null}]', null), "
+        "(7, '{\"rk\": \"c\", \"x\": {\"rk\": \"c\"}, \"n\": \"3\"}', '[{\"kind\": \"deferred\", \"key\": \"c\"}, {\"kind\": \"deferred\", \"key\": \"c\"}]', 'z')",
         "insert into {p}t values "
         "(10, 'a', '2026-01-01 10:00:00', 5, 'x'), (11, 'a', '2026-01-01 09:00:00', -1, 'X'), "
         "(12, 'b', '2026-01-02 00:00:00', 7, 'y'), (13, null, '2025-12-31 00:00:00', 1, 'x'), "
         "(14, 'a', null, null, null), (15, 'q', '2026-03-01 00:00:00', 2, 'x')",
     ]),
     ('Second data: inner rows move between groups, outer fields change', [
-        "update {p}t set ref = 'c' where id = 15",
-        "update {p}t set ref = 'b', amount = 9 where id = 11",
-        "update {p}o set doc = '{\"ref\": \"q\", \"k\": \"x\"}' where id = 3",
+        "update {p}t set rk = 'c' where id = 15",
+        "update {p}t set rk = 'b', amount = 9 where id = 11",
+        "update {p}o set doc = '{\"rk\": \"q\", \"k\": \"x\"}' where id = 3",
         "insert into {p}t values (16, 'c', '2026-02-01 00:00:00', 3, 'z'), (17, 'zz', '2026-04-01 00:00:00', 4, 'X')",
         "update {p}o set arr = '[{\"kind\": \"deferred\", \"key\": \"q\"}]' where id = 2",
     ]),
     ('Third data: duplicated correlation values, rows deleted', [
-        "insert into {p}o values (8, '{\"ref\": \"a\", \"k\": \"x\", \"x\": {\"ref\": \"a\"}, \"n\": \"5\"}', '[{\"kind\": \"deferred\", \"key\": \"a\"}]', 'x'), "
-        "(9, '{\"ref\": \"a\"}', '[{\"kind\": \"deferred\", \"key\": \"a\"}, {\"kind\": \"deferred\", \"key\": \"a\"}]', 'X')",
+        "insert into {p}o values (8, '{\"rk\": \"a\", \"k\": \"x\", \"x\": {\"rk\": \"a\"}, \"n\": \"5\"}', '[{\"kind\": \"deferred\", \"key\": \"a\"}]', 'x'), "
+        "(9, '{\"rk\": \"a\"}', '[{\"kind\": \"deferred\", \"key\": \"a\"}, {\"kind\": \"deferred\", \"key\": \"a\"}]', 'X')",
         "delete from {p}t where id in (10, 13)",
         "update {p}t set amount = 5 where id = 12",
         "delete from {p}o where id = 1",

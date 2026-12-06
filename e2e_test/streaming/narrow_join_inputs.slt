@@ -15,7 +15,7 @@ statement ok
 create table nji_item (id int primary key, grp_id int, body jsonb, other jsonb);
 
 statement ok
-create table nji_grp (id int primary key, name varchar, meta jsonb);
+create table nji_grp (id int primary key, name varchar, info jsonb);
 
 # First data: before the materialized views are created, through the backfill.
 
@@ -32,7 +32,7 @@ statement ok
 create materialized view nji_two_fields_off as select t.id, t.body ->> 'a' as a, t.body -> 'b' ->> 'c' as c, o.name from nji_item t join nji_grp o on t.grp_id = o.id;
 
 statement ok
-create materialized view nji_left_both_sides_off as select t.id, t.body -> 0 as e0, o.meta ->> 'region' as region from nji_item t left join nji_grp o on t.grp_id = o.id;
+create materialized view nji_left_both_sides_off as select t.id, t.body -> 0 as e0, o.info ->> 'region' as region from nji_item t left join nji_grp o on t.grp_id = o.id;
 
 statement ok
 create materialized view nji_prefix_off as select t.id, t.body -> 'b' as b, t.body -> 'b' ->> 'c' as c from nji_item t join nji_grp o on t.grp_id = o.id;
@@ -44,10 +44,10 @@ statement ok
 create materialized view nji_two_joins_off as select t.id, t.body ->> 'a' as a, o.name, o2.name as name2 from nji_item t join nji_grp o on t.grp_id = o.id left join nji_grp o2 on (t.other ->> 'x') = o2.name;
 
 statement ok
-create materialized view nji_full_outer_off as select t.body ->> 'a' as a, o.meta ->> 'b' as b from nji_item t full join nji_grp o on t.grp_id = o.id;
+create materialized view nji_full_outer_off as select t.body ->> 'a' as a, o.info ->> 'b' as b from nji_item t full join nji_grp o on t.grp_id = o.id;
 
 statement ok
-create materialized view nji_agg_above_off as select o.meta ->> 'region' as region, count(*) as n, max(t.body ->> 'a') as mx from nji_item t join nji_grp o on t.grp_id = o.id group by o.meta ->> 'region';
+create materialized view nji_agg_above_off as select o.info ->> 'region' as region, count(*) as n, max(t.body ->> 'a') as mx from nji_item t join nji_grp o on t.grp_id = o.id group by o.info ->> 'region';
 
 statement ok
 create materialized view nji_kept_whole_off as select t.id, t.body ->> 'a' as a, t.body from nji_item t join nji_grp o on t.grp_id = o.id;
@@ -59,7 +59,7 @@ statement ok
 create materialized view nji_two_fields_on as select t.id, t.body ->> 'a' as a, t.body -> 'b' ->> 'c' as c, o.name from nji_item t join nji_grp o on t.grp_id = o.id;
 
 statement ok
-create materialized view nji_left_both_sides_on as select t.id, t.body -> 0 as e0, o.meta ->> 'region' as region from nji_item t left join nji_grp o on t.grp_id = o.id;
+create materialized view nji_left_both_sides_on as select t.id, t.body -> 0 as e0, o.info ->> 'region' as region from nji_item t left join nji_grp o on t.grp_id = o.id;
 
 statement ok
 create materialized view nji_prefix_on as select t.id, t.body -> 'b' as b, t.body -> 'b' ->> 'c' as c from nji_item t join nji_grp o on t.grp_id = o.id;
@@ -71,10 +71,10 @@ statement ok
 create materialized view nji_two_joins_on as select t.id, t.body ->> 'a' as a, o.name, o2.name as name2 from nji_item t join nji_grp o on t.grp_id = o.id left join nji_grp o2 on (t.other ->> 'x') = o2.name;
 
 statement ok
-create materialized view nji_full_outer_on as select t.body ->> 'a' as a, o.meta ->> 'b' as b from nji_item t full join nji_grp o on t.grp_id = o.id;
+create materialized view nji_full_outer_on as select t.body ->> 'a' as a, o.info ->> 'b' as b from nji_item t full join nji_grp o on t.grp_id = o.id;
 
 statement ok
-create materialized view nji_agg_above_on as select o.meta ->> 'region' as region, count(*) as n, max(t.body ->> 'a') as mx from nji_item t join nji_grp o on t.grp_id = o.id group by o.meta ->> 'region';
+create materialized view nji_agg_above_on as select o.info ->> 'region' as region, count(*) as n, max(t.body ->> 'a') as mx from nji_item t join nji_grp o on t.grp_id = o.id group by o.info ->> 'region';
 
 statement ok
 create materialized view nji_kept_whole_on as select t.id, t.body ->> 'a' as a, t.body from nji_item t join nji_grp o on t.grp_id = o.id;
@@ -110,9 +110,9 @@ select
 
 query III
 select
-  (select count(*) from (select id, e0, region, count(*) as nji_rows from nji_left_both_sides_on group by id, e0, region except select id, e0, region, count(*) as nji_rows from (select t.id, t.body -> 0 as e0, o.meta ->> 'region' as region from nji_item t left join nji_grp o on t.grp_id = o.id) q group by id, e0, region) x),
-  (select count(*) from (select id, e0, region, count(*) as nji_rows from (select t.id, t.body -> 0 as e0, o.meta ->> 'region' as region from nji_item t left join nji_grp o on t.grp_id = o.id) q group by id, e0, region except select id, e0, region, count(*) as nji_rows from nji_left_both_sides_on group by id, e0, region) y),
-  (select count(*) from nji_left_both_sides_on) - (select count(*) from (select t.id, t.body -> 0 as e0, o.meta ->> 'region' as region from nji_item t left join nji_grp o on t.grp_id = o.id) q);
+  (select count(*) from (select id, e0, region, count(*) as nji_rows from nji_left_both_sides_on group by id, e0, region except select id, e0, region, count(*) as nji_rows from (select t.id, t.body -> 0 as e0, o.info ->> 'region' as region from nji_item t left join nji_grp o on t.grp_id = o.id) q group by id, e0, region) x),
+  (select count(*) from (select id, e0, region, count(*) as nji_rows from (select t.id, t.body -> 0 as e0, o.info ->> 'region' as region from nji_item t left join nji_grp o on t.grp_id = o.id) q group by id, e0, region except select id, e0, region, count(*) as nji_rows from nji_left_both_sides_on group by id, e0, region) y),
+  (select count(*) from nji_left_both_sides_on) - (select count(*) from (select t.id, t.body -> 0 as e0, o.info ->> 'region' as region from nji_item t left join nji_grp o on t.grp_id = o.id) q);
 ----
 0 0 0
 
@@ -174,9 +174,9 @@ select
 
 query III
 select
-  (select count(*) from (select a, b, count(*) as nji_rows from nji_full_outer_on group by a, b except select a, b, count(*) as nji_rows from (select t.body ->> 'a' as a, o.meta ->> 'b' as b from nji_item t full join nji_grp o on t.grp_id = o.id) q group by a, b) x),
-  (select count(*) from (select a, b, count(*) as nji_rows from (select t.body ->> 'a' as a, o.meta ->> 'b' as b from nji_item t full join nji_grp o on t.grp_id = o.id) q group by a, b except select a, b, count(*) as nji_rows from nji_full_outer_on group by a, b) y),
-  (select count(*) from nji_full_outer_on) - (select count(*) from (select t.body ->> 'a' as a, o.meta ->> 'b' as b from nji_item t full join nji_grp o on t.grp_id = o.id) q);
+  (select count(*) from (select a, b, count(*) as nji_rows from nji_full_outer_on group by a, b except select a, b, count(*) as nji_rows from (select t.body ->> 'a' as a, o.info ->> 'b' as b from nji_item t full join nji_grp o on t.grp_id = o.id) q group by a, b) x),
+  (select count(*) from (select a, b, count(*) as nji_rows from (select t.body ->> 'a' as a, o.info ->> 'b' as b from nji_item t full join nji_grp o on t.grp_id = o.id) q group by a, b except select a, b, count(*) as nji_rows from nji_full_outer_on group by a, b) y),
+  (select count(*) from nji_full_outer_on) - (select count(*) from (select t.body ->> 'a' as a, o.info ->> 'b' as b from nji_item t full join nji_grp o on t.grp_id = o.id) q);
 ----
 0 0 0
 
@@ -190,9 +190,9 @@ select
 
 query III
 select
-  (select count(*) from (select region, n, mx, count(*) as nji_rows from nji_agg_above_on group by region, n, mx except select region, n, mx, count(*) as nji_rows from (select o.meta ->> 'region' as region, count(*) as n, max(t.body ->> 'a') as mx from nji_item t join nji_grp o on t.grp_id = o.id group by o.meta ->> 'region') q group by region, n, mx) x),
-  (select count(*) from (select region, n, mx, count(*) as nji_rows from (select o.meta ->> 'region' as region, count(*) as n, max(t.body ->> 'a') as mx from nji_item t join nji_grp o on t.grp_id = o.id group by o.meta ->> 'region') q group by region, n, mx except select region, n, mx, count(*) as nji_rows from nji_agg_above_on group by region, n, mx) y),
-  (select count(*) from nji_agg_above_on) - (select count(*) from (select o.meta ->> 'region' as region, count(*) as n, max(t.body ->> 'a') as mx from nji_item t join nji_grp o on t.grp_id = o.id group by o.meta ->> 'region') q);
+  (select count(*) from (select region, n, mx, count(*) as nji_rows from nji_agg_above_on group by region, n, mx except select region, n, mx, count(*) as nji_rows from (select o.info ->> 'region' as region, count(*) as n, max(t.body ->> 'a') as mx from nji_item t join nji_grp o on t.grp_id = o.id group by o.info ->> 'region') q group by region, n, mx) x),
+  (select count(*) from (select region, n, mx, count(*) as nji_rows from (select o.info ->> 'region' as region, count(*) as n, max(t.body ->> 'a') as mx from nji_item t join nji_grp o on t.grp_id = o.id group by o.info ->> 'region') q group by region, n, mx except select region, n, mx, count(*) as nji_rows from nji_agg_above_on group by region, n, mx) y),
+  (select count(*) from nji_agg_above_on) - (select count(*) from (select o.info ->> 'region' as region, count(*) as n, max(t.body ->> 'a') as mx from nji_item t join nji_grp o on t.grp_id = o.id group by o.info ->> 'region') q);
 ----
 0 0 0
 
@@ -221,7 +221,7 @@ statement ok
 update nji_item set grp_id = 4 where id in (2, 3);
 
 statement ok
-update nji_grp set meta = '{"region": "apac"}' where id = 3;
+update nji_grp set info = '{"region": "apac"}' where id = 3;
 
 statement ok
 update nji_grp set name = 'n9' where id = 2;
@@ -257,9 +257,9 @@ select
 
 query III
 select
-  (select count(*) from (select id, e0, region, count(*) as nji_rows from nji_left_both_sides_on group by id, e0, region except select id, e0, region, count(*) as nji_rows from (select t.id, t.body -> 0 as e0, o.meta ->> 'region' as region from nji_item t left join nji_grp o on t.grp_id = o.id) q group by id, e0, region) x),
-  (select count(*) from (select id, e0, region, count(*) as nji_rows from (select t.id, t.body -> 0 as e0, o.meta ->> 'region' as region from nji_item t left join nji_grp o on t.grp_id = o.id) q group by id, e0, region except select id, e0, region, count(*) as nji_rows from nji_left_both_sides_on group by id, e0, region) y),
-  (select count(*) from nji_left_both_sides_on) - (select count(*) from (select t.id, t.body -> 0 as e0, o.meta ->> 'region' as region from nji_item t left join nji_grp o on t.grp_id = o.id) q);
+  (select count(*) from (select id, e0, region, count(*) as nji_rows from nji_left_both_sides_on group by id, e0, region except select id, e0, region, count(*) as nji_rows from (select t.id, t.body -> 0 as e0, o.info ->> 'region' as region from nji_item t left join nji_grp o on t.grp_id = o.id) q group by id, e0, region) x),
+  (select count(*) from (select id, e0, region, count(*) as nji_rows from (select t.id, t.body -> 0 as e0, o.info ->> 'region' as region from nji_item t left join nji_grp o on t.grp_id = o.id) q group by id, e0, region except select id, e0, region, count(*) as nji_rows from nji_left_both_sides_on group by id, e0, region) y),
+  (select count(*) from nji_left_both_sides_on) - (select count(*) from (select t.id, t.body -> 0 as e0, o.info ->> 'region' as region from nji_item t left join nji_grp o on t.grp_id = o.id) q);
 ----
 0 0 0
 
@@ -321,9 +321,9 @@ select
 
 query III
 select
-  (select count(*) from (select a, b, count(*) as nji_rows from nji_full_outer_on group by a, b except select a, b, count(*) as nji_rows from (select t.body ->> 'a' as a, o.meta ->> 'b' as b from nji_item t full join nji_grp o on t.grp_id = o.id) q group by a, b) x),
-  (select count(*) from (select a, b, count(*) as nji_rows from (select t.body ->> 'a' as a, o.meta ->> 'b' as b from nji_item t full join nji_grp o on t.grp_id = o.id) q group by a, b except select a, b, count(*) as nji_rows from nji_full_outer_on group by a, b) y),
-  (select count(*) from nji_full_outer_on) - (select count(*) from (select t.body ->> 'a' as a, o.meta ->> 'b' as b from nji_item t full join nji_grp o on t.grp_id = o.id) q);
+  (select count(*) from (select a, b, count(*) as nji_rows from nji_full_outer_on group by a, b except select a, b, count(*) as nji_rows from (select t.body ->> 'a' as a, o.info ->> 'b' as b from nji_item t full join nji_grp o on t.grp_id = o.id) q group by a, b) x),
+  (select count(*) from (select a, b, count(*) as nji_rows from (select t.body ->> 'a' as a, o.info ->> 'b' as b from nji_item t full join nji_grp o on t.grp_id = o.id) q group by a, b except select a, b, count(*) as nji_rows from nji_full_outer_on group by a, b) y),
+  (select count(*) from nji_full_outer_on) - (select count(*) from (select t.body ->> 'a' as a, o.info ->> 'b' as b from nji_item t full join nji_grp o on t.grp_id = o.id) q);
 ----
 0 0 0
 
@@ -337,9 +337,9 @@ select
 
 query III
 select
-  (select count(*) from (select region, n, mx, count(*) as nji_rows from nji_agg_above_on group by region, n, mx except select region, n, mx, count(*) as nji_rows from (select o.meta ->> 'region' as region, count(*) as n, max(t.body ->> 'a') as mx from nji_item t join nji_grp o on t.grp_id = o.id group by o.meta ->> 'region') q group by region, n, mx) x),
-  (select count(*) from (select region, n, mx, count(*) as nji_rows from (select o.meta ->> 'region' as region, count(*) as n, max(t.body ->> 'a') as mx from nji_item t join nji_grp o on t.grp_id = o.id group by o.meta ->> 'region') q group by region, n, mx except select region, n, mx, count(*) as nji_rows from nji_agg_above_on group by region, n, mx) y),
-  (select count(*) from nji_agg_above_on) - (select count(*) from (select o.meta ->> 'region' as region, count(*) as n, max(t.body ->> 'a') as mx from nji_item t join nji_grp o on t.grp_id = o.id group by o.meta ->> 'region') q);
+  (select count(*) from (select region, n, mx, count(*) as nji_rows from nji_agg_above_on group by region, n, mx except select region, n, mx, count(*) as nji_rows from (select o.info ->> 'region' as region, count(*) as n, max(t.body ->> 'a') as mx from nji_item t join nji_grp o on t.grp_id = o.id group by o.info ->> 'region') q group by region, n, mx) x),
+  (select count(*) from (select region, n, mx, count(*) as nji_rows from (select o.info ->> 'region' as region, count(*) as n, max(t.body ->> 'a') as mx from nji_item t join nji_grp o on t.grp_id = o.id group by o.info ->> 'region') q group by region, n, mx except select region, n, mx, count(*) as nji_rows from nji_agg_above_on group by region, n, mx) y),
+  (select count(*) from nji_agg_above_on) - (select count(*) from (select o.info ->> 'region' as region, count(*) as n, max(t.body ->> 'a') as mx from nji_item t join nji_grp o on t.grp_id = o.id group by o.info ->> 'region') q);
 ----
 0 0 0
 
@@ -404,9 +404,9 @@ select
 
 query III
 select
-  (select count(*) from (select id, e0, region, count(*) as nji_rows from nji_left_both_sides_on group by id, e0, region except select id, e0, region, count(*) as nji_rows from (select t.id, t.body -> 0 as e0, o.meta ->> 'region' as region from nji_item t left join nji_grp o on t.grp_id = o.id) q group by id, e0, region) x),
-  (select count(*) from (select id, e0, region, count(*) as nji_rows from (select t.id, t.body -> 0 as e0, o.meta ->> 'region' as region from nji_item t left join nji_grp o on t.grp_id = o.id) q group by id, e0, region except select id, e0, region, count(*) as nji_rows from nji_left_both_sides_on group by id, e0, region) y),
-  (select count(*) from nji_left_both_sides_on) - (select count(*) from (select t.id, t.body -> 0 as e0, o.meta ->> 'region' as region from nji_item t left join nji_grp o on t.grp_id = o.id) q);
+  (select count(*) from (select id, e0, region, count(*) as nji_rows from nji_left_both_sides_on group by id, e0, region except select id, e0, region, count(*) as nji_rows from (select t.id, t.body -> 0 as e0, o.info ->> 'region' as region from nji_item t left join nji_grp o on t.grp_id = o.id) q group by id, e0, region) x),
+  (select count(*) from (select id, e0, region, count(*) as nji_rows from (select t.id, t.body -> 0 as e0, o.info ->> 'region' as region from nji_item t left join nji_grp o on t.grp_id = o.id) q group by id, e0, region except select id, e0, region, count(*) as nji_rows from nji_left_both_sides_on group by id, e0, region) y),
+  (select count(*) from nji_left_both_sides_on) - (select count(*) from (select t.id, t.body -> 0 as e0, o.info ->> 'region' as region from nji_item t left join nji_grp o on t.grp_id = o.id) q);
 ----
 0 0 0
 
@@ -468,9 +468,9 @@ select
 
 query III
 select
-  (select count(*) from (select a, b, count(*) as nji_rows from nji_full_outer_on group by a, b except select a, b, count(*) as nji_rows from (select t.body ->> 'a' as a, o.meta ->> 'b' as b from nji_item t full join nji_grp o on t.grp_id = o.id) q group by a, b) x),
-  (select count(*) from (select a, b, count(*) as nji_rows from (select t.body ->> 'a' as a, o.meta ->> 'b' as b from nji_item t full join nji_grp o on t.grp_id = o.id) q group by a, b except select a, b, count(*) as nji_rows from nji_full_outer_on group by a, b) y),
-  (select count(*) from nji_full_outer_on) - (select count(*) from (select t.body ->> 'a' as a, o.meta ->> 'b' as b from nji_item t full join nji_grp o on t.grp_id = o.id) q);
+  (select count(*) from (select a, b, count(*) as nji_rows from nji_full_outer_on group by a, b except select a, b, count(*) as nji_rows from (select t.body ->> 'a' as a, o.info ->> 'b' as b from nji_item t full join nji_grp o on t.grp_id = o.id) q group by a, b) x),
+  (select count(*) from (select a, b, count(*) as nji_rows from (select t.body ->> 'a' as a, o.info ->> 'b' as b from nji_item t full join nji_grp o on t.grp_id = o.id) q group by a, b except select a, b, count(*) as nji_rows from nji_full_outer_on group by a, b) y),
+  (select count(*) from nji_full_outer_on) - (select count(*) from (select t.body ->> 'a' as a, o.info ->> 'b' as b from nji_item t full join nji_grp o on t.grp_id = o.id) q);
 ----
 0 0 0
 
@@ -484,9 +484,9 @@ select
 
 query III
 select
-  (select count(*) from (select region, n, mx, count(*) as nji_rows from nji_agg_above_on group by region, n, mx except select region, n, mx, count(*) as nji_rows from (select o.meta ->> 'region' as region, count(*) as n, max(t.body ->> 'a') as mx from nji_item t join nji_grp o on t.grp_id = o.id group by o.meta ->> 'region') q group by region, n, mx) x),
-  (select count(*) from (select region, n, mx, count(*) as nji_rows from (select o.meta ->> 'region' as region, count(*) as n, max(t.body ->> 'a') as mx from nji_item t join nji_grp o on t.grp_id = o.id group by o.meta ->> 'region') q group by region, n, mx except select region, n, mx, count(*) as nji_rows from nji_agg_above_on group by region, n, mx) y),
-  (select count(*) from nji_agg_above_on) - (select count(*) from (select o.meta ->> 'region' as region, count(*) as n, max(t.body ->> 'a') as mx from nji_item t join nji_grp o on t.grp_id = o.id group by o.meta ->> 'region') q);
+  (select count(*) from (select region, n, mx, count(*) as nji_rows from nji_agg_above_on group by region, n, mx except select region, n, mx, count(*) as nji_rows from (select o.info ->> 'region' as region, count(*) as n, max(t.body ->> 'a') as mx from nji_item t join nji_grp o on t.grp_id = o.id group by o.info ->> 'region') q group by region, n, mx) x),
+  (select count(*) from (select region, n, mx, count(*) as nji_rows from (select o.info ->> 'region' as region, count(*) as n, max(t.body ->> 'a') as mx from nji_item t join nji_grp o on t.grp_id = o.id group by o.info ->> 'region') q group by region, n, mx except select region, n, mx, count(*) as nji_rows from nji_agg_above_on group by region, n, mx) y),
+  (select count(*) from nji_agg_above_on) - (select count(*) from (select o.info ->> 'region' as region, count(*) as n, max(t.body ->> 'a') as mx from nji_item t join nji_grp o on t.grp_id = o.id group by o.info ->> 'region') q);
 ----
 0 0 0
 

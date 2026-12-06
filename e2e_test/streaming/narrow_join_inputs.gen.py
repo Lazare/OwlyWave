@@ -19,7 +19,7 @@ COMMON = [('streaming_parallelism', '4')]
 
 TABLES = [
     ('item', 'id int primary key, grp_id int, body jsonb, other jsonb'),
-    ('grp', 'id int primary key, name varchar, meta jsonb'),
+    ('grp', 'id int primary key, name varchar, info jsonb'),
 ]
 
 # (name, columns of the result, query)
@@ -27,7 +27,7 @@ CASES = [
     ('two_fields', 'id, a, c, name',
      "select t.id, t.body ->> 'a' as a, t.body -> 'b' ->> 'c' as c, o.name from {p}item t join {p}grp o on t.grp_id = o.id"),
     ('left_both_sides', 'id, e0, region',
-     "select t.id, t.body -> 0 as e0, o.meta ->> 'region' as region from {p}item t left join {p}grp o on t.grp_id = o.id"),
+     "select t.id, t.body -> 0 as e0, o.info ->> 'region' as region from {p}item t left join {p}grp o on t.grp_id = o.id"),
     ('prefix', 'id, b, c',
      "select t.id, t.body -> 'b' as b, t.body -> 'b' ->> 'c' as c from {p}item t join {p}grp o on t.grp_id = o.id"),
     ('cast_above', 'id, n, name',
@@ -36,9 +36,9 @@ CASES = [
      "select t.id, t.body ->> 'a' as a, o.name, o2.name as name2 from {p}item t join {p}grp o on t.grp_id = o.id "
      "left join {p}grp o2 on (t.other ->> 'x') = o2.name"),
     ('full_outer', 'a, b',
-     "select t.body ->> 'a' as a, o.meta ->> 'b' as b from {p}item t full join {p}grp o on t.grp_id = o.id"),
+     "select t.body ->> 'a' as a, o.info ->> 'b' as b from {p}item t full join {p}grp o on t.grp_id = o.id"),
     ('agg_above', 'region, n, mx',
-     "select o.meta ->> 'region' as region, count(*) as n, max(t.body ->> 'a') as mx from {p}item t join {p}grp o on t.grp_id = o.id group by o.meta ->> 'region'"),
+     "select o.info ->> 'region' as region, count(*) as n, max(t.body ->> 'a') as mx from {p}item t join {p}grp o on t.grp_id = o.id group by o.info ->> 'region'"),
     # Left as they are: the column is read whole too.
     ('kept_whole', 'id, a, body',
      "select t.id, t.body ->> 'a' as a, t.body from {p}item t join {p}grp o on t.grp_id = o.id"),
@@ -60,7 +60,7 @@ ROUNDS = [
     ('Second data: documents changed in place, join keys changed', [
         "update {p}item set body = '{\"a\": \"x2\", \"b\": {\"c\": \"y2\"}, \"n\": \"6\"}' where id = 1",
         "update {p}item set grp_id = 4 where id in (2, 3)",
-        "update {p}grp set meta = '{\"region\": \"apac\"}' where id = 3",
+        "update {p}grp set info = '{\"region\": \"apac\"}' where id = 3",
         "update {p}grp set name = 'n9' where id = 2",
         "insert into {p}item values (8, 4, '{\"a\": \"z\", \"b\": {\"c\": null}}', '{\"x\": \"n4\"}')",
     ]),
