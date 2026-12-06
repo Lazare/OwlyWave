@@ -3725,6 +3725,155 @@ simple: left for later.
   (15 queries materialized with and without the variables, compared with each other and with the
   batch query) and `e2e_test/batch/broadcast_cross_join` (five provably small cases added).
 
+### SA. Correlated aggregating subquery on expressions of the outer row (added on 2026-12-06, rule A)
+
+Variables `streaming_subquery_agg_left_join` and `batch_subquery_agg_left_join`, rule
+`PullUpCorrelatedPredicateAggRule::create_on_expressions`, stage `SUBQUERY_AGG_LEFT_JOIN` (after
+the stages of idea 9, before the general unnesting).
+
+**Why idea 9 did not apply.** A real workload expands a jsonb array of its outer rows with
+`jsonb_array_elements` and reads, in a `CASE` branch, the minimum of a column of another relation
+whose key equals a field of the element:
+
+```sql
+SELECT o.id, e.ord,
+       CASE WHEN e.v ->> 'kind' = 'deferred'
+            THEN (SELECT min(t.seen_at) FROM t WHERE t.ref = (e.v ->> 'key')) END
+FROM o CROSS JOIN jsonb_array_elements(o.arr) WITH ORDINALITY AS e(v, ord);
+```
+
+`PullUpCorrelatedPredicateAggRule` (and its streaming variant of idea 9) accepts only correlations
+`inner column = outer column` (`as_eq_correlated_input_ref`). Here the outer side is an expression
+of an output of the `ProjectSet` (`e.v ->> 'key'`): the apply went the general way. Its domain
+is the set of distinct whole elements `e.v` (a jsonb column, compared with `IS NOT DISTINCT FROM`,
+so every lookup misses the cache of the hash join), built from the outer side computed again, and
+the general way adds a domain aggregation and two joins per subquery. The `CASE` is not an
+obstacle: a subquery of a select list is a left outer apply wherever it appears.
+
+**Rewrite.** For a left outer apply whose right side is an aggregation without group key over
+`Filter(inner, F ∧ i_1 = o_1 ∧ … ∧ i_n = o_n)`, where each `i_k` reads only inner columns and each
+`o_k` only columns of the outer row of this apply:
+
+```text
+Apply(outer, Agg(Filter(inner, F ∧ i = o(outer))))
+  => Join(Project(outer, [*, o]), Agg(group by i, Filter(inner, F)), left outer, o = i)
+```
+
+The outer expressions are computed by a projection of the outer side; the inner ones are group
+keys of the aggregation. When an aggregate is not `NULL` over an empty input (`count`), the
+variant of idea 9 gives it its empty value with `CASE WHEN <group key> IS NOT NULL`. The apply of
+several subqueries of one select list is split (`ApplyOneRowJoinSplitRule::create_for_batch`) only
+when each part but one is then unnested alone.
+
+**Exactness.** Let `G(v)` be the rows `t` of the inner side with `F(t)` and `i(t) = v`.
+
+- Value: the subquery of an outer row `r` aggregates `{t | F(t) ∧ i(t) = o(r)}`. With SQL `=`, a
+  `NULL` on either side never matches. If some `o_k(r)` is `NULL`, the subquery aggregates the
+  empty set and the left join matches nothing; otherwise it aggregates `G(o(r))`, which is the
+  group of the aggregation with key `o(r)` (the join compares with the same `=` as the hash join of
+  the general way, and a group whose key holds a `NULL` matches no row either).
+- Empty input: an outer row without a matching group is padded with `NULL`, the value of `min`,
+  `max`, `sum`, `avg`, `first_value`, `last_value`, `array_agg`, `string_agg` over an empty input;
+  `count` gets 0 by the `CASE` (the group key is never `NULL` in a matched row, since it was
+  compared with `=`). Other aggregates are refused.
+- Cardinality: the group keys of the aggregation are unique, so each outer row matches at most
+  one group: the left join keeps every outer row exactly once, like the apply.
+- Errors: the original evaluates `F` on every inner row (the general way pushes it to the scan
+  too), but `i`, the aggregated arguments, the aggregate filters and the aggregates themselves only
+  on the rows that some outer row correlates, and `o` only when the subquery is evaluated. The
+  rewrite evaluates them on every inner row (every group) and every outer row. So the rule
+  requires that none of them can raise an error (`is_infallible_ext`: columns, literals,
+  comparisons, `CASE`, `COALESCE`, casts that cannot fail, the jsonb accessors `->` and `->>`) and
+  that every aggregate cannot fail on any group (`agg_cannot_fail`: `min`, `max`, `count`,
+  `first_value`, `last_value`, `array_agg`, `string_agg`; `sum` and `avg` of integers and floats
+  only, which accumulate in a wider type or overflow to infinity). Everything moved is
+  deterministic (`is_pure`).
+- Streaming: the aggregation and the left join are the usual incremental operators; retractions,
+  duplicates of the outer side (several outer rows with the same `o`) and updates that move an
+  inner row from one group to another are handled by them. No watermark is involved.
+
+`IS NOT DISTINCT FROM` in the subquery, a non-equality correlation, an aggregated expression that
+reads the outer row, a subquery with `GROUP BY` and the refused functions keep the general way.
+
+**Cost.** Streaming: the general way keeps, in rows, the domain (`D` distinct outer values), the
+whole filtered inner side in the state of its inner join with the domain (`|F(T)|`), the groups
+that the outer side references (`G_r`) in its aggregation and in the join back, the outer side in
+the join back (`O`), and reads the outer side once more for the domain. The rewrite keeps every
+group of the filtered inner side (`G ≤ |F(T)|`, a group holds at least one row) and the outer side
+in one left join (`O`); the materialized input of a `min` or `max` holds the same inner columns as
+the inner join of the general way. Since a streaming join keeps its whole build side whatever the
+domain, `G + O ≤ D + |F(T)| + 2·G_r + O` in every case: the rewrite removes the domain, two joins,
+one aggregation and the second read of the outer side, and adds nothing. Batch: the general way
+filters the inner side with the domain before aggregating it (only the referenced groups are
+aggregated, in a hash table of `G_r` groups), the rewrite aggregates every group (`G`): much more
+for a few outer rows over a large inner table. Not always better in batch.
+
+**Replay** (a real workload, about 450 streaming jobs): the job of the example loses about two
+thirds of its joins, aggregations, scans and exchanges, the same plan as the manual rewrite (with
+the relation of the subquery replaced by a table, so that the planner cannot fold it). With the
+default variables, a few more jobs change: subqueries correlated by columns, which idea 9 would
+also unnest; each loses a few joins, or only filters. With `streaming_simplify_subquery_unnesting`
+on, only the job of the example changes. No plan gains a join, an aggregation, a scan or an
+exchange. In all, a few percent of the joins of the workload go away. Planner tests: `subquery_agg_left_join.yaml`; differential test:
+`e2e_test/streaming/subquery_agg_left_join.slt` (four actors per fragment, the batch query planned
+with and without `batch_subquery_agg_left_join`).
+
+Default: on for streaming (exact, and the rewrite only removes state, operators and reads);
+off for batch (a trade-off).
+
+### NJ. Join inputs narrowed to the jsonb fields read above (added on 2026-12-06, rule C)
+
+Variable `streaming_narrow_join_inputs`, rule `NarrowJoinInputsRule`, stage
+`STREAM_NARROW_JOIN_INPUTS` (after the last `PROJECT_REMOVE`, whose `JoinProjectTransposeRule`
+would pull the new projections above the joins again; top-down, so a field pushed below a join
+reaches the joins below it, through the projection between them).
+
+A jsonb column of a join input that the projection above the join reads only through fields
+(`c -> 'a'`, `c ->> 'a'`, `c -> 'a' ->> 'b'`, `c -> 0`; literal keys and indexes) is replaced, in a
+projection of that input, by those fields: the join state, the exchange below the join and
+everything above hold the fields instead of the document. A real job keeps a jsonb document of a
+few gigabytes in the state of a join of millions of rows where two fields are read.
+
+```text
+Project [t.id, t.body ->> 'a', o.name]            Project [t.id, f, o.name]
+  Join [t.grp_id = o.id]                      =>       Join [t.grp_id = o.id]
+    item (id, grp_id, body)                            Project [id, grp_id, body ->> 'a' AS f]
+    grp (id, name)                                        item (id, grp_id, body)
+                                                        grp (id, name)
+```
+
+Conditions: inner, left, right or full outer join with at least one equality (not a temporal
+join's right side); the column is not read by the condition, not output twice, not part of the
+stream key of its side (a projection would add it back), of type jsonb; a cast or any other
+function of a field stays above the join. When one path is a prefix of another one, only the
+shorter field (a jsonb value) is computed below and the longer one is read from it above; when two
+paths overlap otherwise (`c ->> 'a'` and `c -> 'a'`), the column is kept.
+
+**Exactness.** The accessors are deterministic and never raise an error (a missing key, an index
+out of range, a value of another kind give `NULL`), so computing them on every row of the side,
+matched or not, changes nothing but where they run; they are strict, so the row of `NULL`s that an
+outer join pads gives `NULL` fields above and below the join alike. The join condition, the stream
+keys and the distribution do not read the column. Exact for every input, with retractions.
+
+**Size.** The fields are disjoint parts of the document. In the jsonb encoding (`jsonbb`), a
+member of an object costs its key and two 4-byte entries besides its value, an element of an array
+one entry, the document a header of 12 bytes; a field stored alone costs its value and one entry,
+plus the per-column overhead of the row encoding (5 to 9 bytes). So the fields are smaller than
+the document when they are members of objects with non-empty keys; they can be larger by a few
+bytes per row for a small document read through several array elements, or several fields that
+are missing (a `NULL` still costs its flag), and a number read with `->>` is stored as its decimal
+text (at most about 24 bytes where the document stores 9). The rule evaluates the accessors on
+every row of the side instead of the rows that the join outputs: CPU only.
+
+**Replay** (about 450 streaming jobs): about a sixth of the jobs change; every change is a projection
+below a join (about a hundred join inputs carry fields instead of a document); no plan
+gains a join, an aggregation, a scan or an exchange. Planner tests: `narrow_join_inputs.yaml`;
+differential test: `e2e_test/streaming/narrow_join_inputs.slt`.
+
+Default: off. Exact, and narrower in the real cases, but not narrower for every input by the
+criterion of the defaults (see the size bound above); proposed for a default on with that bound
+accepted.
+
 ## Not for now: sharing between materialized views
 
 Decision of 2026-11-25: too large for now.

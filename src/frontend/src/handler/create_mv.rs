@@ -421,6 +421,9 @@ pub(crate) fn gen_create_mv_graph(
             || config.streaming_merge_lookups_under_dedup()
             || config.streaming_factor_union_join()
             || config.streaming_simplify_subquery_unnesting()
+            // Rule A of `PullUpCorrelatedPredicateAggRule` and `NarrowJoinInputsRule`.
+            || config.streaming_subquery_agg_left_join()
+            || config.streaming_narrow_join_inputs()
             // Rule `UnionScanMergeRule`.
             || config.streaming_merge_union_scans()
             || config.streaming_merge_stacked_aggregations()

@@ -11,18 +11,19 @@
   expected_outputs: []
 - id: setup_off
   sql: |
+    set streaming_subquery_agg_left_join = false;
     create table p (id int primary key, v int, g int);
     create table r (id int primary key, pid int, s varchar, x int);
   expected_outputs: []
 
-- name: off by default - EXISTS in the select list reads the outer side again for its domain
+- name: off (with streaming_subquery_agg_left_join off too) - EXISTS in the select list reads the outer side again for its domain
   before: [setup_off]
   sql: |
     select p.id, exists (select 1 from r where r.pid = p.id) as e from p;
   expected_outputs:
   - stream_plan
 
-- name: off by default - scalar min in the select list
+- name: off (with streaming_subquery_agg_left_join off too) - scalar min in the select list
   before: [setup_off]
   sql: |
     select p.id, (select min(r.x) from r where r.pid = p.id) as m from p;

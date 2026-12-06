@@ -332,6 +332,35 @@ static BATCH_SIMPLE_UNNESTING_AGG: LazyLock<OptimizationStage> = LazyLock::new(|
     )
 });
 
+// Rule A of `PullUpCorrelatedPredicateAggRule` (`streaming_subquery_agg_left_join`,
+// `batch_subquery_agg_left_join`): a correlated aggregating subquery compared with expressions of
+// the outer row becomes a left join with the aggregation grouped by the inner expressions. The
+// apply of several subqueries is split only when each of them but one is then unnested alone:
+// otherwise each part would join its own domain.
+static SUBQUERY_AGG_LEFT_JOIN: LazyLock<OptimizationStage> = LazyLock::new(|| {
+    OptimizationStage::new(
+        "Subquery Aggregation Left Join",
+        vec![
+            ApplyOneRowJoinSplitRule::create_for_batch(
+                PullUpCorrelatedPredicateAggRule::create_on_expressions(),
+            ),
+            PullUpCorrelatedPredicateAggRule::create_on_expressions(),
+        ],
+        ApplyOrder::BottomUp,
+    )
+});
+
+// Rule `NarrowJoinInputsRule` (`streaming_narrow_join_inputs`): after the last projection
+// transposes (`JoinProjectTransposeRule` would pull the new projections above the joins again).
+// Top-down, so that a field pushed below a join reaches the joins below it.
+static STREAM_NARROW_JOIN_INPUTS: LazyLock<OptimizationStage> = LazyLock::new(|| {
+    OptimizationStage::new(
+        "Narrow Join Inputs",
+        vec![NarrowJoinInputsRule::create()],
+        ApplyOrder::TopDown,
+    )
+});
+
 static BATCH_SIMPLIFY_ON_UNIQUE_KEY: LazyLock<OptimizationStage> = LazyLock::new(|| {
     OptimizationStage::new(
         "Simplify On Unique Key For Batch",
@@ -1314,6 +1343,22 @@ impl LogicalOptimizer {
         {
             plan = plan.optimize_by_rules_until_fix_point(&BATCH_SIMPLE_UNNESTING_AGG)?;
         }
+        // Rule A: after the stages above, which unnest the subqueries correlated by columns.
+        let subquery_agg_left_join = if for_stream {
+            ctx.session_ctx()
+                .config()
+                .streaming_subquery_agg_left_join()
+                && !ctx.is_stream_prune_baseline()
+        } else {
+            ctx.session_ctx().config().batch_subquery_agg_left_join()
+        };
+        if subquery_agg_left_join {
+            let applied_before = ctx.total_rule_applied();
+            plan = plan.optimize_by_rules_until_fix_point(&SUBQUERY_AGG_LEFT_JOIN)?;
+            if for_stream {
+                ctx.add_stream_prune_rule_applied(ctx.total_rule_applied() - applied_before);
+            }
+        }
         if !for_stream && ctx.session_ctx().config().batch_unnest_lateral_functions() {
             plan = plan.optimize_by_rules(&BATCH_UNNEST_ARRAY_OF_FUNCTION)?;
             plan = plan.optimize_by_rules_until_fix_point(&BATCH_UNNEST_LATERAL_FUNCTIONS)?;
@@ -2103,6 +2148,14 @@ impl LogicalOptimizer {
 
         plan = plan.optimize_by_rules(&CONSTANT_OUTPUT_REMOVE)?;
         plan = plan.optimize_by_rules(&PROJECT_REMOVE)?;
+
+        if ctx.session_ctx().config().streaming_narrow_join_inputs()
+            && !ctx.is_stream_prune_baseline()
+        {
+            let applied_before = ctx.total_rule_applied();
+            plan = plan.optimize_by_rules(&STREAM_NARROW_JOIN_INPUTS)?;
+            ctx.add_stream_prune_rule_applied(ctx.total_rule_applied() - applied_before);
+        }
 
         plan = plan.optimize_by_rules(&COMMON_SUB_EXPR_EXTRACT)?;
 
