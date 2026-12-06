@@ -350,7 +350,8 @@
     └─StreamExchange { dist: HashShard(t._row_id, t.k, b.id) }
       └─StreamHashJoin { type: Inner, predicate: t.k = b.k, output: [t.ts, b.label, t._row_id, t.k, b.id] }
         ├─StreamExchange { dist: HashShard(t.k) }
-        │ └─StreamTableScan { table: t, columns: [t.k, t.ts, t._row_id], stream_scan_type: SnapshotBackfill, stream_key: [t._row_id], pk: [_row_id], dist: UpstreamHashShard(t._row_id) }
+        │ └─StreamFilter { predicate: IsNull(t.k) }
+        │   └─StreamTableScan { table: t, columns: [t.k, t.ts, t._row_id], stream_scan_type: SnapshotBackfill, stream_key: [t._row_id], pk: [_row_id], dist: UpstreamHashShard(t._row_id) }
         └─StreamExchange { dist: HashShard(b.k) }
           └─StreamFilter { predicate: IsNull(b.k) }
             └─StreamTableScan { table: b, columns: [b.k, b.label, b.id], stream_scan_type: SnapshotBackfill, stream_key: [b.id], pk: [id], dist: UpstreamHashShard(b.id) }
@@ -387,7 +388,8 @@
         │ └─StreamFilter { predicate: IsNull(a.bk) }
         │   └─StreamTableScan { table: a, columns: [a.id, a.bk], stream_scan_type: SnapshotBackfill, stream_key: [a.id], pk: [id], dist: UpstreamHashShard(a.id) }
         └─StreamExchange { dist: HashShard(t.k) }
-          └─StreamTableScan { table: t, columns: [t.k, t.ts, t._row_id], stream_scan_type: SnapshotBackfill, stream_key: [t._row_id], pk: [_row_id], dist: UpstreamHashShard(t._row_id) }
+          └─StreamFilter { predicate: IsNull(t.k) }
+            └─StreamTableScan { table: t, columns: [t.k, t.ts, t._row_id], stream_scan_type: SnapshotBackfill, stream_key: [t._row_id], pk: [_row_id], dist: UpstreamHashShard(t._row_id) }
 - name: kept - full join with a side that may carry a watermark
   before:
   - setup

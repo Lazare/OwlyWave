@@ -411,6 +411,7 @@
 - name: constant correlation - kept, a nullable inner column that nothing fixes
   before: [setup_gate]
   sql: |
+    set streaming_transitive_predicates = false;
     select f.k from (select k, x, 1 as one from f) f where exists (select 1 from s where s.val = f.one);
   expected_outputs:
   - stream_plan
@@ -468,6 +469,7 @@
 - name: column facts - kept, max of a constant without group key (NULL on an empty input)
   before: [setup_gate]
   sql: |
+    set streaming_transitive_predicates = false;
     select f.k, m.n from (select k, 1 as one from f) f join (select max(1) as one, count(*) as n from s) m on f.one = m.one;
   expected_outputs:
   - stream_plan

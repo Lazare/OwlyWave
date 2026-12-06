@@ -100,6 +100,7 @@
   before: [setup]
   sql: |
     set batch_cost_based_join_ordering = true;
+    set batch_transitive_predicates = false;
     set batch_enable_lookup_join = false;
     select ta.p, tb.q, tc.r from ta join tb on ta.x = tb.y join tc on tb.y = tc.z
     where ta.p = 1 and tc.r = 2;

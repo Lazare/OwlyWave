@@ -90,23 +90,27 @@
   - optimized_logical_plan_for_stream
   - stream_plan
 
-# Left as they are.
+# Left as they are (refused without `streaming_allow_cross_join`, which would plan them as cross
+# joins on a constant key).
 
 - name: kept - a disjunct without equality
   before: [setup]
   sql: |
+    set streaming_allow_cross_join = false;
     select a.id, b.y from a join b on a.id = b.id1 or a.x < b.y;
   expected_outputs:
   - stream_error
 - name: kept - five disjuncts
   before: [setup]
   sql: |
+    set streaming_allow_cross_join = false;
     select a.id, b.y from a join b on a.id = b.id1 or a.id = b.id2 or a.k = b.y or a.x = b.id1 or a.x = b.id2;
   expected_outputs:
   - stream_error
 - name: kept - full join
   before: [setup]
   sql: |
+    set streaming_allow_cross_join = false;
     select a.id, b.y from a full join b on a.id = b.id1 or a.id = b.id2;
   expected_outputs:
   - stream_error

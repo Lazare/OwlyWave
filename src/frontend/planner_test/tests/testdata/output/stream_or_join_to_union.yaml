@@ -13,6 +13,7 @@
   - setup_off
   sql: |
     set streaming_or_join_to_union = false;
+    set streaming_allow_cross_join = false;
     select a.id, b.y from a join b on a.id = b.id1 or a.id = b.id2;
   stream_error: |-
     Not supported: streaming nested-loop join
@@ -364,6 +365,7 @@
   before:
   - setup
   sql: |
+    set streaming_allow_cross_join = false;
     select a.id, b.y from a join b on a.id = b.id1 or a.x < b.y;
   stream_error: |-
     Not supported: streaming nested-loop join
@@ -373,6 +375,7 @@
   before:
   - setup
   sql: |
+    set streaming_allow_cross_join = false;
     select a.id, b.y from a join b on a.id = b.id1 or a.id = b.id2 or a.k = b.y or a.x = b.id1 or a.x = b.id2;
   stream_error: |-
     Not supported: streaming nested-loop join
@@ -382,6 +385,7 @@
   before:
   - setup
   sql: |
+    set streaming_allow_cross_join = false;
     select a.id, b.y from a full join b on a.id = b.id1 or a.id = b.id2;
   stream_error: |-
     Not supported: streaming nested-loop join

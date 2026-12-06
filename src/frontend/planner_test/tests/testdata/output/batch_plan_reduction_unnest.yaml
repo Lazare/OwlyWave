@@ -251,7 +251,7 @@
         └─BatchProject { exprs: [count, r.pid] }
           └─BatchHashAgg { group_key: [r.pid], aggs: [count] }
             └─BatchExchange { order: [], dist: HashShard(r.pid) }
-              └─BatchFilter { predicate: IsNotNull(r.pid) }
+              └─BatchFilter { predicate: (r.pid = 1:Int32) }
                 └─BatchScan { table: r, columns: [r.pid], distribution: SomeShard }
 - name: unnesting kept - correlated column in the aggregated expression
   before:

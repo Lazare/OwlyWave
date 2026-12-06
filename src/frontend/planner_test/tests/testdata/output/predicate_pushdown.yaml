@@ -410,7 +410,7 @@
     select * from t1 where exists (select * from t2 where t1.v1 = t2.v1 and t2.v1 < 2000) and t1.v1 > 1000;
   optimized_logical_plan_for_batch: |-
     LogicalJoin { type: LeftSemi, on: (t1.v1 = t2.v1), output: all }
-    ├─LogicalScan { table: t1, columns: [t1.v1, t1.v2], predicate: (t1.v1 > 1000:Int32) }
+    ├─LogicalScan { table: t1, columns: [t1.v1, t1.v2], predicate: (t1.v1 < 2000:Int32) AND (t1.v1 > 1000:Int32) }
     └─LogicalScan { table: t2, columns: [t2.v1], predicate: (t2.v1 > 1000:Int32) AND (t2.v1 < 2000:Int32) }
 - name: eq-predicate derived condition other side pushdown in outer join
   sql: |
