@@ -58,10 +58,10 @@
   sql: |
     select f.k, s.rank + 1 as r from (select k, 1 as one from f) f join (select rank, 1 as one from s where status = 'open') s on f.one = s.one;
   stream_plan: |-
-    StreamMaterialize { columns: [k, r, s.status(hidden), 1:Int32(hidden)], stream_key: [k, s.status, 1:Int32], pk_columns: [k, s.status, 1:Int32], pk_conflict: NoCheck }
-    └─StreamExchange { dist: HashShard(f.k, s.status, 1:Int32) }
-      └─StreamProject { exprs: [f.k, (s.rank + 1:Int32) as $expr1, s.status, 1:Int32] }
-        └─StreamHashJoin { type: Inner, predicate: 1:Int32 = 1:Int32, output: [f.k, s.rank, 1:Int32, s.status] }
+    StreamMaterialize { columns: [k, r], stream_key: [k], pk_columns: [k], pk_conflict: NoCheck }
+    └─StreamExchange { dist: HashShard(f.k) }
+      └─StreamProject { exprs: [f.k, (s.rank + 1:Int32) as $expr1] }
+        └─StreamHashJoin { type: Inner, predicate: 1:Int32 = 1:Int32, output: [f.k, s.rank, 1:Int32] }
           ├─StreamExchange { dist: HashShard(1:Int32) }
           │ └─StreamProject { exprs: [f.k, 1:Int32] }
           │   └─StreamTableScan { table: f, columns: [f.k], stream_scan_type: SnapshotBackfill, stream_key: [f.k], pk: [k], dist: UpstreamHashShard(f.k) }

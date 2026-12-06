@@ -47,7 +47,7 @@ use crate::optimizer::plan_node::{
 };
 use crate::optimizer::plan_visitor::LogicalCardinalityExt;
 use crate::optimizer::property::{Distribution, RequiredDist};
-use crate::optimizer::rule::full_outer_join_pair_key;
+use crate::optimizer::rule::with_stream_key_without_constants;
 use crate::utils::{ColIndexMapping, ColIndexMappingRewriteExt, Condition, ConditionDisplay};
 
 /// `LogicalJoin` combines two relations according to some condition.
@@ -102,26 +102,7 @@ impl LogicalJoin {
     }
 
     pub fn with_core(core: generic::Join<PlanRef>) -> Self {
-        // Fork: the compared columns of both sides of a full outer join whose sides are unique
-        // on them determine every column (see `full_outer_join_pair_key`).
-        let key = (core.join_type == JoinType::FullOuter)
-            .then(|| {
-                full_outer_join_pair_key(
-                    &core.left,
-                    &core.right,
-                    &core.on.as_condition(),
-                    &core.output_indices,
-                )
-            })
-            .flatten();
-        let base = match key {
-            Some(key) => {
-                let mut fd = core.functional_dependency();
-                fd.add_key(&key);
-                PlanBase::new_logical(core.ctx(), core.schema(), core.stream_key(), fd)
-            }
-            None => PlanBase::new_logical_with_core(&core),
-        };
+        let base = PlanBase::new_logical_with_core(&core);
         LogicalJoin { base, core }
     }
 
@@ -2442,6 +2423,60 @@ impl ToStream for LogicalJoin {
         &self,
         ctx: &mut ToStreamContext,
     ) -> Result<crate::optimizer::plan_node::StreamPlanRef> {
+        // Fork: a long chain of joins converts its sides recursively, through the filters and
+        // projections between the joins: the conversion runs on a stack that grows as needed.
+        use risingwave_common::util::recursive::{Recurse, tracker};
+        tracker!().recurse(|_| self.to_stream_inner(ctx))
+    }
+
+    fn logical_rewrite_for_stream(
+        &self,
+        ctx: &mut RewriteStreamContext,
+    ) -> Result<(PlanRef, ColIndexMapping)> {
+        // Fork: as `to_stream`, on a stack that grows as needed.
+        use risingwave_common::util::recursive::{Recurse, tracker};
+        tracker!().recurse(|_| self.logical_rewrite_for_stream_inner(ctx))
+    }
+
+    fn try_better_locality(&self, columns: &[usize]) -> Option<PlanRef> {
+        if !self.temporal_filter_candidate() {
+            // `locality_backfill_through_joins`: like `LogicalAgg`, return the join itself without
+            // asking its inputs. `logical_rewrite_for_stream` enforces the locality of the join key
+            // on both inputs anyway; asking them now would miss the locality that the join gets
+            // from that enforcement, since its inputs do not have it yet at this moment.
+            if self
+                .ctx()
+                .session_ctx()
+                .config()
+                .locality_backfill_through_joins()
+                && self.provides_join_key_locality(columns)
+            {
+                return Some(self.clone().into());
+            }
+            return None;
+        }
+
+        // Temporal filter only outputs columns from left input, so mapping is safe.
+        let o2i_mapping = self.core.o2i_col_mapping();
+        let left_input_columns = columns
+            .iter()
+            .map(|&col| o2i_mapping.try_map(col))
+            .collect::<Option<Vec<usize>>>()?;
+        if let Some(better_left_plan) = self.left().try_better_locality(&left_input_columns) {
+            return Some(
+                self.clone_with_left_right(better_left_plan, self.right())
+                    .into(),
+            );
+        }
+        None
+    }
+}
+
+impl LogicalJoin {
+    fn to_stream_inner(
+        &self,
+        ctx: &mut ToStreamContext,
+    ) -> Result<crate::optimizer::plan_node::StreamPlanRef> {
         if self
             .on()
             .conjunctions
@@ -2490,7 +2525,7 @@ impl ToStream for LogicalJoin {
         }
     }
 
-    fn logical_rewrite_for_stream(
+    fn logical_rewrite_for_stream_inner(
         &self,
         ctx: &mut RewriteStreamContext,
     ) -> Result<(PlanRef, ColIndexMapping)> {
@@ -2542,6 +2577,22 @@ impl ToStream for LogicalJoin {
         let (left, left_col_change) = logical_left.logical_rewrite_for_stream(ctx)?;
         let left_len = left.schema().len();
         let (right, right_col_change) = logical_right.logical_rewrite_for_stream(ctx)?;
+        // Fork (`streaming_reduce_join_stream_key`): a side whose stream key, without the columns
+        // that hold a constant, is within its join columns is keyed without them: the join then
+        // keeps none of the key columns of that side in its own stream key.
+        let (left, right) = if !eq_indexes.is_empty()
+            && broadcast_small_side_is_right.is_none()
+            && !self.should_be_temporal_join()
+        {
+            let lhs: Vec<usize> = eq_indexes.iter().map(|(l, _)| *l).collect();
+            let rhs: Vec<usize> = eq_indexes.iter().map(|(_, r)| *r).collect();
+            (
+                with_stream_key_without_constants(left, &lhs),
+                with_stream_key_without_constants(right, &rhs),
+            )
+        } else {
+            (left, right)
+        };
         let (join, out_col_change) = self.rewrite_with_left_right(
             left.clone(),
             left_col_change,
@@ -2688,39 +2739,6 @@ impl ToStream for LogicalJoin {
 
         // the added columns is at the end, so it will not change the exists column index
         Ok((plan, out_col_change))
-    }
-
-    fn try_better_locality(&self, columns: &[usize]) -> Option<PlanRef> {
-        if !self.temporal_filter_candidate() {
-            // `locality_backfill_through_joins`: like `LogicalAgg`, return the join itself without
-            // asking its inputs. `logical_rewrite_for_stream` enforces the locality of the join key
-            // on both inputs anyway; asking them now would miss the locality that the join gets
-            // from that enforcement, since its inputs do not have it yet at this moment.
-            if self
-                .ctx()
-                .session_ctx()
-                .config()
-                .locality_backfill_through_joins()
-                && self.provides_join_key_locality(columns)
-            {
-                return Some(self.clone().into());
-            }
-            return None;
-        }
-
-        // Temporal filter only outputs columns from left input, so mapping is safe.
-        let o2i_mapping = self.core.o2i_col_mapping();
-        let left_input_columns = columns
-            .iter()
-            .map(|&col| o2i_mapping.try_map(col))
-            .collect::<Option<Vec<usize>>>()?;
-        if let Some(better_left_plan) = self.left().try_better_locality(&left_input_columns) {
-            return Some(
-                self.clone_with_left_right(better_left_plan, self.right())
-                    .into(),
-            );
-        }
-        None
     }
 }
 

@@ -150,6 +150,7 @@ user streaming_broadcast_small_join_side_max_proven_rows
 user streaming_cache_refill_policy
 user streaming_derive_or_restrictions
 user streaming_distributed_union
+user streaming_distributed_union_widen_key
 user streaming_enable_bushy_join
 user streaming_enable_delta_join
 user streaming_enable_unaligned_join
@@ -192,7 +193,10 @@ user streaming_prune_null_union_branches
 user streaming_push_agg_below_join
 user streaming_push_filters_below_group_topn
 user streaming_reduce_group_keys
+user streaming_reduce_join_stream_key
 user streaming_reduce_outer_joins
+user streaming_reduce_stream_key
+user streaming_reduce_stream_key_with_exchange
 user streaming_separate_consecutive_join
 user streaming_separate_sink
 user streaming_set_operation_to_count

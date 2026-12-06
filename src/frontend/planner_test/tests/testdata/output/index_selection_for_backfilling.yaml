@@ -293,14 +293,13 @@
     StreamMaterialize { columns: [count, idx1_a.a(hidden)], stream_key: [idx1_a.a], pk_columns: [idx1_a.a], pk_conflict: NoCheck }
     └─StreamProject { exprs: [count, idx1_a.a] }
       └─StreamHashAgg { group_key: [idx1_a.a], aggs: [count] }
-        └─StreamExchange { dist: HashShard(idx1_a.a) }
-          └─StreamUnion { all: true }
-            ├─StreamExchange { dist: HashShard(idx1_a.a, idx1_a.t1._row_id, 0:Int32) }
-            │ └─StreamProject { exprs: [idx1_a.a, idx1_a.a, idx1_a.t1._row_id, 0:Int32] }
-            │   └─StreamTableScan { table: idx1_a, columns: [idx1_a.a, idx1_a.t1._row_id], stream_scan_type: SnapshotBackfill, stream_key: [idx1_a.a, idx1_a.t1._row_id], pk: [a, t1._row_id], dist: UpstreamHashShard(idx1_a.a) }
-            └─StreamExchange { dist: HashShard(idx2_a.a, idx2_a.t2._row_id, 1:Int32) }
-              └─StreamProject { exprs: [idx2_a.a, idx2_a.a, idx2_a.t2._row_id, 1:Int32] }
-                └─StreamTableScan { table: idx2_a, columns: [idx2_a.a, idx2_a.t2._row_id], stream_scan_type: SnapshotBackfill, stream_key: [idx2_a.a, idx2_a.t2._row_id], pk: [a, t2._row_id], dist: UpstreamHashShard(idx2_a.a) }
+        └─StreamUnion { all: true }
+          ├─StreamExchange { dist: HashShard(idx1_a.a) }
+          │ └─StreamProject { exprs: [idx1_a.a, idx1_a.a, idx1_a.t1._row_id, 0:Int32] }
+          │   └─StreamTableScan { table: idx1_a, columns: [idx1_a.a, idx1_a.t1._row_id], stream_scan_type: SnapshotBackfill, stream_key: [idx1_a.a, idx1_a.t1._row_id], pk: [a, t1._row_id], dist: UpstreamHashShard(idx1_a.a) }
+          └─StreamExchange { dist: HashShard(idx2_a.a) }
+            └─StreamProject { exprs: [idx2_a.a, idx2_a.a, idx2_a.t2._row_id, 1:Int32] }
+              └─StreamTableScan { table: idx2_a, columns: [idx2_a.a, idx2_a.t2._row_id], stream_scan_type: SnapshotBackfill, stream_key: [idx2_a.a, idx2_a.t2._row_id], pk: [a, t2._row_id], dist: UpstreamHashShard(idx2_a.a) }
 - name: Index selection for backfilling with temporal filter
   sql: |
     create table t (a int, b int, ts timestamp with time zone);

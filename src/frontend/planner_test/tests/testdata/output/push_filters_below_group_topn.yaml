@@ -246,7 +246,7 @@
         └─BatchFilter { predicate: (ev.k = 'x':Varchar) }
           └─BatchScan { table: ev, columns: [ev.id, ev.k], distribution: UpstreamHashShard(ev.id) }
   stream_plan: |-
-    StreamMaterialize { columns: [k, id], stream_key: [k, id], pk_columns: [k, id], pk_conflict: NoCheck }
+    StreamMaterialize { columns: [k, id], stream_key: [id, k], pk_columns: [id, k], pk_conflict: NoCheck }
     └─StreamExchange { dist: HashShard(ev.k, ev.id) }
       └─StreamHashJoin { type: Inner, predicate: ev.k = ev.k, output: [ev.k, ev.id] }
         ├─StreamProject { exprs: [ev.k, ev.ts] }
