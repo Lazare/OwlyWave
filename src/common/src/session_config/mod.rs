@@ -83,6 +83,8 @@ const DISABLE_BACKFILL_RATE_LIMIT: i32 = -1;
 const DISABLE_SOURCE_RATE_LIMIT: i32 = -1;
 const DISABLE_DML_RATE_LIMIT: i32 = -1;
 const DISABLE_SINK_RATE_LIMIT: i32 = -1;
+/// `streaming_restrict_optional_side_assumed_selectivity_percent`: nothing is declared.
+const NO_ASSUMED_SELECTIVITY: i32 = -1;
 
 /// Default to bypass cluster limits iff in debug mode.
 const BYPASS_CLUSTER_LIMITS: bool = cfg!(debug_assertions);
@@ -662,6 +664,62 @@ pub struct SessionConfig {
     /// The same as `streaming_reduce_outer_joins`, for batch queries. Defaults to true.
     #[parameter(default = true, flags = "SESSION_INIT")]
     batch_reduce_outer_joins: bool,
+
+    // Rule `CoveredOuterJoinRule`, `StreamMaterialize::with_proven_inclusions`.
+    /// In the plan of a new streaming job, turn an outer join into an inner join (a full join
+    /// into a left or right join) when every row of its preserved side is proven to match: the
+    /// condition only compares, with `=`, columns never `NULL` of the preserved side that hold
+    /// the values of a row of a relation with columns of the other side that hold these values
+    /// for every row of that relation (`t LEFT JOIN x ON t.id = x.id` where the materialized
+    /// view `x` is built from `t` with left joins). The predicates above the join on the columns
+    /// of `x` are then pushed below it. Also records in the catalog of a new materialized view
+    /// the inclusions proven between its rows and those of the relations that it reads (planning
+    /// metadata, like its cardinality), which the rule relies on. Defaults to false.
+    #[parameter(default = false, flags = "SESSION_INIT")]
+    streaming_reduce_covered_outer_joins: bool,
+
+    /// The same as `streaming_reduce_covered_outer_joins`, for batch queries, with the inclusions
+    /// recorded in the catalog of the materialized views. Defaults to false.
+    #[parameter(default = false, flags = "SESSION_INIT")]
+    batch_reduce_covered_outer_joins: bool,
+
+    // `restrict_optional_sides` (`streaming_restrict_optional_side`).
+    /// In the plan of a new materialized view, when the columns of the optional side of a left
+    /// join are only read for the rows of the preserved side that pass a condition (in a `CASE`
+    /// branch, or in an `OR` whose other terms are true for the other rows), and the optional
+    /// side is an aggregation grouped by the join columns, restrict the optional side to the keys
+    /// of these rows with a semi join pushed below its aggregations, joins and set-returning
+    /// functions, down to its scan. Exact, but the semi join keeps the rows of that scan in its
+    /// state: it only fires when the condition is estimated (see `selectivity_probe_max_rows`) to
+    /// keep at most `streaming_restrict_optional_side_max_selectivity_percent` percent of the
+    /// rows and the state that it saves is estimated larger than the state that it adds. The
+    /// estimate holds when the job is created. Defaults to false.
+    #[parameter(default = false, flags = "SESSION_INIT")]
+    streaming_restrict_optional_side: bool,
+
+    /// With `streaming_restrict_optional_side`, the largest estimated share, in percent, of the
+    /// rows of the preserved side that may read the optional side for the rule to fire. Defaults
+    /// to 10.
+    #[parameter(default = 10i32, flags = "SESSION_INIT")]
+    streaming_restrict_optional_side_max_selectivity_percent: i32,
+
+    /// With `streaming_restrict_optional_side`, the share, in percent, of the rows of the
+    /// preserved side that read the optional side, declared by the session instead of estimated
+    /// (no probe is run). -1 (the default) leaves it to the estimate.
+    #[parameter(default = NO_ASSUMED_SELECTIVITY, flags = "SESSION_INIT")]
+    streaming_restrict_optional_side_assumed_selectivity_percent: i32,
+
+    /// The most rows (by the storage statistics) of a relation that a rule may count with a
+    /// batch query when a streaming job is created, to estimate the selectivity of a predicate
+    /// (`streaming_restrict_optional_side`). A larger relation is not probed. Defaults to
+    /// 5000000.
+    #[parameter(default = 5_000_000usize, flags = "SESSION_INIT")]
+    selectivity_probe_max_rows: usize,
+
+    /// The time, in milliseconds, after which such a probe is cancelled and gives no estimate. 0
+    /// disables the probes. Defaults to 2000.
+    #[parameter(default = 2000i32, flags = "SESSION_INIT")]
+    selectivity_probe_timeout_ms: i32,
 
     // Rule `ValuesJoinInlineRule`.
     /// In the plan of a new streaming job, replace a join with a small relation of constant rows

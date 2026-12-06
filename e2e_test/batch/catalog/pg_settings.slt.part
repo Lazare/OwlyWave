@@ -69,6 +69,7 @@ user batch_push_agg_below_join
 user batch_push_down_limit
 user batch_push_filters_below_group_topn
 user batch_push_join_below_group_ops
+user batch_reduce_covered_outer_joins
 user batch_reduce_group_keys
 user batch_reduce_keys_after_conversions
 user batch_reduce_outer_joins
@@ -133,6 +134,8 @@ user query_epoch
 user query_mode
 user row_security
 user search_path
+user selectivity_probe_max_rows
+user selectivity_probe_timeout_ms
 user server_encoding
 user server_version
 user server_version_num
@@ -194,11 +197,15 @@ user streaming_prune_empty_relation
 user streaming_prune_null_union_branches
 user streaming_push_agg_below_join
 user streaming_push_filters_below_group_topn
+user streaming_reduce_covered_outer_joins
 user streaming_reduce_group_keys
 user streaming_reduce_join_stream_key
 user streaming_reduce_outer_joins
 user streaming_reduce_stream_key
 user streaming_reduce_stream_key_with_exchange
+user streaming_restrict_optional_side
+user streaming_restrict_optional_side_assumed_selectivity_percent
+user streaming_restrict_optional_side_max_selectivity_percent
 user streaming_separate_consecutive_join
 user streaming_separate_sink
 user streaming_set_operation_to_count

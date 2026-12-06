@@ -40,7 +40,9 @@ use crate::optimizer::plan_node::generic::GenericPlanRef;
 use crate::optimizer::plan_node::{
     BackfillType, Explain, StreamPlanRef as PlanRef, ensure_sync_log_store_fragment_root,
 };
-use crate::optimizer::{OptimizerContext, OptimizerContextRef, RelationCollectorVisitor};
+use crate::optimizer::{
+    OptimizerContext, OptimizerContextRef, RelationCollectorVisitor, selectivity_estimator,
+};
 use crate::planner::Planner;
 use crate::scheduler::streaming_manager::CreatingStreamingJobInfo;
 use crate::session::SessionImpl;
@@ -335,18 +337,34 @@ pub async fn handle_create_mv_bound(
         "CREATE MATERIALIZED VIEW",
     )?;
 
-    let (table, graph, dependencies, resource_type, refresh_interval_sec) = {
+    // Fork (`streaming_restrict_optional_side`): the view is planned again when its planning
+    // asked for selectivity estimates, once they are resolved (see `selectivity_estimator`).
+    // Without a request, nothing more happens.
+    let estimates = session.config().streaming_restrict_optional_side();
+    if estimates {
+        selectivity_estimator::clear(&session);
+    }
+    let plan = |handler_args: HandlerArgs| {
         gen_create_mv_graph(
             handler_args,
-            name,
-            query,
-            dependent_relations,
-            dependent_udfs,
-            dependent_secrets,
-            columns,
-            emit_mode,
-        )?
+            name.clone(),
+            query.clone(),
+            dependent_relations.clone(),
+            dependent_udfs.clone(),
+            dependent_secrets.clone(),
+            columns.clone(),
+            emit_mode.clone(),
+        )
     };
+    let mut planned = plan(handler_args.clone());
+    if estimates && selectivity_estimator::has_requests(&session) {
+        selectivity_estimator::resolve_requests(&handler_args).await;
+        planned = plan(handler_args.clone());
+    }
+    if estimates {
+        selectivity_estimator::clear(&session);
+    }
+    let (table, graph, dependencies, resource_type, refresh_interval_sec) = planned?;
 
     // Ensure writes to `StreamJobTracker` are atomic.
     let _job_guard =
@@ -447,6 +465,8 @@ pub(crate) fn gen_create_mv_graph(
             || config.streaming_simplify_exists_subquery()
             // Rule `OuterJoinReduceRule`.
             || config.streaming_reduce_outer_joins()
+            // Rule `CoveredOuterJoinRule`.
+            || config.streaming_reduce_covered_outer_joins()
             // Rules `NullContradictionRule` and `InListCoalesceSimplifyRule`.
             || config.streaming_fold_null_contradictions()
             || config.streaming_simplify_in_lists_and_coalesce()

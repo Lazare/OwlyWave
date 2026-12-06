@@ -19,6 +19,7 @@ use std::marker::PhantomData;
 use std::rc::Rc;
 use std::sync::Arc;
 
+use risingwave_common::catalog::{ColumnId, TableId};
 use risingwave_sqlparser::ast::{ExplainFormat, ExplainOptions, ExplainType};
 
 use super::property::WatermarkGroupId;
@@ -33,6 +34,17 @@ use crate::{Explain, TableCatalog};
 const RESERVED_ID_NUM: u16 = 10000;
 
 type PhantomUnsend = PhantomData<Rc<()>>;
+
+/// Fork: an inclusion proven between the rows of the output of a plan and those of a relation
+/// that it reads, on pairs (column of the relation, output column of the plan). See
+/// `crate::catalog::table_catalog::ProvenInclusion`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PlanInclusion {
+    pub table_id: TableId,
+    pub columns: Vec<(ColumnId, usize)>,
+    pub covers: bool,
+    pub within: bool,
+}
 
 pub struct OptimizerContext {
     session_ctx: Arc<SessionImpl>,
@@ -100,6 +112,11 @@ pub struct OptimizerContext {
     /// as columns of that plan, recorded in the catalog of a materialized view.
     proven_functional_dependencies: RefCell<Vec<(Vec<usize>, Vec<usize>)>>,
 
+    /// Fork, `streaming_reduce_covered_outer_joins`: the inclusions proven for the output of the
+    /// last streaming plan generated, as (relation, pairs (column of the relation, column of
+    /// that plan), covers, within), recorded in the catalog of a materialized view.
+    proven_inclusions: RefCell<Vec<PlanInclusion>>,
+
     /// Last assigned plan node ID.
     last_plan_node_id: Cell<i32>,
     /// Last assigned correlated ID.
@@ -163,6 +180,7 @@ impl OptimizerContext {
             proven_non_null_columns: RefCell::new(vec![]),
             proven_unique_keys: RefCell::new(vec![]),
             proven_functional_dependencies: RefCell::new(vec![]),
+            proven_inclusions: RefCell::new(vec![]),
 
             last_plan_node_id: Cell::new(RESERVED_ID_NUM.into()),
             last_correlated_id: Cell::new(0),
@@ -198,6 +216,7 @@ impl OptimizerContext {
             proven_non_null_columns: RefCell::new(vec![]),
             proven_unique_keys: RefCell::new(vec![]),
             proven_functional_dependencies: RefCell::new(vec![]),
+            proven_inclusions: RefCell::new(vec![]),
 
             last_plan_node_id: Cell::new(0),
             last_correlated_id: Cell::new(0),
@@ -332,6 +351,15 @@ impl OptimizerContext {
 
     pub fn proven_functional_dependencies(&self) -> Vec<(Vec<usize>, Vec<usize>)> {
         self.proven_functional_dependencies.borrow().clone()
+    }
+
+    /// See `proven_inclusions`.
+    pub fn set_proven_inclusions(&self, inclusions: Vec<PlanInclusion>) {
+        *self.proven_inclusions.borrow_mut() = inclusions;
+    }
+
+    pub fn proven_inclusions(&self) -> Vec<PlanInclusion> {
+        self.proven_inclusions.borrow().clone()
     }
 
     /// See `preferred_mv_distribution`.

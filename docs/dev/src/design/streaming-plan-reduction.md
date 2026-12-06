@@ -2828,7 +2828,7 @@ hash join.
 - Streaming: rejected by the design note (no state gain: a `NULL` key already costs no join state).
 - Tests: planner tests `batch_join_keys_not_null.yaml` (inner, `NOT NULL` column, key filtered
   below, left, right, full, semi, anti, null-safe, lookup, expression key, three-way join; off by
-  default); differential test `e2e_test/batch/join_keys_not_null.gen.py` (16 queries, `NULL` keys
+  default); differential test `e2e_test/batch/join_keys_not_null.gen.py` (18 queries, `NULL` keys
   on both sides, duplicates, keys set to `NULL` and back, a side with only `NULL` keys, deletes).
 
 **15. Range form of date predicates (`batch_date_range_predicates`, Calcite `DateRangeRules`).**
@@ -3873,6 +3873,276 @@ differential test: `e2e_test/streaming/narrow_join_inputs.slt`.
 Default: off. Exact, and narrower in the real cases, but not narrower for every input by the
 criterion of the defaults (see the size bound above); proposed for a default on with that bound
 accepted.
+
+### CO. Outer joins whose preserved rows all match (added on 2026-12-06, done on the branch)
+
+Variables `streaming_reduce_covered_outer_joins` and `batch_reduce_covered_outer_joins` (default
+false), rule `CoveredOuterJoinRule` (`covered_outer_join_rule.rs`), catalog fact
+`ProvenInclusion` (`Cardinality`, field 1004).
+
+```text
+CREATE MATERIALIZED VIEW x AS SELECT t.id, a.v, coalesce(b.s, 'new') AS status
+  FROM t LEFT JOIN a ON t.id = a.id LEFT JOIN b ON t.id = b.id;
+SELECT t.id, x.status FROM t LEFT JOIN x ON t.id = x.id WHERE coalesce(x.status, '') <> 'done'
+
+Filter(coalesce(x.status, '') <> 'done')          Join(Inner, t.id = x.id)
+└─Join(LeftOuter, t.id = x.id)               =>   ├─Scan(t)
+  ├─Scan(t)                                       └─Scan(x, coalesce(status, '') <> 'done')
+  └─Scan(x)
+```
+
+The filter accepts the padded rows of the left join, so neither the predicate pushdown nor RO
+turns the join into an inner join, and the filter stays above it: the join keeps every row of `x`
+in its state. But `x` holds a row for every row of `t` by construction, so the join never pads.
+
+**Inclusions.** For a plan `p`, a relation `S` (a table or a materialized view) and pairs
+`(k_i, c_i)` of a column of `S` and an output column of `p`, two rows *correspond* when they
+hold the same values in every pair, `NULL` compared as a value.
+
+- `p` *covers* `S` on the pairs: every row of `S` has a corresponding row of `p`.
+- `p` is *within* `S` on the pairs: every row of `p` has a corresponding row of `S`.
+
+Both are statements about the rows at one epoch: at every barrier of a streaming job, in the
+snapshot of a batch query. `inclusions` derives them bottom-up; a node that is not listed has
+none.
+
+| Node | covers | within |
+|---|---|---|
+| `Scan` of `S` (see "reliable" below) | `S` on its output columns, without a predicate (or as a `Filter`) | `S` on its output columns |
+| `Scan` of a materialized view | plus its recorded inclusions and their chains, without a predicate | plus its recorded inclusions and their chains |
+| `Filter` | nothing (rows removed); with only `c IS NOT NULL` conjuncts, as its input for the rows of `S` without `NULL` in the columns paired with `c` | as its input (rows only removed) |
+| `Project` | on the outputs that are an input column | the same |
+| `ProjectSet` | nothing (an input row may produce no row) | on the items that are an input column |
+| `Join` inner | what a side covers when every row of that side matches (the condition below) | what both sides are within |
+| `Join` left outer | what the left side covers (every left row is output at least once) | what the left side is within (the right side may be padded) |
+| `Join` full outer | what both sides cover | nothing |
+| `Join` semi, anti | nothing | what the kept side is within |
+| `Union` (all or distinct) | what any input covers | what every input is within, on the common pairs |
+| `Agg` without grouping sets | on the group key (a group exists as soon as it has a row) | on the group key (a group has at least one row) |
+| `Dedup` | on its dedup columns | as its input |
+| `TopN` | on its group key, with a group key, no offset and a limit of at least one | as its input |
+| `Limit` | nothing | as its input |
+| `Share`, `OverWindow` | as their input | as their input |
+
+Proof sketch per node: a row-preserving node (project, left side of a left join, share, window)
+outputs at least one row per input row with the same values in the kept columns, which gives
+*covers*; a row-selecting node (filter, limit, top-n, semi join, the matched rows of an inner
+join) outputs rows that hold the values of one input row, which gives *within*. A group of an
+aggregation exists exactly when an input row has its key: both. A union outputs every row of every
+input (covers of any input), and a row of the union is a row of one input (within only what all
+inputs are within). The inclusions compose: `p` covers `m` on `(m_j, c_j)` and `m` covers `S` on
+`(k_i, m_i)` give `p` covers `S` on `(k_i, c_i)` for the `m_i` among the `m_j`; the same for
+*within*.
+
+**Recorded inclusions.** When a materialized view is created with the variable, the inclusions
+of its final logical plan with the relations that the plan scans are recorded in its catalog by
+column id (at most 64). The scan of the view gets them, and follows the chains through the
+catalog as it is when the job is planned (at most 8 views): a chain is never stored.
+
+**The rule.** An outer join right below a filter, whose condition holds nothing but
+`p.a_i = o.c_i` (or `IS NOT DISTINCT FROM`) between plain columns of the same type, such that
+for one relation `S` and columns `k_i`:
+
+1. the preserved side `p` is within `S` on the pairs `(k_i, a_i)`;
+2. the optional side `o` covers `S` on the pairs `(k_i, c_i)`;
+3. each `a_i` compared with `=` is never `NULL` (column facts of `p`: a filter, an inner join
+   that compares it with `=`; or `p` is within a table on a pair of a column declared `NOT NULL`
+   and `a_i`), and is not a composite type. A primary key column is not enough: RisingWave
+   accepts `NULL` in one that is not declared `NOT NULL`, and such a row matches nothing with
+   `=` although the view holds a row for it;
+
+pads no row of `p`: left or right outer becomes inner, and a full outer join loses the padding of
+the side that always matches. When `o` only covers the rows of `S` without `NULL` in some columns
+(an `IS NOT NULL` filter below, typically the copy that the transitive predicates make of a
+filter of `p`), these columns must be among the `k_i` with `a_i` never `NULL`, or be declared
+`NOT NULL` in `S`: the row `s` of the proof is then one of the covered rows. The rule only fires for a side when the filter has a conjunct that
+reads nothing but columns of that side (the conjunct that the pushdown then moves below the
+join), and every such conjunct is deterministic and cannot raise an error (`is_infallible`):
+below the join it is also evaluated on the rows of the optional side that match nothing. An
+outer join without such a filter is left as it is, although it pads nothing either: the rule
+then changes the plan only where a filter moves.
+
+**Proof.** Fix an epoch and a row `l` of `p`. By 1 there is a row `s` of `S` with
+`s.k_i = l.a_i` for all `i`. By 2 there is a row `r` of `o` with `r.c_i = s.k_i` for all `i`. So
+`r.c_i` and `l.a_i` are the same value, not `NULL` by 3 (or compared null-safe), and a value of
+a scalar type equals itself: every conjunct is `TRUE` on `(l, r)`, and the condition holds nothing
+else. `l` has a match, so the outer join outputs no padded row for it: its output is the set of
+matched pairs for that side, with their multiplicities, which is the output of the join without
+that padding. Duplicates in `p`, `o` or `S` change nothing (the argument is per row of `p`), and
+neither does an empty `S` (then `p` is empty).
+
+**Streaming.** The proof holds at every barrier because the scans of a job and the materialized
+views of one database all change in the same epochs (also with selective barriers: a committed
+epoch stays a consistent snapshot of all tables). Between two barriers the plans may differ: the
+outer join outputs a padded row when a row of `p` arrives before its match, then retracts it; the
+inner join outputs the pair once. During the backfill of a new job its inputs are not aligned
+(each scan progresses on its own); they are when the backfill ends, and the job is not visible
+before. A sink sees the same thing: fewer intermediate changes, the same final rows per epoch.
+
+**What is not reliable.** No inclusion for: a scan of another database (other barriers), a scan
+`FOR SYSTEM_TIME AS OF` and any join with one (a temporal join looks its side up at another
+time), a table with `retention_seconds` (its stored rows expire while the views built from it
+keep them), a table that is not stored in Hummock or that is refreshed, an as-of join. A
+materialized view records none with `EMIT ON WINDOW CLOSE`, `refresh.interval.sec` or
+`retention_seconds`.
+
+**`ALTER MATERIALIZED VIEW .. AS`.** The rows of an altered view are those of its former query,
+changed by the new one (no backfill): neither the inclusions of the former query nor those of the
+new one hold for them. Example: `x = SELECT id FROM t WHERE a >= 18` altered to `WHERE a < 10`
+keeps a row whose deletion from `t` the new filter no longer sees, so `x` is no longer within
+`t`. Hence (`handle_alter_mv`): an altered view records no inclusion, and a view with recorded
+inclusions that another object reads is not altered (error "altering the query of a materialized
+view with recorded inclusions that other objects read", which names the variable and says to
+recreate the view). Only a view created with the variable on has recorded inclusions; which jobs
+rely on them is not recorded (a sink has no catalog of planning metadata), so every reader counts. The second condition is what protects a
+running job, whose plan is frozen; the first protects the jobs and the batch queries planned
+later. This is stricter than for the facts of `*_mv_functional_dependencies`, which a job may
+keep relying on after its view is altered.
+
+**Databases, schemas, owners.** An inclusion is recorded by table id: the schemas do not matter.
+A relation of another database gives none. The rule reads only what the plan already scans, plus
+the recorded inclusions of the views in a chain; the result is the same rows, so it reveals
+nothing that the query without the rule would not.
+
+**Stage.** `REDUCE_COVERED_OUTER_JOINS` (bottom-up) after join ordering and the predicate
+pushdown that follows it, in streaming and in batch, followed by a predicate pushdown when it
+applied. After join ordering, because the join then keeps its place: no other join order, no new
+exchange for the join. The plan differs from the original one by the type of the join (no degree
+table, no padded row to retract) and by the conjuncts that the pushdown now moves from above the
+join to the optional side (fewer rows in the state of that side, a key range for its scan). A
+first version reduced every such join before join ordering: on a sample workload the join
+ordering then moved a reduced join (a bushy tree with one more exchange), and a reduced join
+without a filter above changed plans through the rules that follow without moving any filter,
+hence the two restrictions.
+
+**Default.** False, as for every new rule. The rule is exact for every input, and its plan only
+removes state and rows (the degrees of the join, the rows of the optional side that the moved
+conjuncts reject; these conjuncts are deterministic and cannot raise an error), so it meets the
+criterion of the defaults since rc16. The stale-fact hazard that keeps
+`*_mv_functional_dependencies` off does not exist here: the `ALTER` that would break an inclusion
+is refused or clears it. The cost of turning it on is that `ALTER MATERIALIZED VIEW .. AS` is
+refused on a view that other objects read once its inclusions are recorded: a restriction of a
+user action, so not a gain without compromise. Decision of 2026-12-06: the variables stay off.
+
+**Not done.** Conditions with casts or expressions; an optional side filtered by a predicate
+that the preserved side implies, other than `IS NOT NULL` on a compared column (a range or an
+equality copied by the transitive predicates); foreign keys (a table within another one cannot be declared);
+the proven inclusions do not yet remove a join whose optional side is not read.
+
+- Tests: planner tests `covered_outer_joins.yaml` (a status view, a filtered join as preserved
+  side, a chain of views, a view within the table, a view over an inner join that loses no row,
+  right and full joins, a self join on the key, aggregation and union views, a nullable key with
+  `=`, with `IS NOT DISTINCT FROM` and with an `IS NOT NULL` filter; kept: a primary key that
+  is not declared `NOT NULL`, no filter on the optional side, a filter that may raise an error, a filtered view, a view with a set-returning
+  function, another conjunct, a column that is not the covered one, another table, a filtered
+  optional side); unit test `test_proven_unique_keys_round_trip`; differential test
+  `e2e_test/streaming/reduce_covered_outer_joins` (18 queries materialized with and without the
+  variable and compared with the batch query planned without and with its variable, after the
+  backfill and after rounds of inserts, updates and deletes of both sides, emptied tables; the
+  refused `ALTER`, and the accepted one followed by a new job that is not reduced).
+
+### RB. Restricting the optional side of a left join to the rows that read it (added on 2026-12-06, done on the branch)
+
+Variable `streaming_restrict_optional_side` (default false), pass `restrict_optional_sides`
+(`rule/restrict_optional_side.rs`), estimates from `optimizer/selectivity_estimator.rs`.
+
+```text
+SELECT p.id, CASE WHEN p.status = 'partial' THEN r.kept ELSE p.items END
+FROM p LEFT JOIN (SELECT q.id, jsonb_agg(e) AS kept FROM q, jsonb_array_elements(q.items) AS e GROUP BY q.id) r
+  ON p.id = r.id
+WHERE p.status <> 'partial' OR r.id IS NOT NULL
+
+Join(LeftOuter, p.id = r.id)               Join(LeftOuter, p.id = r.id)
+├─p                                        ├─Share(p)
+└─Agg(group by id)                   =>    └─Agg(group by id)
+  └─ProjectSet                               └─ProjectSet
+    └─Scan(q)                                  └─Join(LeftSemi, q.id = k.id)
+                                                 ├─Scan(q)
+                                                 └─Project(id) as k
+                                                   └─Filter(ρ)
+                                                     └─Share(p)
+```
+
+The columns of `r` are read only for the rows of `p` with `status = 'partial'`, but every row of
+`q` is exploded and aggregated. The rewrite restricts the scan of `q` to the keys of the rows of
+`p` that read `r`.
+
+- **Read condition `ρ`.** The chain of projections and filters above the join is read
+  bottom-up; a column is free (reads nothing of `r`), raw (reads it without a guard) or guarded.
+  `CASE WHEN c THEN f(r) .. END` with free conditions and a free `ELSE` adds `c IS TRUE` to `ρ`
+  for each branch that reads `r`; a conjunct `d OR f(r)` of a filter with a free `d` adds
+  `d IS NOT TRUE`. A raw column that leaves the chain or a raw conjunct forbids the rewrite. `ρ`
+  is the `OR` of what was added (three-valued: the example gives `status = 'partial'` or
+  `status IS NULL`). It may be true on more rows than those that reach the branch (a `CASE`
+  with an earlier branch): restricting to more keys is exact too.
+- **Exact.** The optional side must be an aggregation grouped by exactly the join columns, below
+  projections and filters: each row of `p` matches at most one row, so the join outputs it once
+  with or without its match. Where `ρ` is not `TRUE` no expression of the chain depends on the
+  columns of `r`, so losing the match changes nothing; where it is `TRUE` the key is among the
+  keys kept. The semi join on the group key commutes with the aggregation (whole groups), with
+  projections, filters, a `ProjectSet` (the key is repeated on the rows of an input row) and the
+  preserved side of an inner or left join: it is pushed below them, and placed above the first
+  node that it does not cross. `ρ` is deterministic and was already evaluated on every row of
+  `p` by the original plan. The two readers of `p` share one sub-plan.
+- **Cost, per row of the restricted input** (widths `w` in bytes from the data types, 256 for a
+  type without a bound; `s` the selectivity of `ρ`):
+  - added: the semi join keeps every row of its left input, `w_in`, and the keys that pass,
+    `s * w_key`;
+  - saved: `(1 - s) * w_saved`, with `w_saved` the sum over the stateful operators between the
+    semi join and the left join, the right side of the left join included: for a join the row of
+    its preserved input, for an aggregation its group key plus 16 bytes per call, or its input
+    row when a call keeps its input rows (anything but `count` and `sum`). Each is counted once
+    per row of the restricted input: the explosion factor of a `ProjectSet` is not known and
+    taken as 1, which under-estimates the saving.
+  - **Condition:** `s <= max_selectivity` and `(1 - s) * w_saved > w_in + s * w_key`.
+  The model counts state only. It refuses a count over an exploded wide column (the semi join
+  would keep the wide column to save a counter) and accepts the observed shape (the elements are
+  kept by an aggregation and a join above the explosion).
+- **Estimate of `s`.** `ρ` must read columns that come from one scanned relation (the within
+  inclusions of CO say which); its selectivity over that relation stands for its selectivity
+  over `p`, which assumes that the joins of `p` do not skew it. Sources, in order:
+  1. `streaming_restrict_optional_side_assumed_selectivity_percent`, when set (no query);
+  2. an exact probe: one batch query `count(*) FILTER (WHERE ρ), count(*)` over the relation at
+     the current snapshot, when the storage statistics (`rw_table_stats`) give at most
+     `selectivity_probe_max_rows` rows (5 000 000), cancelled after
+     `selectivity_probe_timeout_ms` (2 000);
+  3. the selectivity learned by the batch cardinality feedback (BF step 2) for the same relation
+     and predicate up to its constants: possibly from other constants or older data, hence last;
+  4. none: the rule does not fire.
+  A relation over the row budget is not probed: a sample of virtual nodes needs a hook in the
+  batch query scheduler that is not written. A failed or timed-out probe gives no estimate and never
+  fails the statement. Each resolution is logged (`selectivity estimate for a streaming plan`:
+  source, selectivity, rows, elapsed time), and the decision is a notice of `CREATE` and
+  `EXPLAIN` with both sides of the cost condition.
+- **Two passes.** Planning is synchronous. The view is planned once; the pass asks the estimator,
+  which registers a request when it has no answer. Only when requests were registered does the
+  handler resolve them and plan again (`handle_create_mv_bound`; `EXPLAIN CREATE MATERIALIZED
+  VIEW` plans once more to find them). Without the variable, or without a candidate, nothing
+  changes: one planning, no query. Sinks and indexes are planned once: the rule fires for them
+  only with a declared selectivity.
+- **Frozen decision.** The estimate holds when the job is created. If the selectivity later
+  grows to 1, the plan does the work of the original plan plus the semi join: its state
+  (`w_in + w_key` per row) and one more exchange of the keys. The result stays exact for every
+  selectivity (the differential test declares 1 % on a relation where 80 % of the rows read the
+  optional side).
+- **Default.** False: a trade of one state for others decided on an estimate, not a gain in
+  every case. `streaming_restrict_optional_side_max_selectivity_percent` (10) bounds the
+  selectivity for which it fires.
+- **Diagnostic on a sample workload** of a few hundred jobs and several hundred left joins: a few
+  dozen left joins (under a tenth) have an optional side read only under a guard on the
+  preserved side; fewer than ten of them have an optional side that is an aggregation unique on
+  the join key, about half of these over a `ProjectSet`.
+- **Not done.** Guards in `AND` or `COALESCE`; a guard over several relations; an optional side
+  that is unique without being an aggregation; the sample of virtual nodes; a selectivity
+  re-examined after creation.
+- Tests: planner tests `restrict_optional_side.yaml` (declared selectivity: guards in a `CASE`
+  and in a filter, a preserved side that is a join; kept: a selectivity over the limit, no
+  estimate, a saved state smaller than the added one, a read without a guard or in the `ELSE`
+  branch, an optional side that is not unique); differential test
+  `e2e_test/streaming/restrict_optional_side` (probes on tables where few and where most rows
+  read the optional side, the number of state tables telling whether the rule fired, a guard on a
+  joined relation, a declared selectivity that the data contradict; rounds of updates of the
+  guard, inserts, deletes, emptied tables).
 
 ## Not for now: sharing between materialized views
 

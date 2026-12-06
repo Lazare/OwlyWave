@@ -14,7 +14,7 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
-use risingwave_common::catalog::ColumnDesc;
+use risingwave_common::catalog::{ColumnDesc, ColumnId};
 use risingwave_common::types::{DataType, Datum, DefaultOrd, ScalarImpl};
 use risingwave_common::util::recursive::{self, Recurse};
 use risingwave_common::util::value_encoding::DatumFromProtoExt;
@@ -28,6 +28,7 @@ use super::never_true_predicate_rule::{
     simple_column,
 };
 use super::prelude::{PlanRef, *};
+use crate::TableCatalog;
 use crate::expr::{
     Expr, ExprImpl, ExprRewriter, ExprType, FunctionCall, InputRef, Literal, default_rewrite_expr,
     fold_boolean_constant, try_get_bool_constant,
@@ -291,6 +292,17 @@ fn is_not_null_column(column: &ColumnDesc) -> bool {
         }
         Some(GeneratedOrDefaultColumn::GeneratedColumn(_)) => false,
     }
+}
+
+/// Whether the column of the table, by column id, is never `NULL` by its constraints (see
+/// [`is_not_null_column`]).
+pub(super) fn table_column_is_not_null(table: &TableCatalog, column_id: ColumnId) -> bool {
+    table.is_user_table()
+        && !table.has_generated_column()
+        && table
+            .columns()
+            .iter()
+            .any(|c| c.column_id() == column_id && is_not_null_column(&c.column_desc))
 }
 
 /// The facts about the columns of a scanned table that come from its constraints, indexed by the
