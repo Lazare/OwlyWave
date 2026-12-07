@@ -25,7 +25,7 @@ use crate::expr::{Expr, ExprImpl, ExprRewriter, ExprVisitor};
 use crate::optimizer::plan_node::expr_visitable::ExprVisitable;
 use crate::optimizer::plan_node::generic::GenericPlanNode;
 use crate::optimizer::property::{
-    MonotonicityMap, WatermarkColumns, analyze_monotonicity, monotonicity_variants,
+    Distribution, MonotonicityMap, WatermarkColumns, analyze_monotonicity, monotonicity_variants,
 };
 use crate::scheduler::SchedulerResult;
 use crate::stream_fragmenter::BuildFragmentGraphState;
@@ -69,6 +69,17 @@ impl StreamProject {
     pub fn new(core: generic::Project<PlanRef>) -> Self {
         let noop_update_hint = core.likely_produces_noop_updates();
         Self::new_inner(core, noop_update_hint)
+    }
+
+    /// Fork (`streaming_sink_derived_key_shard`): this projection with the given distribution, which
+    /// must describe the actor of each of its rows: a hash of output columns that the projection
+    /// computes again from the hash key of a shuffle below, which an operator in between does not
+    /// output (see `StreamSink::create`).
+    pub fn with_distribution(self, distribution: Distribution) -> Self {
+        Self {
+            base: self.base.clone_with_new_distribution(distribution),
+            ..self
+        }
     }
 
     /// Set the `noop_update_hint` flag to the given value.
