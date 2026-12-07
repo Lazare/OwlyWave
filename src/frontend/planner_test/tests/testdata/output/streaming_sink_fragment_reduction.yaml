@@ -117,6 +117,162 @@
               └─StreamExchange { dist: Single }
                 └─StreamStatelessSimpleAgg { aggs: [count] }
                   └─StreamTableScan { table: flag, columns: [_row_id] }
+- name: gated append-only sink - derived key shard with sink decouple (log store on the hidden key)
+  before:
+  - setup
+  sql: |
+    set streaming_sink_derived_key_shard = true;
+    set sink_decouple = true;
+    explain (distsql) create sink s as
+    with pending as (select * from facts f where not exists (select 1 from done d where d.id = f.id))
+    select id, v, w from pending where exists (select 1 from flag)
+    with (connector = 'blackhole', type = 'append-only', force_append_only = 'true');
+  explain_output: |+
+    Fragment 0
+    StreamSink { type: append-only, columns: [id, v, w, _rw_sink_shard(hidden)] } { tables: [ Sink: 0 ] }
+    └── StreamProject { exprs: [facts.id, facts.v, facts.w, VnodeUser(256:Int32, facts.id)::Int64 as $expr2] }
+        └── StreamHashJoin { type: LeftSemi, predicate: $expr1 = _rw_projected_row_id, broadcast: right }
+            ├── tables: [ HashJoinLeft: 1, HashJoinDegreeLeft: 2, HashJoinRight: 3, HashJoinDegreeRight: 4 ]
+            ├── StreamExchange Hash([4]) from 1
+            └── StreamExchange Hash([1]) from 4
+
+    Fragment 1
+    StreamProject { exprs: [facts.id, facts.v, facts.w, 1:Int32, VnodeUser(256:Int32, facts.id)::Int64 as $expr1] }
+    └── StreamHashJoin { type: LeftAnti, predicate: facts.id = done.id }
+        ├── tables: [ HashJoinLeft: 5, HashJoinDegreeLeft: 6, HashJoinRight: 7, HashJoinDegreeRight: 8 ]
+        ├── StreamExchange Hash([0]) from 2
+        └── StreamExchange Hash([0]) from 3
+
+    Fragment 2
+    StreamTableScan { table: facts, columns: [id, v, w] } { tables: [ StreamScan: 9 ] }
+    ├── Upstream
+    └── BatchPlanNode
+
+    Fragment 3
+    StreamTableScan { table: done, columns: [id] } { tables: [ StreamScan: 10 ] }
+    ├── Upstream
+    └── BatchPlanNode
+
+    Fragment 4
+    StreamProject { exprs: [1:Int32, _rw_projected_row_id] }
+    └── StreamProjectSet { select_list: [$0, GenerateSeries(0:Int64, 255:Int64)] }
+        └── StreamProject { exprs: [1:Int32] }
+            └── StreamFilter { predicate: (sum0(count) > 0:Int64) }
+                └── StreamProject { exprs: [sum0(count)] }
+                    └── StreamSimpleAgg [append_only] { aggs: [sum0(count), count] }
+                        ├── tables: [ SimpleAggState: 11 ]
+                        └── StreamExchange Single from 5
+
+    Fragment 5
+    StreamStatelessSimpleAgg { aggs: [count] }
+    └── StreamTableScan { table: flag, columns: [_row_id] } { tables: [ StreamScan: 12 ] }
+        ├── Upstream
+        └── BatchPlanNode
+
+    Table 0
+    ├── columns:
+    │   ┌── kv_log_store_epoch
+    │   ├── kv_log_store_seq_id
+    │   ├── kv_log_store_vnode
+    │   ├── kv_log_store_row_op
+    │   ├── facts_id
+    │   ├── facts_v
+    │   ├── facts_w
+    │   ├── $expr2
+    │   └── _rw_timestamp
+    ├── primary key: [ $0 ASC, $1 ASC, $2 ASC ]
+    ├── value indices: [ 0, 1, 2, 3, 4, 5, 6, 7 ]
+    ├── distribution key: [ 7 ]
+    ├── read pk prefix len hint: 0
+    └── vnode column idx: 2
+
+    Table 1
+    ├── columns: [ facts_id, facts_v, facts_w, 1:Int32, $expr1, _rw_timestamp ]
+    ├── primary key: [ $4 ASC, $0 ASC ]
+    ├── value indices: [ 0, 1, 2, 3, 4 ]
+    ├── distribution key: [ 4 ]
+    └── read pk prefix len hint: 1
+
+    Table 2
+    ├── columns: [ $expr1, facts_id, _degree, _rw_timestamp ]
+    ├── primary key: [ $0 ASC, $1 ASC ]
+    ├── value indices: [ 2 ]
+    ├── distribution key: [ 0 ]
+    └── read pk prefix len hint: 1
+
+    Table 3
+    ├── columns: [ 1:Int32, _rw_projected_row_id, _rw_timestamp ]
+    ├── primary key: [ $1 ASC ]
+    ├── value indices: [ 0, 1 ]
+    ├── distribution key: [ 1 ]
+    └── read pk prefix len hint: 1
+
+    Table 4
+    ├── columns: [ _rw_projected_row_id, _degree, _rw_timestamp ]
+    ├── primary key: [ $0 ASC ]
+    ├── value indices: [ 1 ]
+    ├── distribution key: [ 0 ]
+    └── read pk prefix len hint: 1
+
+    Table 5
+    ├── columns: [ facts_id, facts_v, facts_w, _rw_timestamp ]
+    ├── primary key: [ $0 ASC ]
+    ├── value indices: [ 0, 1, 2 ]
+    ├── distribution key: [ 0 ]
+    └── read pk prefix len hint: 1
+
+    Table 6
+    ├── columns: [ facts_id, _degree, _rw_timestamp ]
+    ├── primary key: [ $0 ASC ]
+    ├── value indices: [ 1 ]
+    ├── distribution key: [ 0 ]
+    └── read pk prefix len hint: 1
+
+    Table 7
+    ├── columns: [ done_id, _rw_timestamp ]
+    ├── primary key: [ $0 ASC ]
+    ├── value indices: [ 0 ]
+    ├── distribution key: [ 0 ]
+    └── read pk prefix len hint: 1
+
+    Table 8
+    ├── columns: [ done_id, _degree, _rw_timestamp ]
+    ├── primary key: [ $0 ASC ]
+    ├── value indices: [ 1 ]
+    ├── distribution key: [ 0 ]
+    └── read pk prefix len hint: 1
+
+    Table 9
+    ├── columns: [ vnode, epoch, row_count, is_epoch_finished, id, _rw_timestamp ]
+    ├── primary key: [ $0 ASC ]
+    ├── value indices: [ 1, 2, 3, 4 ]
+    ├── distribution key: [ 0 ]
+    ├── read pk prefix len hint: 1
+    └── vnode column idx: 0
+
+    Table 10
+    ├── columns: [ vnode, epoch, row_count, is_epoch_finished, id, _rw_timestamp ]
+    ├── primary key: [ $0 ASC ]
+    ├── value indices: [ 1, 2, 3, 4 ]
+    ├── distribution key: [ 0 ]
+    ├── read pk prefix len hint: 1
+    └── vnode column idx: 0
+
+    Table 11
+    ├── columns: [ sum0(count), count, _rw_timestamp ]
+    ├── primary key: []
+    ├── value indices: [ 0, 1 ]
+    ├── distribution key: []
+    └── read pk prefix len hint: 0
+
+    Table 12
+    ├── columns: [ vnode, epoch, row_count, is_epoch_finished, _row_id, _rw_timestamp ]
+    ├── primary key: [ $0 ASC ]
+    ├── value indices: [ 1, 2, 3, 4 ]
+    ├── distribution key: [ 0 ]
+    ├── read pk prefix len hint: 1
+    └── vnode column idx: 0
+
 - name: gated upsert sink - both off
   before:
   - setup
@@ -381,6 +537,101 @@
               └─StreamProject { exprs: [rates.rate, 1:Int32, rates.name] }
                 └─StreamFilter { predicate: (rates.name = 'main':Varchar) }
                   └─StreamTableScan { table: rates, columns: [rate, name], pk_scan_range: name = Some(Utf8("main")) }
+- name: broadcast cross join into an append-only sink - derived key shard on (fragment graph)
+  before:
+  - setup
+  sql: |
+    set streaming_sink_derived_key_shard = true;
+    explain (distsql) create sink s as
+    select f.id, f.v, r.rate from (select id, v, 1 as one from facts) f
+    join (select rate, 1 as one from rates where name = 'main') r on f.one = r.one
+    with (connector = 'blackhole', type = 'append-only', force_append_only = 'true');
+  explain_output: |+
+    Fragment 0
+    StreamSink { type: append-only, columns: [id, v, rate, _rw_sink_shard(hidden)] } { tables: [ Sink: 0 ] }
+    └── StreamProject { exprs: [facts.id, facts.v, rates.rate, VnodeUser(256:Int32, facts.id)::Int64 as $expr2] }
+        └── StreamHashJoin { type: Inner, predicate: $expr1 = _rw_projected_row_id, broadcast: right }
+            ├── tables: [ HashJoinLeft: 1, HashJoinDegreeLeft: 2, HashJoinRight: 3, HashJoinDegreeRight: 4 ]
+            ├── StreamExchange Hash([3]) from 1
+            └── StreamExchange Hash([3]) from 2
+
+    Fragment 1
+    StreamProject { exprs: [facts.id, facts.v, 1:Int32, VnodeUser(256:Int32, facts.id)::Int64 as $expr1] }
+    └── StreamTableScan { table: facts, columns: [id, v] } { tables: [ StreamScan: 5 ] }
+        ├── Upstream
+        └── BatchPlanNode
+
+    Fragment 2
+    StreamProject { exprs: [rates.rate, 1:Int32, rates.name, _rw_projected_row_id] }
+    └── StreamProjectSet { select_list: [$0, $1, $2, GenerateSeries(0:Int64, 255:Int64)] }
+        └── StreamProject { exprs: [rates.rate, 1:Int32, rates.name] }
+            └── StreamFilter { predicate: (rates.name = 'main':Varchar) }
+                └── StreamTableScan { table: rates, columns: [rate, name], pk_scan_range: name = Some(Utf8("main")) }
+                    ├── tables: [ StreamScan: 6 ]
+                    ├── Upstream
+                    └── BatchPlanNode
+
+    Table 0
+    ├── columns:
+    │   ┌── kv_log_store_epoch
+    │   ├── kv_log_store_seq_id
+    │   ├── kv_log_store_vnode
+    │   ├── kv_log_store_row_op
+    │   ├── facts_id
+    │   ├── facts_v
+    │   ├── rates_rate
+    │   ├── $expr2
+    │   └── _rw_timestamp
+    ├── primary key: [ $0 ASC, $1 ASC, $2 ASC ]
+    ├── value indices: [ 0, 1, 2, 3, 4, 5, 6, 7 ]
+    ├── distribution key: [ 7 ]
+    ├── read pk prefix len hint: 0
+    └── vnode column idx: 2
+
+    Table 1
+    ├── columns: [ facts_id, facts_v, 1:Int32, $expr1, _rw_timestamp ]
+    ├── primary key: [ $3 ASC, $0 ASC ]
+    ├── value indices: [ 0, 1, 2, 3 ]
+    ├── distribution key: [ 3 ]
+    └── read pk prefix len hint: 1
+
+    Table 2
+    ├── columns: [ $expr1, facts_id, _degree, _rw_timestamp ]
+    ├── primary key: [ $0 ASC, $1 ASC ]
+    ├── value indices: [ 2 ]
+    ├── distribution key: [ 0 ]
+    └── read pk prefix len hint: 1
+
+    Table 3
+    ├── columns: [ rates_rate, 1:Int32, rates_name, _rw_projected_row_id, _rw_timestamp ]
+    ├── primary key: [ $3 ASC, $2 ASC ]
+    ├── value indices: [ 0, 1, 2, 3 ]
+    ├── distribution key: [ 3 ]
+    └── read pk prefix len hint: 1
+
+    Table 4
+    ├── columns: [ _rw_projected_row_id, rates_name, _degree, _rw_timestamp ]
+    ├── primary key: [ $0 ASC, $1 ASC ]
+    ├── value indices: [ 2 ]
+    ├── distribution key: [ 0 ]
+    └── read pk prefix len hint: 1
+
+    Table 5
+    ├── columns: [ vnode, epoch, row_count, is_epoch_finished, id, _rw_timestamp ]
+    ├── primary key: [ $0 ASC ]
+    ├── value indices: [ 1, 2, 3, 4 ]
+    ├── distribution key: [ 0 ]
+    ├── read pk prefix len hint: 1
+    └── vnode column idx: 0
+
+    Table 6
+    ├── columns: [ vnode, epoch, row_count, is_epoch_finished, name, _rw_timestamp ]
+    ├── primary key: [ $0 ASC ]
+    ├── value indices: [ 1, 2, 3, 4 ]
+    ├── distribution key: [ 0 ]
+    ├── read pk prefix len hint: 1
+    └── vnode column idx: 0
+
 - name: broadcast cross join into an upsert sink keyed by another column - shuffle kept
   before:
   - setup

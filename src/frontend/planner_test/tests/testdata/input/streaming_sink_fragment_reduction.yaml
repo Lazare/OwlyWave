@@ -55,6 +55,17 @@
     with (connector = 'blackhole', type = 'append-only', force_append_only = 'true');
   expected_outputs:
   - explain_output
+- name: gated append-only sink - derived key shard with sink decouple (log store on the hidden key)
+  before: [setup]
+  sql: |
+    set streaming_sink_derived_key_shard = true;
+    set sink_decouple = true;
+    explain (distsql) create sink s as
+    with pending as (select * from facts f where not exists (select 1 from done d where d.id = f.id))
+    select id, v, w from pending where exists (select 1 from flag)
+    with (connector = 'blackhole', type = 'append-only', force_append_only = 'true');
+  expected_outputs:
+  - explain_output
 - name: gated upsert sink - both off
   before: [setup]
   sql: |
@@ -145,6 +156,16 @@
   sql: |
     set streaming_sink_derived_key_shard = true;
     explain create sink s as
+    select f.id, f.v, r.rate from (select id, v, 1 as one from facts) f
+    join (select rate, 1 as one from rates where name = 'main') r on f.one = r.one
+    with (connector = 'blackhole', type = 'append-only', force_append_only = 'true');
+  expected_outputs:
+  - explain_output
+- name: broadcast cross join into an append-only sink - derived key shard on (fragment graph)
+  before: [setup]
+  sql: |
+    set streaming_sink_derived_key_shard = true;
+    explain (distsql) create sink s as
     select f.id, f.v, r.rate from (select id, v, 1 as one from facts) f
     join (select rate, 1 as one from rates where name = 'main') r on f.one = r.one
     with (connector = 'blackhole', type = 'append-only', force_append_only = 'true');
