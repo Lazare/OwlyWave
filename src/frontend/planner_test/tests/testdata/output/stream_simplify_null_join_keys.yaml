@@ -431,13 +431,13 @@
     └─StreamExchange { dist: HashShard(a.id, a.bk, $expr2, b.id) }
       └─StreamHashJoin { type: LeftOuter, predicate: $expr2 = b.k, output: [a.id, a.bk, b.label, $expr2, b.id] }
         ├─StreamExchange { dist: HashShard($expr2) }
-        │ └─StreamProject { exprs: [a.id, a.bk, JsonbAccessStr($expr1, 'w':Varchar)::Int32 as $expr2] }
+        │ └─StreamProject { exprs: [a.id, a.bk, $expr1::Int32 as $expr2] }
         │   └─StreamHashJoin { type: LeftOuter, predicate: a.bk = e.p, output: [a.id, a.bk, $expr1, e.p] }
         │     ├─StreamExchange { dist: HashShard(a.bk) }
         │     │ └─StreamFilter { predicate: IsNull(a.bk) }
         │     │   └─StreamTableScan { table: a, columns: [a.id, a.bk], stream_scan_type: SnapshotBackfill, stream_key: [a.id], pk: [id], dist: UpstreamHashShard(a.id) }
         │     └─StreamExchange { dist: HashShard(e.p) }
-        │       └─StreamProject { exprs: [e.p, JsonbBuildObject('w':Varchar, e.w) as $expr1] }
+        │       └─StreamProject { exprs: [e.p, JsonbAccessStr(JsonbBuildObject('w':Varchar, e.w), 'w':Varchar) as $expr1], noop_update_hint: true }
         │         └─StreamFilter { predicate: IsNull(e.p) }
         │           └─StreamTableScan { table: e, columns: [e.p, e.w], pk_scan_range: p = None, stream_scan_type: SnapshotBackfill, stream_key: [e.p], pk: [p], dist: UpstreamHashShard(e.p) }
         └─StreamExchange { dist: HashShard(b.k) }

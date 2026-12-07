@@ -734,8 +734,8 @@ pub struct SessionConfig {
 
     /// In the plan of a new streaming job, compute below a join the jsonb fields (`c -> 'a'`,
     /// `c ->> 'b'`) of an input column that is read above the join only through them: the join
-    /// state and the exchange hold the fields instead of the whole document. Defaults to false.
-    #[parameter(default = false, flags = "SESSION_INIT")]
+    /// state and the exchange hold the fields instead of the whole document. Defaults to true.
+    #[parameter(default = true, flags = "SESSION_INIT")]
     streaming_narrow_join_inputs: bool,
 
     // Rules `AggJoinTransposeRule` and `AggUnionTransposeRule`.

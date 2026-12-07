@@ -6,6 +6,7 @@
     create table grp (id int primary key, name varchar, meta jsonb);
 - id: setup_off
   sql: |
+    set streaming_narrow_join_inputs = false;
     create table item (id int primary key, grp_id int, body jsonb, other jsonb);
     create table grp (id int primary key, name varchar, meta jsonb);
 - name: off - the join state keeps the whole document

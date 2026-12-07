@@ -659,10 +659,10 @@
         │ │         └─StreamProject { exprs: [t.id, $expr5, max(r.x)] }
         │ │           └─StreamHashAgg { group_key: [t.id, $expr5], aggs: [max(r.x), count] }
         │ │             └─StreamExchange { dist: HashShard(t.id, $expr5) }
-        │ │               └─StreamProject { exprs: [t.id, JsonbAccessStr(JsonbArrayElements(JsonbAccess($1, 'refs':Varchar)), 'ref':Varchar) as $expr5, r.x, _rw_projected_row_id, $expr4], noop_update_hint: true }
-        │ │                 └─StreamHashJoin { type: LeftOuter, predicate: $expr4 = r.id, output: [t.id, JsonbArrayElements(JsonbAccess($1, 'refs':Varchar)), r.x, _rw_projected_row_id, $expr4, r.id] }
+        │ │               └─StreamProject { exprs: [t.id, $expr5, r.x, _rw_projected_row_id, $expr4] }
+        │ │                 └─StreamHashJoin { type: LeftOuter, predicate: $expr4 = r.id, output: [t.id, r.x, $expr5, _rw_projected_row_id, $expr4, r.id] }
         │ │                   ├─StreamExchange { dist: HashShard($expr4) }
-        │ │                   │ └─StreamProject { exprs: [t.id, JsonbArrayElements(JsonbAccess($1, 'refs':Varchar)), JsonbAccessStr(JsonbArrayElements(JsonbAccess($1, 'refs':Varchar)), 'n':Varchar)::Int32 as $expr4, _rw_projected_row_id] }
+        │ │                   │ └─StreamProject { exprs: [t.id, JsonbAccessStr(JsonbArrayElements(JsonbAccess($1, 'refs':Varchar)), 'n':Varchar)::Int32 as $expr4, JsonbAccessStr(JsonbArrayElements(JsonbAccess($1, 'refs':Varchar)), 'ref':Varchar) as $expr5, _rw_projected_row_id], noop_update_hint: true }
         │ │                   │   └─StreamProjectSet { select_list: [$0, JsonbArrayElements(JsonbAccess($1, 'refs':Varchar))] }
         │ │                   │     └─StreamProject { exprs: [t.id, t.j] }
         │ │                   │       └─StreamShare { id: 1 }

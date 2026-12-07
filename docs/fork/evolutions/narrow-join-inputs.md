@@ -5,7 +5,7 @@
 | Kind | optimizer rule (streaming) |
 | Branch | `work/subquery-agg-left-join-and-narrow-join-inputs` |
 | Status | candidate |
-| Variables | `streaming_narrow_join_inputs` (false) |
+| Variables | `streaming_narrow_join_inputs` (true) |
 | Design note | [`streaming-plan-reduction.md`](../../dev/src/design/streaming-plan-reduction.md), section "NJ" |
 
 ## Summary
@@ -34,7 +34,8 @@ stream key of its side; paths that overlap without one being a jsonb prefix of t
 
 The fields are smaller than the document when they are members of objects; a small document read
 through several array elements or missing fields, or a number read as text, can take a few bytes
-more per row (design note, section "NJ"). Off by default for that reason; proposed for a default on.
+more per row (design note, section "NJ"). On by default: on real jobs the fields are much smaller
+than the documents, and the worst case is a few bytes per row.
 
 ## Tests
 
