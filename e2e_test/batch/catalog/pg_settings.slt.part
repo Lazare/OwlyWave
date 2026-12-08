@@ -159,6 +159,7 @@ user streaming_enable_bushy_join
 user streaming_enable_delta_join
 user streaming_enable_unaligned_join
 user streaming_exact_not_in_without_equality
+user streaming_exists_gate_dynamic_filter
 user streaming_expand_branch_keys
 user streaming_extended_unique_keys
 user streaming_factor_union_join
@@ -218,6 +219,7 @@ user streaming_simplify_in_lists_and_coalesce
 user streaming_simplify_null_join_keys
 user streaming_simplify_on_unique_key
 user streaming_simplify_subquery_unnesting
+user streaming_sink_derived_key_shard
 user streaming_status_ladder_case
 user streaming_subquery_agg_left_join
 user streaming_sync_log_store_buffer_size

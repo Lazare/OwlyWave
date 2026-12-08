@@ -272,6 +272,11 @@ impl StreamHashJoin {
         self.core.join_type
     }
 
+    /// The logical join of this hash join.
+    pub fn core(&self) -> &generic::Join<PlanRef> {
+        &self.core
+    }
+
     /// Get a reference to the hash join's eq join predicate.
     pub fn eq_join_predicate(&self) -> &EqJoinPredicate {
         self.core
