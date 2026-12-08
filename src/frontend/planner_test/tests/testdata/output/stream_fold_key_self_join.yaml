@@ -585,13 +585,14 @@
             └─StreamProject { exprs: [t.id, string_agg(items.name, ',':Varchar order_by(items.name ASC)), ';':Varchar, $expr1] }
               └─StreamHashAgg { group_key: [t.id, $expr1], aggs: [string_agg(items.name, ',':Varchar order_by(items.name ASC)), count] }
                 └─StreamExchange { dist: HashShard(t.id, $expr1) }
-                  └─StreamProject { exprs: [t.id, JsonbAccessStr(JsonbArrayElements($1), 'g':Varchar) as $expr1, items.name, ',':Varchar, _rw_projected_row_id, _rw_projected_row_id, JsonbArrayElementsText(JsonbAccess($1, 'xs':Varchar))], noop_update_hint: true }
-                    └─StreamHashJoin { type: LeftOuter, predicate: JsonbArrayElementsText(JsonbAccess($1, 'xs':Varchar)) = items.id, output: [t.id, JsonbArrayElements($1), items.name, _rw_projected_row_id, _rw_projected_row_id, JsonbArrayElementsText(JsonbAccess($1, 'xs':Varchar)), items.id] }
+                  └─StreamProject { exprs: [t.id, $expr1, items.name, ',':Varchar, _rw_projected_row_id, _rw_projected_row_id, JsonbArrayElementsText(JsonbAccess($1, 'xs':Varchar))] }
+                    └─StreamHashJoin { type: LeftOuter, predicate: JsonbArrayElementsText(JsonbAccess($1, 'xs':Varchar)) = items.id, output: [t.id, items.name, $expr1, _rw_projected_row_id, _rw_projected_row_id, JsonbArrayElementsText(JsonbAccess($1, 'xs':Varchar)), items.id] }
                       ├─StreamExchange { dist: HashShard(JsonbArrayElementsText(JsonbAccess($1, 'xs':Varchar))) }
-                      │ └─StreamProjectSet { select_list: [$0, $1, JsonbArrayElementsText(JsonbAccess($1, 'xs':Varchar)), $2] }
-                      │   └─StreamProject { exprs: [t.id, JsonbArrayElements($1), _rw_projected_row_id] }
-                      │     └─StreamProjectSet { select_list: [$0, JsonbArrayElements($1)] }
-                      │       └─StreamTableScan { table: t, columns: [t.id, t.arr], stream_scan_type: SnapshotBackfill, stream_key: [t.id], pk: [id], dist: UpstreamHashShard(t.id) }
+                      │ └─StreamProject { exprs: [_rw_projected_row_id, t.id, JsonbArrayElementsText(JsonbAccess($1, 'xs':Varchar)), JsonbAccessStr(JsonbArrayElements($1), 'g':Varchar) as $expr1, _rw_projected_row_id], noop_update_hint: true }
+                      │   └─StreamProjectSet { select_list: [$0, $1, JsonbArrayElementsText(JsonbAccess($1, 'xs':Varchar)), $2] }
+                      │     └─StreamProject { exprs: [t.id, JsonbArrayElements($1), _rw_projected_row_id] }
+                      │       └─StreamProjectSet { select_list: [$0, JsonbArrayElements($1)] }
+                      │         └─StreamTableScan { table: t, columns: [t.id, t.arr], stream_scan_type: SnapshotBackfill, stream_key: [t.id], pk: [id], dist: UpstreamHashShard(t.id) }
                       └─StreamExchange { dist: HashShard(items.id) }
                         └─StreamTableScan { table: items, columns: [items.id, items.name], stream_scan_type: SnapshotBackfill, stream_key: [items.id], pk: [id], dist: UpstreamHashShard(items.id) }
 - name: kept - impure expression in the derived rows

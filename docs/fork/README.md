@@ -69,6 +69,7 @@ First release candidate per evolution (rc4 is the earliest image considered here
 | rc18 | head of `integration/v3.1.2-plan-reduction` at rc18 | semi and anti joins whose correlation is fixed to the same constant on both sides test the one-row gate, column facts through `ProjectSet`, batch copies the proven one-row side of an inner nested loop join (within the rc17 variables); unique keys through `Expand` branches and of full outer joins, functional dependencies of materialized views in the catalog (opt-in); Postgres sink `write_mode = 'batch'` (opt-in); fix: a join without equality over scans shared by `streaming_share_union_scans` is no longer refused as a nested-loop join |
 | rc19 | head of `integration/v3.1.2-plan-reduction` at rc19 | on by default: cross joins and uncorrelated `EXISTS` in streaming jobs (`streaming_allow_cross_join`), transitive predicates (`streaming_transitive_predicates`, `batch_transitive_predicates`), which no longer copy a predicate that may raise an error (see [Defaults since rc16](#defaults-since-rc16)) |
 | rc20 | head of `integration/v3.1.2-plan-reduction` at rc20 | on by default: a correlated aggregating subquery compared with expressions of the outer row becomes a left join (`streaming_subquery_agg_left_join`; `batch_subquery_agg_left_join` off); off by default: join inputs narrowed to the jsonb fields read above (`streaming_narrow_join_inputs`), outer joins whose preserved rows all match (`streaming_reduce_covered_outer_joins`, `batch_reduce_covered_outer_joins`), the optional side of a left join restricted to the rows that read it (`streaming_restrict_optional_side`, with `streaming_restrict_optional_side_max_selectivity_percent` (10), `selectivity_probe_max_rows` (5000000), `selectivity_probe_timeout_ms` (2000)), scans of the same table shared in one streaming job (`streaming_share_table_scans`, with `streaming_share_table_scans_min_mb` (100)) |
+| rc21 | head of `integration/v3.1.2-plan-reduction` at rc21 | on by default: join inputs narrowed to the jsonb fields read above (`streaming_narrow_join_inputs`); off by default: uncorrelated `EXISTS` gates of sinks as dynamic filters (`streaming_exists_gate_dynamic_filter`), no shuffle before a sink whose input is already sharded by a function of its key (`streaming_sink_derived_key_shard`) |
 
 ### Enabling a session variable
 
@@ -194,10 +195,9 @@ With `work/subquery-agg-left-join-and-narrow-join-inputs`:
   domain, two joins, an aggregation and a second read of the outer side (a streaming join already
   keeps every inner row). `batch_subquery_agg_left_join` stays off: a batch query with few outer
   rows aggregates every group of the inner table instead of the referenced ones.
-- Off, proposed for on: `streaming_narrow_join_inputs` (the jsonb fields read above a join are
-  computed below it). Exact, and much narrower on the real cases, but a small document read
-  through several array elements, missing fields or numbers read as text can take a few bytes more
-  per row: not narrower for every input.
+- On: `streaming_narrow_join_inputs` (the jsonb fields read above a join are computed below it).
+  Exact, and much narrower on the real cases; a small document read through several array
+  elements, missing fields or numbers read as text can take a few bytes more per row.
 
 A new default only reaches a **new cluster**: the meta node stores every session parameter at
 startup and the stored value wins over the built-in default, so a cluster that already ran an
@@ -278,11 +278,11 @@ in any image), **in progress** (no published code).
 | [Stream key of a join whose side is read by a constant key](evolutions/join-stream-key-constants.md) | optimizer rule | `work/keys-r4` | prototype | `streaming_reduce_join_stream_key` (true: same message classes, only removes key columns) |
 | [Union inputs shuffled once by a key outside the stream key](evolutions/distributed-union-widen-key.md) | optimizer rule | `work/keys-extend` | prototype | `streaming_distributed_union_widen_key` (true: one exchange and one fragment fewer per union, nothing added) |
 | [Correlated aggregating subquery on expressions of the outer row](evolutions/subquery-agg-left-join.md) | optimizer rule | `work/subquery-agg-left-join-and-narrow-join-inputs` | prototype in rc20 | `streaming_subquery_agg_left_join` (true), `batch_subquery_agg_left_join` (false) |
-| [Join inputs narrowed to the jsonb fields read above](evolutions/narrow-join-inputs.md) | optimizer rule | `work/subquery-agg-left-join-and-narrow-join-inputs` | prototype in rc20 | `streaming_narrow_join_inputs` (false) |
+| [Join inputs narrowed to the jsonb fields read above](evolutions/narrow-join-inputs.md) | optimizer rule | `work/subquery-agg-left-join-and-narrow-join-inputs`, `work/narrow-join-inputs-default-on` | prototype in rc20, on by default in rc21 | `streaming_narrow_join_inputs` (true since rc21) |
 | [Transitive predicates](../dev/src/design/streaming-plan-reduction.md) (design note, section "TP") | optimizer rule | `proto/plan-reduction-transitive-preds` | prototype in rc14, infallibility guard in rc19 | `streaming_transitive_predicates`, `batch_transitive_predicates` (true since rc19) |
 | [State reads of new hash aggregation groups](evolutions/hash-agg-new-group-state-reads.md) | engine | `work/agg-skip-empty-minput-loads` | prototype in rc15 | none |
 | [Cross joins with a small side copied to every actor or task](evolutions/broadcast-small-join-side.md) | optimizer rule | `work/streaming-constant-join-broadcast`, `work/constant-facts-and-gate` | prototype in rc17, extended in rc18 (constant correlations, facts through `ProjectSet`) | `streaming_allow_cross_join` (true since rc19), `streaming_broadcast_small_join_side` (false), `streaming_broadcast_small_join_side_max_proven_rows` (10), `streaming_broadcast_small_join_side_max_estimated_rows` (0), `batch_broadcast_cross_join_max_proven_rows` (10), `batch_broadcast_cross_join_max_bytes` (8 MiB) |
-| [Fewer fragments in sinks: `EXISTS` gates as dynamic filters, no shuffle by a function of the key](evolutions/sink-fragment-reduction.md) | optimizer rule | `work/sink-fragment-reduction` | prototype for rc21 | `streaming_exists_gate_dynamic_filter` (false), `streaming_sink_derived_key_shard` (false: only removes an exchange, candidate for the defaults once validated) |
+| [Fewer fragments in sinks: `EXISTS` gates as dynamic filters, no shuffle by a function of the key](evolutions/sink-fragment-reduction.md) | optimizer rule | `work/sink-fragment-reduction` | prototype in rc21 | `streaming_exists_gate_dynamic_filter` (false), `streaming_sink_derived_key_shard` (false: only removes an exchange, candidate for the defaults once validated) |
 | [Rules in progress](evolutions/in-progress-rules.md) (limit-distinct, null-safe equality, `EXISTS` simplification, outer join reduction) | optimizer rule | none published | in progress | not defined |
 
 ### Key reductions on by default
