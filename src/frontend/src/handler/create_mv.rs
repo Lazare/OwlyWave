@@ -402,6 +402,9 @@ pub(crate) fn gen_create_mv_graph(
             // planner/outer-join-reduction
             // planner/covered-outer-joins
             // planner/null-contradictions-and-in-lists
+            // Rules `NullContradictionRule` and `InListCoalesceSimplifyRule`.
+            || config.streaming_fold_null_contradictions()
+            || config.streaming_simplify_in_lists_and_coalesce()
             // planner/inline-values-join
             // planner/restrictions-from-or-conditions
             // planner/or-join-to-union
@@ -413,6 +416,9 @@ pub(crate) fn gen_create_mv_graph(
             // planner/prune-null-union-branches
             // planner/streaming-distributed-union
             // planner/null-contradictions-and-in-lists
+            // Rules `NullContradictionRule` and `InListCoalesceSimplifyRule`.
+            || config.streaming_fold_null_contradictions()
+            || config.streaming_simplify_in_lists_and_coalesce()
             // planner/push-filters-below-group-topn
             // planner/narrow-value-aggregates
             // planner/extended-unique-keys

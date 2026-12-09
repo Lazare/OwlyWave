@@ -261,6 +261,12 @@ pub use unique_key_simplify_rule::*;
 // planner/prune-null-union-branches
 // planner/preserve-materialized-view-key
 // planner/null-contradictions-and-in-lists
+// Rules `NullContradictionRule` (`*_fold_null_contradictions`) and `InListCoalesceSimplifyRule`
+// (`*_simplify_in_lists_and_coalesce`).
+mod null_contradiction_rule;
+pub use null_contradiction_rule::*;
+mod in_list_coalesce_simplify_rule;
+pub use in_list_coalesce_simplify_rule::*;
 // planner/broadcast-small-join-side-and-cross-joins
 // planner/join-below-group-ops
 // planner/push-filters-below-group-topn
@@ -498,6 +504,8 @@ macro_rules! for_all_rules {
             // planner/reduce-group-keys
             // planner/prune-null-union-branches
             // planner/null-contradictions-and-in-lists
+            , { NullContradictionRule }
+            , { InListCoalesceSimplifyRule }
             // planner/broadcast-small-join-side-and-cross-joins
             // planner/join-below-group-ops
             // planner/narrow-value-aggregates

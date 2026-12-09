@@ -30,6 +30,7 @@ user batch_enable_lookup_join
 user batch_enable_sort_agg
 user batch_exchange_buffer_max_mb
 user batch_expr_strict_mode
+user batch_fold_null_contradictions
 user batch_hnsw_ef_search
 user batch_merge_repeated_lookups
 user batch_parallelism
@@ -40,6 +41,7 @@ user batch_scan_prefetch_budget_mb
 user batch_scan_prefetch_within_query_limit
 user batch_scan_release_prefetch_after_ms
 user batch_simplify_column_facts
+user batch_simplify_in_lists_and_coalesce
 user batch_simplify_null_join_keys
 user batch_simplify_on_unique_key
 user batch_spill_group_topn
@@ -94,6 +96,7 @@ user streaming_cache_refill_policy
 user streaming_enable_bushy_join
 user streaming_enable_delta_join
 user streaming_enable_unaligned_join
+user streaming_fold_null_contradictions
 user streaming_force_filter_inside_join
 user streaming_join_encoding
 user streaming_max_parallelism
@@ -111,6 +114,7 @@ user streaming_project_expr_inflight_request_concurrency
 user streaming_prune_empty_relation
 user streaming_separate_consecutive_join
 user streaming_separate_sink
+user streaming_simplify_in_lists_and_coalesce
 user streaming_simplify_null_join_keys
 user streaming_simplify_on_unique_key
 user streaming_sync_log_store_buffer_size

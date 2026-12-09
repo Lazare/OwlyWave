@@ -470,11 +470,10 @@
     group by k1;
   batch_plan: |-
     BatchExchange { order: [], dist: Single }
-    └─BatchProject { exprs: [max(count)] }
-      └─BatchHashAgg { group_key: [a.k1], aggs: [max(count)] }
-        └─BatchHashAgg { group_key: [a.k1], aggs: [count] }
-          └─BatchExchange { order: [], dist: HashShard(a.k1) }
-            └─BatchScan { table: a, columns: [a.k1], distribution: SomeShard }
+    └─BatchProject { exprs: [count] }
+      └─BatchHashAgg { group_key: [a.k1], aggs: [count] }
+        └─BatchExchange { order: [], dist: HashShard(a.k1) }
+          └─BatchScan { table: a, columns: [a.k1], distribution: SomeShard }
   stream_plan: |-
     StreamMaterialize { columns: [max_num, ak1.k1(hidden)], stream_key: [ak1.k1], pk_columns: [ak1.k1], pk_conflict: NoCheck }
     └─StreamProject { exprs: [count, ak1.k1] }
@@ -649,11 +648,10 @@
     group by k1, k2;
   batch_plan: |-
     BatchExchange { order: [], dist: Single }
-    └─BatchProject { exprs: [max(count)] }
-      └─BatchHashAgg { group_key: [a.k1, a.k2], aggs: [max(count)] }
-        └─BatchHashAgg { group_key: [a.k1, a.k2], aggs: [count] }
-          └─BatchExchange { order: [], dist: HashShard(a.k1, a.k2) }
-            └─BatchScan { table: a, columns: [a.k1, a.k2], distribution: SomeShard }
+    └─BatchProject { exprs: [count] }
+      └─BatchHashAgg { group_key: [a.k1, a.k2], aggs: [count] }
+        └─BatchExchange { order: [], dist: HashShard(a.k1, a.k2) }
+          └─BatchScan { table: a, columns: [a.k1, a.k2], distribution: SomeShard }
   stream_plan: |-
     StreamMaterialize { columns: [max_num, ak1k2.k1(hidden), ak1k2.k2(hidden)], stream_key: [ak1k2.k1, ak1k2.k2], pk_columns: [ak1k2.k1, ak1k2.k2], pk_conflict: NoCheck }
     └─StreamProject { exprs: [count, ak1k2.k1, ak1k2.k2] }

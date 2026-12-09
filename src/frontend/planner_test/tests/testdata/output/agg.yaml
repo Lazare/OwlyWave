@@ -1471,12 +1471,11 @@
         sq_1.col_2;
   batch_plan: |-
     BatchExchange { order: [], dist: Single }
-    └─BatchProject { exprs: [max(max(internal_last_seen_value(lineitem.l_commitdate)))] }
-      └─BatchHashAgg { group_key: [internal_last_seen_value(lineitem.l_commitdate)], aggs: [max(max(internal_last_seen_value(lineitem.l_commitdate)))] }
-        └─BatchExchange { order: [], dist: HashShard(internal_last_seen_value(lineitem.l_commitdate)) }
-          └─BatchHashAgg { group_key: [internal_last_seen_value(lineitem.l_commitdate)], aggs: [max(internal_last_seen_value(lineitem.l_commitdate))] }
-            └─BatchSortAgg { group_key: [lineitem.l_orderkey], aggs: [internal_last_seen_value(lineitem.l_commitdate)] }
-              └─BatchScan { table: lineitem, columns: [lineitem.l_orderkey, lineitem.l_commitdate], distribution: UpstreamHashShard(lineitem.l_orderkey) }
+    └─BatchProject { exprs: [max(max(lineitem.l_commitdate))] }
+      └─BatchHashAgg { group_key: [lineitem.l_commitdate], aggs: [max(max(lineitem.l_commitdate))] }
+        └─BatchExchange { order: [], dist: HashShard(lineitem.l_commitdate) }
+          └─BatchHashAgg { group_key: [lineitem.l_commitdate], aggs: [max(lineitem.l_commitdate)] }
+            └─BatchScan { table: lineitem, columns: [lineitem.l_commitdate], distribution: SomeShard }
   stream_plan: |-
     StreamMaterialize { columns: [col_0, lineitem.l_commitdate(hidden)], stream_key: [lineitem.l_commitdate], pk_columns: [lineitem.l_commitdate], pk_conflict: NoCheck }
     └─StreamProject { exprs: [max(max(lineitem.l_commitdate)), lineitem.l_commitdate] }
@@ -1831,9 +1830,8 @@
     SELECT count(*) FROM t group by a, id, b;
   batch_plan: |-
     BatchExchange { order: [], dist: Single }
-    └─BatchProject { exprs: [count] }
-      └─BatchSortAgg { group_key: [t.id], aggs: [count] }
-        └─BatchScan { table: t, columns: [t.id], distribution: UpstreamHashShard(t.id) }
+    └─BatchProject { exprs: [1:Int64] }
+      └─BatchScan { table: t, columns: [], distribution: SomeShard }
   stream_plan: |-
     StreamMaterialize { columns: [count, t.id(hidden)], stream_key: [t.id], pk_columns: [t.id], pk_conflict: NoCheck }
     └─StreamProject { exprs: [1:Int64, t.id] }
