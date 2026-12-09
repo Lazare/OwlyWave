@@ -252,6 +252,16 @@ static SIMPLE_UNNESTING: LazyLock<OptimizationStage> = LazyLock::new(|| {
 // planner/batch-lag-duplicate-detection
 // planner/lateral-table-functions-and-key-self-joins
 // planner/union-join-factoring
+// `batch_factor_union_join`: rule `CommonJoinOverUnionRule`.
+static BATCH_FACTOR_UNION_JOIN: LazyLock<OptimizationStage> = LazyLock::new(|| {
+    OptimizationStage::new(
+        "Factor Union Join For Batch",
+        vec![CommonJoinOverUnionRule::create()],
+        // Bottom-up: the branches of a union are reduced before the union is looked at.
+        ApplyOrder::BottomUp,
+    )
+});
+
 // planner/union-scans-merge-and-share
 // planner/batch-inner-join-to-semi-join
 // planner/batch-join-keys-not-null
@@ -552,6 +562,15 @@ static STREAM_PRUNE_EMPTY_RELATION: LazyLock<OptimizationStage> = LazyLock::new(
 // planner/null-join-keys
 // planner/narrow-value-aggregates
 // planner/union-join-factoring
+static STREAM_FACTOR_UNION_JOIN: LazyLock<OptimizationStage> = LazyLock::new(|| {
+    OptimizationStage::new(
+        "Factor Union Join For Stream",
+        vec![CommonJoinOverUnionRule::create()],
+        // Bottom-up: the branches of a union are reduced before the union is looked at.
+        ApplyOrder::BottomUp,
+    )
+});
+
 // planner/repeated-lookup-merge
 static STREAM_MERGE_REPEATED_LOOKUPS: LazyLock<OptimizationStage> = LazyLock::new(|| {
     OptimizationStage::new(
@@ -1000,6 +1019,24 @@ impl LogicalOptimizer {
 
         // planner/lookups-under-dedup
         // planner/union-join-factoring
+        // Join once, above a union, the table that several of its branches join on the same
+        // columns. The per-branch conditions that the rule leaves around the single join are
+        // then pushed down and simplified: in a branch, the number of the branch is a constant.
+        if ctx.session_ctx().config().streaming_factor_union_join()
+            && !ctx.is_stream_prune_baseline()
+        {
+            let applied_before = ctx.total_rule_applied();
+            plan = plan.optimize_by_rules(&STREAM_FACTOR_UNION_JOIN)?;
+            let applied = ctx.total_rule_applied() - applied_before;
+            if applied > 0 {
+                ctx.add_stream_prune_rule_applied(applied);
+                plan = Self::predicate_pushdown(plan, explain_trace, &ctx);
+                plan = plan.optimize_by_rules(&STREAM_PRUNE_EMPTY_RELATION)?;
+                plan = Self::column_pruning(plan, explain_trace, &ctx);
+                plan = plan.optimize_by_rules(&PROJECT_REMOVE)?;
+            }
+        }
+
         // planner/lateral-table-functions-and-key-self-joins
         // planner/group-key-star-joins
         // planner/status-ladder-case
@@ -1012,6 +1049,8 @@ impl LogicalOptimizer {
         // planner/prune-null-union-branches
         // planner/reduce-group-keys
         // planner/union-join-factoring
+        crate::optimizer::rule::diagnose_repeated_reads(&plan);
+
         plan = plan.optimize_by_rules(&CONSTANT_OUTPUT_REMOVE)?;
         plan = plan.optimize_by_rules(&PROJECT_REMOVE)?;
 
@@ -1093,12 +1132,18 @@ impl LogicalOptimizer {
         // still as written, and the filters are next to the scans. The filters that a rewrite
         // leaves above are pushed down again, so that join ordering finds them where it expects.
         // planner/union-join-factoring
+        // - `batch_factor_union_join`: the relation that several branches of a `UNION ALL` join
+        //   on the same columns is joined once above the union (`CommonJoinOverUnionRule`).
         // planner/lateral-table-functions-and-key-self-joins
         // planner/union-scans-merge-and-share
         // planner/group-key-star-joins
         // planner/lateral-table-functions-and-key-self-joins
         let batch_stages: &[(bool, &LazyLock<OptimizationStage>)] = &[
             // planner/union-join-factoring
+            (
+                ctx.session_ctx().config().batch_factor_union_join(),
+                &BATCH_FACTOR_UNION_JOIN,
+            ),
             // planner/lateral-table-functions-and-key-self-joins
             // planner/union-scans-merge-and-share
             // planner/group-key-star-joins

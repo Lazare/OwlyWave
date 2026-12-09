@@ -299,6 +299,12 @@ pub struct SessionConfig {
 
     // planner/lookups-under-dedup
     // planner/union-join-factoring
+    /// In the plan of a new streaming job, join once, above a `UNION ALL`, the table that several
+    /// of its branches join on the same columns: the table is scanned once and its join state is
+    /// kept once. Defaults to false.
+    #[parameter(default = false, flags = "SESSION_INIT")]
+    streaming_factor_union_join: bool,
+
     // planner/subquery-unnesting
     // planner/batch-column-facts-and-unique-keys
     // planner/batch-lag-duplicate-detection
@@ -306,6 +312,11 @@ pub struct SessionConfig {
     // planner/lateral-table-functions-and-key-self-joins
     // planner/group-key-star-joins
     // planner/union-join-factoring
+    /// In a batch query, join once, above a `UNION ALL`, the relation that several of its branches
+    /// join on the same columns: the relation is read once. Defaults to false.
+    #[parameter(default = false, flags = "SESSION_INIT")]
+    batch_factor_union_join: bool,
+
     // planner/union-scans-merge-and-share
     // planner/batch-cost-based-join-ordering-and-cardinality-feedback
     // planner/union-scans-merge-and-share
