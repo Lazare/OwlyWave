@@ -452,6 +452,9 @@ pub(crate) fn gen_create_mv_graph(
             || config.streaming_reduce_outer_joins()
             // planner/covered-outer-joins
             // planner/null-contradictions-and-in-lists
+            // Rules `NullContradictionRule` and `InListCoalesceSimplifyRule`.
+            || config.streaming_fold_null_contradictions()
+            || config.streaming_simplify_in_lists_and_coalesce()
             // planner/inline-values-join
             // Rule `ValuesJoinInlineRule`.
             || config.streaming_inline_values_join()
@@ -481,6 +484,9 @@ pub(crate) fn gen_create_mv_graph(
             // `LogicalUnion::to_stream_with_dist_required`.
             || config.streaming_distributed_union()
             // planner/null-contradictions-and-in-lists
+            // Rules `NullContradictionRule` and `InListCoalesceSimplifyRule`.
+            || config.streaming_fold_null_contradictions()
+            || config.streaming_simplify_in_lists_and_coalesce()
             // planner/push-filters-below-group-topn
             // planner/narrow-value-aggregates
             || config.streaming_narrow_values_through_filters()
