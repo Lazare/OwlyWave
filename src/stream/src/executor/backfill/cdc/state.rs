@@ -139,14 +139,26 @@ impl<S: StateStore> CdcBackfillState<S> {
 
         match self.state_table.get_row(row::once(split_id)).await? {
             Some(prev_row) => {
-                self.state_table
-                    .update(prev_row, self.cached_state.as_slice());
+                // Do not write an unchanged state. With selective barriers, the fragment may
+                // have slept since the last commit: its state table can only jump to the epoch
+                // of the barrier that wakes it up if nothing was written meanwhile.
+                if prev_row.as_inner() != self.cached_state.as_slice() {
+                    self.state_table
+                        .update(prev_row, self.cached_state.as_slice());
+                }
             }
             None => {
                 self.state_table.insert(self.cached_state.as_slice());
             }
         }
         Ok(())
+    }
+
+    /// Whether the barrier of `new_epoch` wakes the fragment up after it slept (selective
+    /// barriers): the state table then skips epochs, which it only accepts if the state was not
+    /// modified since the last commit.
+    pub fn commit_skips_epochs(&self, new_epoch: EpochPair) -> bool {
+        self.state_table.commit_skips_epochs(new_epoch)
     }
 
     /// Persist the state to storage
