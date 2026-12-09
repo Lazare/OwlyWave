@@ -190,8 +190,17 @@
   sql: |
     select count(*) from (select grp, name from d union select dim_id, label from f) u;
   batch_plan: |-
-    BatchSimpleAgg { aggs: [count] }
-    └─BatchValues { rows: [[]] }
+    BatchSimpleAgg { aggs: [sum0(count)] }
+    └─BatchExchange { order: [], dist: Single }
+      └─BatchSimpleAgg { aggs: [count] }
+        └─BatchHashAgg { group_key: [d.grp, d.name], aggs: [] }
+          └─BatchExchange { order: [], dist: HashShard(d.grp, d.name) }
+            └─BatchUnion { all: true }
+              ├─BatchExchange { order: [], dist: Single }
+              │ └─BatchProject { exprs: [d.grp, d.name] }
+              │   └─BatchScan { table: d, columns: [d.name, d.grp], distribution: SomeShard }
+              └─BatchExchange { order: [], dist: Single }
+                └─BatchScan { table: f, columns: [f.dim_id, f.label], distribution: SomeShard }
 - name: kept - count of one column over a union without all of two columns
   before:
   - setup
@@ -201,13 +210,14 @@
     BatchSimpleAgg { aggs: [sum0(count(d.grp))] }
     └─BatchExchange { order: [], dist: Single }
       └─BatchSimpleAgg { aggs: [count(d.grp)] }
-        └─BatchHashAgg { group_key: [d.grp], aggs: [] }
-          └─BatchExchange { order: [], dist: HashShard(d.grp) }
+        └─BatchHashAgg { group_key: [d.grp, d.name], aggs: [] }
+          └─BatchExchange { order: [], dist: HashShard(d.grp, d.name) }
             └─BatchUnion { all: true }
               ├─BatchExchange { order: [], dist: Single }
-              │ └─BatchScan { table: d, columns: [d.grp], distribution: SomeShard }
+              │ └─BatchProject { exprs: [d.grp, d.name] }
+              │   └─BatchScan { table: d, columns: [d.name, d.grp], distribution: SomeShard }
               └─BatchExchange { order: [], dist: Single }
-                └─BatchScan { table: f, columns: [f.dim_id], distribution: SomeShard }
+                └─BatchScan { table: f, columns: [f.dim_id, f.label], distribution: SomeShard }
 - name: kept - left join to a union without all on one of its two columns
   before:
   - setup
@@ -215,7 +225,18 @@
     select f.id, f.amt from f left join (select id, name from d union select dim_id, label from f) u on f.dim_id = u.id;
   batch_plan: |-
     BatchExchange { order: [], dist: Single }
-    └─BatchScan { table: f, columns: [f.id, f.amt], distribution: UpstreamHashShard(f.id) }
+    └─BatchHashJoin { type: LeftOuter, predicate: f.dim_id = d.id, output: [f.id, f.amt] }
+      ├─BatchExchange { order: [], dist: HashShard(f.dim_id) }
+      │ └─BatchScan { table: f, columns: [f.id, f.dim_id, f.amt], distribution: UpstreamHashShard(f.id) }
+      └─BatchExchange { order: [], dist: HashShard(d.id) }
+        └─BatchProject { exprs: [d.id] }
+          └─BatchHashAgg { group_key: [d.id, d.name], aggs: [] }
+            └─BatchExchange { order: [], dist: HashShard(d.id, d.name) }
+              └─BatchUnion { all: true }
+                ├─BatchExchange { order: [], dist: Single }
+                │ └─BatchScan { table: d, columns: [d.id, d.name], distribution: UpstreamHashShard(d.id) }
+                └─BatchExchange { order: [], dist: Single }
+                  └─BatchScan { table: f, columns: [f.dim_id, f.label], distribution: SomeShard }
 - name: kept - left join to a union all
   before:
   - setup

@@ -390,6 +390,31 @@ pub struct SessionConfig {
     batch_merge_union_scans: bool,
 
     // planner/batch-cost-based-join-ordering-and-cardinality-feedback
+    /// Order the inner joins of a batch query by the estimated number of rows of the tables (from
+    /// the storage statistics) and of the intermediate results, instead of the heuristic order. A
+    /// join whose inputs are not all covered by statistics keeps the heuristic order. Defaults to
+    /// false.
+    #[parameter(default = false, flags = "SESSION_INIT")]
+    batch_cost_based_join_ordering: bool,
+
+    /// Cardinality feedback of batch queries: count the rows output by the scans, filters, joins
+    /// and aggregations of each batch query, and keep, in the memory of the frontend, how they
+    /// compare with the estimates of the planner, by fingerprint of the sub-plan (system view
+    /// `rw_catalog.rw_batch_cardinality_feedback`). It only observes: the plans do not change.
+    /// Defaults to false.
+    #[parameter(default = false, flags = "SESSION_INIT")]
+    batch_cardinality_feedback: bool,
+
+    /// Cardinality feedback learning of batch queries: keep the ratios measured by the
+    /// cardinality feedback (filter selectivity, groups per input row of an aggregation, join
+    /// output per row of its larger input) by sub-plan, and use them in the estimates of the
+    /// cost-based join ordering (`batch_cost_based_join_ordering`) and in the limit of the top-n
+    /// per group (`batch_over_window_to_topn`) instead of fixed guesses. Batch queries are observed
+    /// as with `batch_cardinality_feedback`. A plan changes only when the learned estimates make
+    /// it clearly cheaper. Defaults to false.
+    #[parameter(default = false, flags = "SESSION_INIT")]
+    batch_cardinality_feedback_learning: bool,
+
     // planner/union-scans-merge-and-share
     /// In the plan of a new streaming job, read once the table that several branches of a
     /// `UNION ALL` read, each with its own filter and projection: one scan, one copy of each row
@@ -554,6 +579,14 @@ pub struct SessionConfig {
     // planner/batch-join-keys-not-null
     // planner/batch-date-range-predicates
     // planner/batch-cost-based-join-ordering-and-cardinality-feedback
+    /// In a batch query whose inner joins are ordered by cost (`batch_cost_based_join_ordering`),
+    /// also place the semi and anti joins above them: push one into the input of the inner joins
+    /// whose columns it tests, or join a semi join whose other side is unique on the compared
+    /// columns as one more inner join, when the estimates say that it costs less. Defaults to
+    /// false.
+    #[parameter(default = false, flags = "SESSION_INIT")]
+    batch_semi_join_ordering: bool,
+
     // planner/streaming-distributed-union
     // planner/streaming-distributed-union-widen-key
     // planner/preserve-materialized-view-key

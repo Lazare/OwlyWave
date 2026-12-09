@@ -108,7 +108,7 @@ impl<C: ConventionMarker> OptimizationStage<C> {
 }
 
 use std::collections::{HashMap, HashSet};
-use std::sync::LazyLock;
+use std::sync::{Arc, LazyLock};
 
 use risingwave_common::id::ObjectId;
 use risingwave_pb::common::PbObjectType;
@@ -320,6 +320,17 @@ static BATCH_MERGE_REPEATED_LOOKUPS: LazyLock<OptimizationStage> = LazyLock::new
 });
 
 // planner/batch-cost-based-join-ordering-and-cardinality-feedback
+// Rules `CostBasedJoinSidesRule` and `CostBasedJoinOrderingRule` (`batch_cost_based_join_ordering`)
+// are built for each query (they are given the columns that the plan reads); the rule
+// `CostBasedOuterJoinSidesRule` runs after the column pruning.
+static BATCH_COST_BASED_OUTER_JOIN_SIDES: LazyLock<OptimizationStage> = LazyLock::new(|| {
+    OptimizationStage::new(
+        "Cost-Based Outer Join Sides For Batch",
+        vec![CostBasedOuterJoinSidesRule::create()],
+        ApplyOrder::TopDown,
+    )
+});
+
 // planner/batch-lag-duplicate-detection
 // Rule `LagDuplicatesRule` (`batch_rewrite_lag_duplicates`).
 static BATCH_REWRITE_LAG_DUPLICATES: LazyLock<OptimizationStage> = LazyLock::new(|| {
@@ -359,6 +370,16 @@ static BATCH_MERGE_UNION_SCANS: LazyLock<OptimizationStage> = LazyLock::new(|| {
 // planner/batch-join-keys-not-null
 // planner/batch-date-range-predicates
 // planner/batch-cost-based-join-ordering-and-cardinality-feedback
+// Rule `SemiJoinPlacementRule` (`batch_semi_join_ordering`): bottom-up, so that a semi join
+// stacked over another one sees the inner joins that the lower one was pushed into.
+static BATCH_SEMI_JOIN_PLACEMENT: LazyLock<OptimizationStage> = LazyLock::new(|| {
+    OptimizationStage::new(
+        "Semi Join Placement For Batch",
+        vec![SemiJoinPlacementRule::create()],
+        ApplyOrder::BottomUp,
+    )
+});
+
 // planner/union-scans-merge-and-share
 // Rule `UnionScanMergeRule` (`streaming_merge_union_scans`).
 static STREAM_MERGE_UNION_SCANS: LazyLock<OptimizationStage> = LazyLock::new(|| {
@@ -1650,6 +1671,38 @@ impl LogicalOptimizer {
             // their relevant joins.
             plan = plan.optimize_by_rules(&TO_MULTI_JOIN)?;
 
+            // Cost-based join ordering (`batch_cost_based_join_ordering`): order the inner joins
+            // by the estimated rows of the tables and of the intermediate results. A multi-join
+            // without estimates for all its inputs gets the left-deep heuristic order, as below,
+            // and a two-way join without estimates is kept as it is.
+            if plan
+                .ctx()
+                .session_ctx()
+                .config()
+                .batch_cost_based_join_ordering()
+            {
+                // Semi and anti joins placed by the cost-based ordering
+                // (`batch_semi_join_ordering`): pushed into an input of the inner joins below
+                // them, or merged as one more inner join, before the inner joins are ordered.
+                if plan.ctx().session_ctx().config().batch_semi_join_ordering() {
+                    plan = plan.optimize_by_rules(&BATCH_SEMI_JOIN_PLACEMENT)?;
+                }
+                // The columns that the plan reads, for the widths of the inputs of the joins:
+                // the scans still read all the columns of their tables at this point.
+                let required = Arc::new(required_output_columns(&plan));
+                plan = plan.optimize_by_rules(&OptimizationStage::new(
+                    "Cost-Based Join Sides For Batch",
+                    vec![CostBasedJoinSidesRule::create(required)],
+                    ApplyOrder::TopDown,
+                ))?;
+                let required = Arc::new(required_output_columns(&plan));
+                plan = plan.optimize_by_rules(&OptimizationStage::new(
+                    "Cost-Based Join Ordering For Batch",
+                    vec![CostBasedJoinOrderingRule::create(required)],
+                    ApplyOrder::TopDown,
+                ))?;
+            }
+
             // Reorder multijoin into left-deep join tree.
             plan = plan.optimize_by_rules(&LEFT_DEEP_JOIN_ORDERING)?;
         }
@@ -1719,6 +1772,13 @@ impl LogicalOptimizer {
         plan = plan.optimize_by_rules(&SIMPLIFY_AGG)?;
 
         plan = plan.optimize_by_rules(&JOIN_COMMUTE)?;
+
+        // Cost-based sides of the outer, semi and anti joins (`batch_cost_based_join_ordering`):
+        // after the column pruning, which leaves in the inputs only the columns that are read,
+        // and after `JOIN_COMMUTE`, which would turn a right join back into a left one.
+        if ctx.session_ctx().config().batch_cost_based_join_ordering() {
+            plan = plan.optimize_by_rules(&BATCH_COST_BASED_OUTER_JOIN_SIDES)?;
+        }
 
         plan = plan.optimize_by_rules(&TOP_N_TO_VECTOR_SEARCH)?;
 

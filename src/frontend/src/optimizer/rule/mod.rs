@@ -238,10 +238,16 @@ pub use null_key_join_rule::*;
 mod lag_duplicates_rule;
 pub use lag_duplicates_rule::*;
 // planner/batch-cost-based-join-ordering-and-cardinality-feedback
+// Cost-based ordering of the inner joins of batch queries (`batch_cost_based_join_ordering`).
+mod cost_based_join_ordering_rule;
+pub use cost_based_join_ordering_rule::*;
 // planner/batch-inner-join-to-semi-join
 // planner/batch-join-keys-not-null
 // planner/batch-date-range-predicates
 // planner/batch-cost-based-join-ordering-and-cardinality-feedback
+// Semi and anti joins placed by the cost-based ordering (`batch_semi_join_ordering`).
+mod semi_join_placement_rule;
+pub use semi_join_placement_rule::*;
 // planner/union-scans-merge-and-share
 // Rule `UnionScanMergeRule` (`streaming_merge_union_scans`).
 mod union_scan_merge_rule;
@@ -460,10 +466,14 @@ macro_rules! for_all_rules {
             // planner/batch-lag-duplicate-detection
             , { LagDuplicatesRule }
             // planner/batch-cost-based-join-ordering-and-cardinality-feedback
+            , { CostBasedJoinOrderingRule }
+            , { CostBasedJoinSidesRule }
+            , { CostBasedOuterJoinSidesRule }
             // planner/batch-inner-join-to-semi-join
             // planner/batch-join-keys-not-null
             // planner/batch-date-range-predicates
             // planner/batch-cost-based-join-ordering-and-cardinality-feedback
+            , { SemiJoinPlacementRule }
             // planner/union-scans-merge-and-share
             , { UnionScanMergeRule }
             // planner/shared-subplans-and-stacked-aggregations

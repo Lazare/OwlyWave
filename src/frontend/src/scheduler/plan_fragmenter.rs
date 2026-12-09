@@ -349,6 +349,9 @@ pub struct Query {
     /// Query id should always be unique.
     pub query_id: QueryId,
     pub stage_graph: StageGraph,
+    /// The operators counted by the cardinality feedback (`batch_cardinality_feedback`), if any.
+    pub cardinality_feedback:
+        Option<std::sync::Arc<crate::scheduler::cardinality_feedback::QueryCardinalityFeedback>>,
     /// `batch_spill_on_memory_wait`: on the compute nodes, an operator that cannot spill and
     /// waits for memory asks the spillable operators of the query to spill.
     pub spill_on_memory_wait: bool,
@@ -1235,6 +1238,7 @@ impl BatchPlanFragmenter {
         Ok(Query {
             query_id: self.query_id,
             stage_graph: new_stage_graph,
+            cardinality_feedback: None,
             spill_on_memory_wait: false,
             compact_shuffle_output: false,
             exchange_buffer_max_bytes: 0,
