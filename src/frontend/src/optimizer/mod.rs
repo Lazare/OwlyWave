@@ -864,13 +864,21 @@ impl LogicalPlanRoot {
                     .unwrap();
                 optimized_plan.out_fields =
                     out_col_change.rewrite_bitset(&optimized_plan.out_fields);
+
+                // planner/stream-key-reduction
                 let mut plan = plan.to_stream_with_dist_required(
                     &optimized_plan.required_dist,
                     &mut ToStreamContext::new_with_backfill_type(
                         emit_on_window_close,
                         backfill_type,
                     ),
+                    // planner/join-stream-key-constant-side
                 )?;
+                                    // planner/join-stream-key-constant-side
+                    // planner/join-stream-key-constant-side
+                        // planner/stream-key-reduction
+                    // planner/covered-outer-joins
+                    // planner/stream-key-reduction
                 plan = stream_enforce_eowc_requirement(ctx.clone(), plan, emit_on_window_close)?;
                 optimized_plan.into_phase(plan)
             }

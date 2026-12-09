@@ -18,6 +18,8 @@ use std::ops::Deref;
 use fixedbitset::FixedBitSet;
 use itertools::{EitherOrBoth, Itertools};
 use pretty_xmlish::{Pretty, XmlNode};
+// planner/correctness-fixes
+// planner/locality-backfill-rules
 use risingwave_expr::bail;
 use risingwave_pb::expr::expr_node::PbType;
 use risingwave_pb::plan_common::{AsOfJoinDesc, JoinType, PbAsOfJoinInequalityType};
@@ -554,6 +556,10 @@ impl LogicalJoin {
             && self.dynamic_filter_candidate(self.on()).is_some()
     }
 }
+
+// planner/locality-backfill-rules
+
+// planner/broadcast-small-join-side-and-cross-joins
 
 impl PlanTreeNodeBinary<Logical> for LogicalJoin {
     fn left(&self) -> PlanRef {
