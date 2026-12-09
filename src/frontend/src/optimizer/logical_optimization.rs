@@ -247,6 +247,17 @@ static SIMPLE_UNNESTING: LazyLock<OptimizationStage> = LazyLock::new(|| {
 // planner/subquery-unnesting
 // planner/subquery-agg-left-join
 // planner/narrow-join-inputs
+// Rule `NarrowJoinInputsRule` (`streaming_narrow_join_inputs`): after the last projection
+// transposes (`JoinProjectTransposeRule` would pull the new projections above the joins again).
+// Top-down, so that a field pushed below a join reaches the joins below it.
+static STREAM_NARROW_JOIN_INPUTS: LazyLock<OptimizationStage> = LazyLock::new(|| {
+    OptimizationStage::new(
+        "Narrow Join Inputs",
+        vec![NarrowJoinInputsRule::create()],
+        ApplyOrder::TopDown,
+    )
+});
+
 // planner/batch-column-facts-and-unique-keys
 // planner/batch-cost-based-join-ordering-and-cardinality-feedback
 // planner/batch-lag-duplicate-detection
@@ -898,6 +909,14 @@ impl LogicalOptimizer {
         // planner/union-join-factoring
         plan = plan.optimize_by_rules(&CONSTANT_OUTPUT_REMOVE)?;
         plan = plan.optimize_by_rules(&PROJECT_REMOVE)?;
+
+        if ctx.session_ctx().config().streaming_narrow_join_inputs()
+            && !ctx.is_stream_prune_baseline()
+        {
+            let applied_before = ctx.total_rule_applied();
+            plan = plan.optimize_by_rules(&STREAM_NARROW_JOIN_INPUTS)?;
+            ctx.add_stream_prune_rule_applied(ctx.total_rule_applied() - applied_before);
+        }
 
         plan = plan.optimize_by_rules(&COMMON_SUB_EXPR_EXTRACT)?;
 
