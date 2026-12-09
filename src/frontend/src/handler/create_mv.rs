@@ -412,6 +412,8 @@ pub(crate) fn gen_create_mv_graph(
             // planner/streaming-distributed-union
             // planner/null-contradictions-and-in-lists
             // planner/push-filters-below-group-topn
+            // Filters on group columns below a top-n per group, narrowing through filters.
+            || config.streaming_push_filters_below_group_topn()
             // planner/narrow-value-aggregates
             // planner/extended-unique-keys
     };
