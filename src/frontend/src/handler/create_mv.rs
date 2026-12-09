@@ -391,6 +391,9 @@ pub(crate) fn gen_create_mv_graph(
             // planner/union-scans-merge-and-share
             // planner/shared-subplans-and-stacked-aggregations
             // planner/lateral-table-functions-and-key-self-joins
+            || config.streaming_unnest_lateral_functions()
+            // Rule `SelfAggregateJoinRule`, extended form.
+            || config.streaming_fold_key_self_join()
             // planner/group-key-star-joins
             // planner/union-scans-merge-and-share
             // planner/status-ladder-case
