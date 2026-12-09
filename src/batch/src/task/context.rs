@@ -25,11 +25,12 @@ use risingwave_connector::source::monitor::SourceMetrics;
 use risingwave_dml::dml_manager::DmlManagerRef;
 use risingwave_rpc_client::ComputeClientPoolRef;
 use risingwave_storage::StateStoreImpl;
+use risingwave_storage::hummock::TaskScanReads;
 
 use crate::error::Result;
 use crate::monitor::{BatchMetrics, BatchMetricsInner, BatchSpillMetrics};
 use crate::task::query_memory::{ExecutorMemory, QueryMemory};
-use crate::task::{BatchEnvironment, TaskOutput, TaskOutputId};
+use crate::task::{BatchEnvironment, MISSING_TASK_WAIT, TaskId, TaskOutput, TaskOutputId};
 use crate::worker_manager::worker_node_manager::WorkerNodeManagerRef;
 
 /// Context for batch task execution.
@@ -40,6 +41,12 @@ pub trait BatchTaskContext: Send + Sync + 'static {
     ///
     /// Returns error if the task of `task_output_id` doesn't run in same worker as current task.
     fn get_task_output(&self, task_output_id: TaskOutputId) -> Result<TaskOutput>;
+
+    /// Waits, for a bounded time, until the task `task_id` exists on this node: a consumer may
+    /// ask for the output of a task that the frontend creates later (`batch_phased_stages`).
+    fn wait_for_local_task(&self, _task_id: &TaskId) -> futures::future::BoxFuture<'static, ()> {
+        Box::pin(async {})
+    }
 
     /// Get system catalog reader, used to read system table.
     fn catalog_reader(&self) -> SysCatalogReaderRef;
@@ -89,6 +96,28 @@ pub trait BatchTaskContext: Send + Sync + 'static {
 
     /// Get metrics reader for reading channel delta stats and other metrics.
     fn metrics_reader(&self) -> Arc<dyn MetricsReader>;
+
+    /// How the task sends its output to its consumers.
+    fn exchange_settings(&self) -> ExchangeSettings {
+        ExchangeSettings::default()
+    }
+
+    /// The table scans of the task, held back while the consumers of the task do not read its
+    /// output. `None` when the task does not hold its scans back.
+    fn scan_reads(&self) -> Option<Arc<TaskScanReads>> {
+        None
+    }
+}
+
+/// How a task sends its output, from the session variables of its query.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ExchangeSettings {
+    /// `batch_compact_shuffle_output`: a hash shuffle copies the rows of each output into chunks
+    /// of their own instead of sending each output the whole chunk with a visibility.
+    pub compact_shuffle: bool,
+    /// `batch_exchange_buffer_max_mb`, in bytes: the bytes that the output channels of the task
+    /// may hold at most, 0 for no bound beyond their number of chunks.
+    pub buffer_limit_bytes: u64,
 }
 
 /// Batch task context on compute node.
@@ -102,6 +131,11 @@ pub struct ComputeNodeContext {
 
     /// The memory of the query that the task belongs to. `None` in tests.
     query_memory: Option<Arc<QueryMemory>>,
+
+    exchange_settings: ExchangeSettings,
+
+    /// The table scans of the task.
+    scan_reads: Arc<TaskScanReads>,
 }
 
 impl BatchTaskContext for ComputeNodeContext {
@@ -109,6 +143,16 @@ impl BatchTaskContext for ComputeNodeContext {
         self.env
             .task_manager()
             .take_output(&task_output_id.to_prost())
+    }
+
+    fn wait_for_local_task(&self, task_id: &TaskId) -> futures::future::BoxFuture<'static, ()> {
+        let task_manager = self.env.task_manager();
+        let task_id = task_id.clone();
+        Box::pin(async move {
+            task_manager
+                .wait_for_task(&task_id, MISSING_TASK_WAIT)
+                .await
+        })
     }
 
     fn catalog_reader(&self) -> SysCatalogReaderRef {
@@ -164,9 +208,9 @@ impl BatchTaskContext for ComputeNodeContext {
 
     fn create_executor_memory(&self, executor_id: &str) -> ExecutorMemory {
         match &self.query_memory {
-            Some(query_memory) => {
-                query_memory.executor_memory(MemoryContext::root(TrAdderAtomic::new(0), u64::MAX))
-            }
+            Some(query_memory) => query_memory
+                .executor_memory(MemoryContext::root(TrAdderAtomic::new(0), u64::MAX))
+                .with_identity(executor_id),
             None => ExecutorMemory::unmanaged(self.create_executor_mem_context(executor_id)),
         }
     }
@@ -182,6 +226,14 @@ impl BatchTaskContext for ComputeNodeContext {
     fn metrics_reader(&self) -> Arc<dyn MetricsReader> {
         unimplemented!("metrics_reader not supported in compute node context")
     }
+
+    fn exchange_settings(&self) -> ExchangeSettings {
+        self.exchange_settings
+    }
+
+    fn scan_reads(&self) -> Option<Arc<TaskScanReads>> {
+        Some(self.scan_reads.clone())
+    }
 }
 
 impl ComputeNodeContext {
@@ -191,19 +243,27 @@ impl ComputeNodeContext {
             batch_metrics: BatchMetricsInner::for_test(),
             mem_context: MemoryContext::none(),
             query_memory: None,
+            exchange_settings: ExchangeSettings::default(),
+            scan_reads: Default::default(),
         })
     }
 
     /// Creates the context of a task of the given query, which runs
     /// `spillable_operator_instances` spillable operators in total (0 if unknown).
+    /// see [`CardinalityCounters::for_plan`]. `spill_on_memory_wait`: `batch_spill_on_memory_wait`
+    /// of the query.
     pub fn create(
         env: BatchEnvironment,
         query_id: &str,
         spillable_operator_instances: u32,
+        spill_on_memory_wait: bool,
+        exchange_settings: ExchangeSettings,
     ) -> Arc<dyn BatchTaskContext> {
-        let query_memory = env
-            .task_manager()
-            .query_memory(query_id, spillable_operator_instances);
+        let query_memory = env.task_manager().query_memory(
+            query_id,
+            spillable_operator_instances,
+            spill_on_memory_wait,
+        );
         let mem_context = query_memory.context();
         let batch_metrics = Arc::new(BatchMetricsInner::new(
             env.task_manager().metrics(),
@@ -215,6 +275,8 @@ impl ComputeNodeContext {
             batch_metrics,
             mem_context,
             query_memory: Some(query_memory),
+            exchange_settings,
+            scan_reads: Default::default(),
         })
     }
 }

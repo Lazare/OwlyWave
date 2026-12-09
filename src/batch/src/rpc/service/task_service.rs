@@ -40,8 +40,8 @@ use crate::error::BatchError;
 use crate::executor::{FastInsertExecutor, inject_optional_row_id_column};
 use crate::rpc::service::exchange::GrpcExchangeWriter;
 use crate::task::{
-    BatchEnvironment, BatchManager, BatchTaskExecution, ComputeNodeContext, StateReporter,
-    TASK_STATUS_BUFFER_SIZE,
+    BatchEnvironment, BatchManager, BatchTaskExecution, ComputeNodeContext, ExchangeSettings,
+    StateReporter, TASK_STATUS_BUFFER_SIZE,
 };
 
 #[derive(Clone)]
@@ -80,6 +80,9 @@ impl TaskService for BatchServiceImpl {
             tracing_context,
             expr_context,
             spillable_operator_instances,
+            spill_on_memory_wait,
+            compact_shuffle_output,
+            exchange_buffer_max_bytes,
         } = request.into_inner();
         let task_id = task_id.expect("no task id found");
 
@@ -94,6 +97,11 @@ impl TaskService for BatchServiceImpl {
                     self.env.clone(),
                     &task_id.query_id,
                     spillable_operator_instances,
+                    spill_on_memory_wait,
+                    ExchangeSettings {
+                        compact_shuffle: compact_shuffle_output,
+                        buffer_limit_bytes: exchange_buffer_max_bytes,
+                    },
                 ),
                 state_reporter,
                 TracingContext::from_protobuf(&tracing_context),
@@ -130,10 +138,15 @@ impl TaskService for BatchServiceImpl {
         let AdmitQueryRequest {
             query_id,
             spillable_operator_instances,
+            spill_on_memory_wait,
+            extra_reservation_bytes,
         } = request.into_inner();
-        let query_memory = self
-            .mgr
-            .query_memory(&query_id, spillable_operator_instances);
+        let query_memory = self.mgr.query_memory_with_extra(
+            &query_id,
+            spillable_operator_instances,
+            spill_on_memory_wait,
+            extra_reservation_bytes,
+        );
         let (tx, rx) = tokio::sync::mpsc::channel(1);
         self.mgr.runtime().spawn(async move {
             let start = std::time::Instant::now();
@@ -300,6 +313,8 @@ impl BatchServiceImpl {
         // The local execution mode does not tell how many spillable operators the query runs:
         // only the limit of the query applies.
         let context = ComputeNodeContext::create(env.clone(), &task_id.query_id, 0);
+            false,
+            ExchangeSettings::default(),
         trace!(
             "local execute request: plan:{:?} with task id:{:?}",
             plan, task_id

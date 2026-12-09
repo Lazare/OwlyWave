@@ -46,6 +46,15 @@ message CreateTaskRequest {
   // Number of instances of spillable operators (hash agg, hash join, sort) in the whole query,
   // over all stages and tasks. Used to split the memory of the query among them. 0 if unknown.
   uint32 spillable_operator_instances = 6;
+  // `batch_spill_on_memory_wait`: an operator that cannot spill and waits for memory asks the
+  // spillable operators of the query to spill.
+  bool spill_on_memory_wait = 7;
+  // `batch_compact_shuffle_output`: a hash shuffle sends each output chunks of its own rows
+  // instead of slices of the input chunks.
+  bool compact_shuffle_output = 8;
+  // `batch_exchange_buffer_max_mb`, in bytes: the bytes that the output channels of the task may
+  // hold at most. 0: no bound beyond their number of chunks.
+  uint64 exchange_buffer_max_bytes = 9;
 }
 
 message GetBatchLimitsRequest {}
@@ -72,6 +81,11 @@ message AdmitQueryRequest {
   // Number of spillable operators (hash agg, hash join, sort) that the query runs, summed over
   // all its stages and tasks.
   uint32 spillable_operator_instances = 2;
+  // See `CreateTaskRequest.spill_on_memory_wait`.
+  bool spill_on_memory_wait = 3;
+  // `batch_admission_by_estimate`: memory reserved on top of the pool of the spillable
+  // operators, estimated from the exchange buffers and scans of the query. 0 for none.
+  uint64 extra_reservation_bytes = 4;
 }
 
 // Sent once, when the query is admitted. The stream then stays open, and the node keeps the
@@ -190,6 +204,8 @@ service TaskService {
 
 message GetDataRequest {
   batch_plan.TaskOutputId task_output_id = 1;
+  // See `ExchangeSource.wait_for_producer`. When false, a missing producer task fails at once.
+  bool wait_for_producer = 2;
 }
 
 // The structure for permit-based back-pressure.
