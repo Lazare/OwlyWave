@@ -33,6 +33,7 @@ user batch_enable_lookup_join
 user batch_enable_sort_agg
 user batch_exchange_buffer_max_mb
 user batch_expr_strict_mode
+user batch_fold_key_self_join
 user batch_hnsw_ef_search
 user batch_merge_repeated_lookups
 user batch_over_window_to_topn
@@ -49,9 +50,11 @@ user batch_semi_join_below_group_ops
 user batch_semi_join_ordering
 user batch_simplify_column_facts
 user batch_simplify_on_unique_key
+user batch_simplify_subquery_unnesting
 user batch_spill_group_topn
 user batch_spill_on_memory_wait
 user batch_streaming_unordered_group_topn
+user batch_unnest_lateral_functions
 user bypass_cluster_limits
 user bytea_output
 user cdc_source_wait_streaming_start_timeout
@@ -102,6 +105,7 @@ user streaming_enable_bushy_join
 user streaming_enable_delta_join
 user streaming_enable_unaligned_join
 user streaming_exact_not_in_without_equality
+user streaming_fold_key_self_join
 user streaming_force_filter_inside_join
 user streaming_join_encoding
 user streaming_max_parallelism
@@ -120,8 +124,10 @@ user streaming_prune_empty_relation
 user streaming_separate_consecutive_join
 user streaming_separate_sink
 user streaming_simplify_on_unique_key
+user streaming_simplify_subquery_unnesting
 user streaming_sync_log_store_buffer_size
 user streaming_sync_log_store_pause_duration_ms
+user streaming_unnest_lateral_functions
 user streaming_unsafe_allow_unmaterialized_impure_expr
 user streaming_unsafe_allow_upsert_sink_pk_mismatch
 user streaming_use_arrangement_backfill

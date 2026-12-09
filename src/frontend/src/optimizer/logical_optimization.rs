@@ -388,6 +388,56 @@ static BATCH_REWRITE_LAG_DUPLICATES: LazyLock<OptimizationStage> = LazyLock::new
 });
 
 // planner/lateral-table-functions-and-key-self-joins
+// `batch_unnest_lateral_functions`, see `STREAM_UNNEST_ARRAY_OF_FUNCTION`,
+// `STREAM_UNNEST_LATERAL_FUNCTIONS` and `STREAM_SELF_AGGREGATE_JOIN`.
+static BATCH_UNNEST_ARRAY_OF_FUNCTION: LazyLock<OptimizationStage> = LazyLock::new(|| {
+    OptimizationStage::new(
+        "Batch Unnest Array Of Lateral Function",
+        vec![UnnestArrayOfTableFunctionRule::create()],
+        ApplyOrder::TopDown,
+    )
+});
+
+static BATCH_UNNEST_LATERAL_FUNCTIONS: LazyLock<OptimizationStage> = LazyLock::new(|| {
+    OptimizationStage::new(
+        "Batch Unnest Lateral Functions",
+        vec![
+            // As above: split only when every subquery is then unnested alone.
+            ApplyOneRowJoinSplitRule::create_for_batch(LateralTableFunctionRule::create_for_batch()),
+            LateralTableFunctionRule::create_for_batch(),
+        ],
+        ApplyOrder::BottomUp,
+    )
+});
+
+static BATCH_SELF_AGGREGATE_JOIN: LazyLock<OptimizationStage> = LazyLock::new(|| {
+    OptimizationStage::new(
+        "Batch Self Aggregate Join",
+        vec![SelfAggregateJoinRule::create_for_batch()],
+        ApplyOrder::BottomUp,
+    )
+});
+
+// `batch_fold_key_self_join`: the extended form of `SelfAggregateJoinRule`, see
+// `STREAM_FOLD_KEY_SELF_JOIN`.
+static BATCH_FOLD_KEY_SELF_JOIN: LazyLock<OptimizationStage> = LazyLock::new(|| {
+    OptimizationStage::new(
+        "Batch Fold Key Self Join",
+        vec![SelfAggregateJoinRule::create_folding_for_batch(false)],
+        ApplyOrder::BottomUp,
+    )
+});
+
+// Both `batch_fold_key_self_join` and `batch_unnest_lateral_functions`: the extended form, and the
+// first form where the extended one refuses.
+static BATCH_FOLD_KEY_SELF_JOIN_WITH_FALLBACK: LazyLock<OptimizationStage> = LazyLock::new(|| {
+    OptimizationStage::new(
+        "Batch Fold Key Self Join",
+        vec![SelfAggregateJoinRule::create_folding_for_batch(true)],
+        ApplyOrder::BottomUp,
+    )
+});
+
 // planner/union-join-factoring
 // `batch_factor_union_join`: rule `CommonJoinOverUnionRule`.
 static BATCH_FACTOR_UNION_JOIN: LazyLock<OptimizationStage> = LazyLock::new(|| {
@@ -483,8 +533,62 @@ static STREAM_MERGE_STACKED_AGGS: LazyLock<OptimizationStage> = LazyLock::new(||
 });
 
 // planner/lateral-table-functions-and-key-self-joins
+// Per-row evaluation of lateral set-returning functions (`streaming_unnest_lateral_functions`):
+// `unnest(ARRAY(SELECT srf(..)))` first, from the top, before the apply of the `ARRAY(..)` is
+// evaluated per row on its own.
+static STREAM_UNNEST_ARRAY_OF_FUNCTION: LazyLock<OptimizationStage> = LazyLock::new(|| {
+    OptimizationStage::new(
+        "Stream Unnest Array Of Lateral Function",
+        vec![UnnestArrayOfTableFunctionRule::create()],
+        ApplyOrder::TopDown,
+    )
+});
+
+// A table joined back on its key with an aggregation of rows derived from itself
+// (`streaming_unnest_lateral_functions`), after the final column pruning.
+static STREAM_SELF_AGGREGATE_JOIN: LazyLock<OptimizationStage> = LazyLock::new(|| {
+    OptimizationStage::new(
+        "Stream Self Aggregate Join",
+        vec![SelfAggregateJoinRule::create()],
+        ApplyOrder::BottomUp,
+    )
+});
+
 // planner/group-key-star-joins
 // planner/lateral-table-functions-and-key-self-joins
+// `streaming_fold_key_self_join`: the extended form of `SelfAggregateJoinRule` (a shared relation
+// with a proven unique key, two stacked aggregations, `DISTINCT` aggregates), in place of
+// `STREAM_SELF_AGGREGATE_JOIN` when both variables are set.
+static STREAM_FOLD_KEY_SELF_JOIN: LazyLock<OptimizationStage> = LazyLock::new(|| {
+    OptimizationStage::new(
+        "Stream Fold Key Self Join",
+        vec![SelfAggregateJoinRule::create_folding(false)],
+        ApplyOrder::BottomUp,
+    )
+});
+
+// Both `streaming_fold_key_self_join` and `streaming_unnest_lateral_functions`: the extended
+// form, and the first form where the extended one refuses (its conditions or its cost guard), so
+// that the extended form never undoes what the first form folds.
+static STREAM_FOLD_KEY_SELF_JOIN_WITH_FALLBACK: LazyLock<OptimizationStage> = LazyLock::new(|| {
+    OptimizationStage::new(
+        "Stream Fold Key Self Join",
+        vec![SelfAggregateJoinRule::create_folding(true)],
+        ApplyOrder::BottomUp,
+    )
+});
+
+static STREAM_UNNEST_LATERAL_FUNCTIONS: LazyLock<OptimizationStage> = LazyLock::new(|| {
+    OptimizationStage::new(
+        "Stream Unnest Lateral Functions",
+        vec![
+            ApplyOneRowJoinSplitRule::create(),
+            LateralTableFunctionRule::create(),
+        ],
+        ApplyOrder::BottomUp,
+    )
+});
+
 // planner/union-scans-merge-and-share
 // Rule `UnionScanShareRule` (`streaming_share_union_scans`).
 static STREAM_SHARE_UNION_SCANS: LazyLock<OptimizationStage> = LazyLock::new(|| {
@@ -1198,6 +1302,18 @@ impl LogicalOptimizer {
             plan = plan.optimize_by_rules_until_fix_point(&STREAM_SIMPLE_UNNESTING_AGG)?;
         }
         // planner/lateral-table-functions-and-key-self-joins
+        if for_stream
+            && ctx
+                .session_ctx()
+                .config()
+                .streaming_unnest_lateral_functions()
+            && !ctx.is_stream_prune_baseline()
+        {
+            // A subquery that reads no table, only columns of the outer row through set-returning
+            // functions, is evaluated on each outer row, without the domain of the general way.
+            plan = plan.optimize_by_rules(&STREAM_UNNEST_ARRAY_OF_FUNCTION)?;
+            plan = plan.optimize_by_rules_until_fix_point(&STREAM_UNNEST_LATERAL_FUNCTIONS)?;
+        }
         // planner/subquery-unnesting
         // The same two stages for batch queries, each behind its own batch variable. In batch the
         // domain of the general way is read again from the outer side for every query.
@@ -1211,6 +1327,10 @@ impl LogicalOptimizer {
         }
         // planner/subquery-agg-left-join
         // planner/lateral-table-functions-and-key-self-joins
+        if !for_stream && ctx.session_ctx().config().batch_unnest_lateral_functions() {
+            plan = plan.optimize_by_rules(&BATCH_UNNEST_ARRAY_OF_FUNCTION)?;
+            plan = plan.optimize_by_rules_until_fix_point(&BATCH_UNNEST_LATERAL_FUNCTIONS)?;
+        }
         debug_assert!(!HasMaxOneRowApply().visit(plan.clone()));
         // Predicate push down before translate apply, because we need to calculate the domain
         // and predicate push down can reduce the size of domain.
@@ -1759,6 +1879,32 @@ impl LogicalOptimizer {
         }
 
         // planner/lateral-table-functions-and-key-self-joins
+        // A table joined back on its key with an aggregation, grouped by that key, of rows derived
+        // from itself (`streaming_unnest_lateral_functions`): the aggregation is evaluated on each
+        // row of the table, which is read once. With `streaming_fold_key_self_join`, the extended
+        // form of the rule instead: a shared relation with a proven unique key, two stacked
+        // aggregations, `DISTINCT` aggregates.
+        let fold_key_self_join = ctx.session_ctx().config().streaming_fold_key_self_join();
+        let first_form = ctx
+            .session_ctx()
+            .config()
+            .streaming_unnest_lateral_functions();
+        if (fold_key_self_join || first_form) && !ctx.is_stream_prune_baseline() {
+            let applied_before = ctx.total_rule_applied();
+            plan = plan.optimize_by_rules(match (fold_key_self_join, first_form) {
+                (true, true) => &STREAM_FOLD_KEY_SELF_JOIN_WITH_FALLBACK,
+                (true, false) => &STREAM_FOLD_KEY_SELF_JOIN,
+                _ => &STREAM_SELF_AGGREGATE_JOIN,
+            })?;
+            let applied = ctx.total_rule_applied() - applied_before;
+            if applied > 0 {
+                ctx.add_stream_prune_rule_applied(applied);
+                plan = Self::predicate_pushdown(plan, explain_trace, &ctx);
+                plan = Self::column_pruning(plan, explain_trace, &ctx);
+                plan = plan.optimize_by_rules(&PROJECT_REMOVE)?;
+            }
+        }
+
         // planner/group-key-star-joins
         // planner/status-ladder-case
         // Rule `StatusLadderCaseRule`: under a status ladder, the branches that read the same
@@ -2168,11 +2314,24 @@ impl LogicalOptimizer {
         // - `batch_factor_union_join`: the relation that several branches of a `UNION ALL` join
         //   on the same columns is joined once above the union (`CommonJoinOverUnionRule`).
         // planner/lateral-table-functions-and-key-self-joins
+        // - `batch_unnest_lateral_functions`: a table joined back on its key with an aggregation
+        //   of rows derived from itself computes the aggregation on its own rows
+        //   (`SelfAggregateJoinRule`); `batch_fold_key_self_join`: its extended form, in place of
+        //   it when both variables are set (a shared relation with a proven unique key, two
+        //   stacked aggregations, `DISTINCT` aggregates).
         // planner/union-scans-merge-and-share
         // - `batch_merge_union_scans`: the table that several branches of a `UNION ALL` read,
         //   each with its own filter and projection, is read once (`UnionScanMergeRule`).
         // planner/group-key-star-joins
         // planner/lateral-table-functions-and-key-self-joins
+        // The cost guard of `SelfAggregateJoinRule` (`batch_fold_key_self_join`,
+        // `batch_unnest_lateral_functions`) weighs the columns that the plan reads from the
+        // relation: the columns that nothing reads are pruned first.
+        if ctx.session_ctx().config().batch_fold_key_self_join()
+            || ctx.session_ctx().config().batch_unnest_lateral_functions()
+        {
+            plan = Self::column_pruning(plan, explain_trace, &ctx);
+        }
         let batch_stages: &[(bool, &LazyLock<OptimizationStage>)] = &[
             // planner/union-join-factoring
             (
@@ -2180,6 +2339,19 @@ impl LogicalOptimizer {
                 &BATCH_FACTOR_UNION_JOIN,
             ),
             // planner/lateral-table-functions-and-key-self-joins
+            (
+                ctx.session_ctx().config().batch_fold_key_self_join(),
+                if ctx.session_ctx().config().batch_unnest_lateral_functions() {
+                    &BATCH_FOLD_KEY_SELF_JOIN_WITH_FALLBACK
+                } else {
+                    &BATCH_FOLD_KEY_SELF_JOIN
+                },
+            ),
+            (
+                ctx.session_ctx().config().batch_unnest_lateral_functions()
+                    && !ctx.session_ctx().config().batch_fold_key_self_join(),
+                &BATCH_SELF_AGGREGATE_JOIN,
+            ),
             // planner/union-scans-merge-and-share
             (
                 ctx.session_ctx().config().batch_merge_union_scans(),
