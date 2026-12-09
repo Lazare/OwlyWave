@@ -26,6 +26,7 @@ VIEWS = [
     # Anti join shuffled by (k, a), then a group by k with `internal_last_seen_value(a)`.
     ('except_join', []),
     # One filter of the table and a group by k: no shuffle between the scan and the aggregation.
+    ('except_filter', ['streaming_merge_set_operation_filters']),
 ]
 # Each step overwrites every row through its primary key: (a, b) = (2, 1) is in both branches of
 # the EXCEPT, (5, 6) in the first one only.
