@@ -2426,6 +2426,60 @@ impl ToStream for LogicalJoin {
         &self,
         ctx: &mut ToStreamContext,
     ) -> Result<crate::optimizer::plan_node::StreamPlanRef> {
+        // Fork: a long chain of joins converts its sides recursively, through the filters and
+        // projections between the joins: the conversion runs on a stack that grows as needed.
+        use risingwave_common::util::recursive::{Recurse, tracker};
+        tracker!().recurse(|_| self.to_stream_inner(ctx))
+    }
+
+    fn logical_rewrite_for_stream(
+        &self,
+        ctx: &mut RewriteStreamContext,
+    ) -> Result<(PlanRef, ColIndexMapping)> {
+        // Fork: as `to_stream`, on a stack that grows as needed.
+        use risingwave_common::util::recursive::{Recurse, tracker};
+        tracker!().recurse(|_| self.logical_rewrite_for_stream_inner(ctx))
+    }
+
+    fn try_better_locality(&self, columns: &[usize]) -> Option<PlanRef> {
+        if !self.temporal_filter_candidate() {
+            // `locality_backfill_through_joins`: like `LogicalAgg`, return the join itself without
+            // asking its inputs. `logical_rewrite_for_stream` enforces the locality of the join key
+            // on both inputs anyway; asking them now would miss the locality that the join gets
+            // from that enforcement, since its inputs do not have it yet at this moment.
+            if self
+                .ctx()
+                .session_ctx()
+                .config()
+                .locality_backfill_through_joins()
+                && self.provides_join_key_locality(columns)
+            {
+                return Some(self.clone().into());
+            }
+            return None;
+        }
+
+        // Temporal filter only outputs columns from left input, so mapping is safe.
+        let o2i_mapping = self.core.o2i_col_mapping();
+        let left_input_columns = columns
+            .iter()
+            .map(|&col| o2i_mapping.try_map(col))
+            .collect::<Option<Vec<usize>>>()?;
+        if let Some(better_left_plan) = self.left().try_better_locality(&left_input_columns) {
+            return Some(
+                self.clone_with_left_right(better_left_plan, self.right())
+                    .into(),
+            );
+        }
+        None
+    }
+}
+
+impl LogicalJoin {
+    fn to_stream_inner(
+        &self,
+        ctx: &mut ToStreamContext,
+    ) -> Result<crate::optimizer::plan_node::StreamPlanRef> {
         if self
             .on()
             .conjunctions
@@ -2474,7 +2528,7 @@ impl ToStream for LogicalJoin {
         }
     }
 
-    fn logical_rewrite_for_stream(
+    fn logical_rewrite_for_stream_inner(
         &self,
         ctx: &mut RewriteStreamContext,
     ) -> Result<(PlanRef, ColIndexMapping)> {
@@ -2672,39 +2726,6 @@ impl ToStream for LogicalJoin {
 
         // the added columns is at the end, so it will not change the exists column index
         Ok((plan, out_col_change))
-    }
-
-    fn try_better_locality(&self, columns: &[usize]) -> Option<PlanRef> {
-        if !self.temporal_filter_candidate() {
-            // `locality_backfill_through_joins`: like `LogicalAgg`, return the join itself without
-            // asking its inputs. `logical_rewrite_for_stream` enforces the locality of the join key
-            // on both inputs anyway; asking them now would miss the locality that the join gets
-            // from that enforcement, since its inputs do not have it yet at this moment.
-            if self
-                .ctx()
-                .session_ctx()
-                .config()
-                .locality_backfill_through_joins()
-                && self.provides_join_key_locality(columns)
-            {
-                return Some(self.clone().into());
-            }
-            return None;
-        }
-
-        // Temporal filter only outputs columns from left input, so mapping is safe.
-        let o2i_mapping = self.core.o2i_col_mapping();
-        let left_input_columns = columns
-            .iter()
-            .map(|&col| o2i_mapping.try_map(col))
-            .collect::<Option<Vec<usize>>>()?;
-        if let Some(better_left_plan) = self.left().try_better_locality(&left_input_columns) {
-            return Some(
-                self.clone_with_left_right(better_left_plan, self.right())
-                    .into(),
-            );
-        }
-        None
     }
 }
 
