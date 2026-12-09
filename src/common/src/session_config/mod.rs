@@ -298,6 +298,16 @@ pub struct SessionConfig {
     streaming_merge_repeated_lookups: bool,
 
     // planner/lookups-under-dedup
+    /// In the plan of a new streaming job, remove what only adds duplicates that a consumer above
+    /// does not see: the default branch of a top-1 per key over a union, when the other side of
+    /// the join that reads the top-1 already carries its row (`TopOneDefaultBranchRule`), and the
+    /// left outer joins whose right side is not used below an operator that depends only on the
+    /// set of its input rows: `min`, `max`, `bool_and`, `bool_or` or `DISTINCT` aggregations, a
+    /// top-1 per group whose tied rows are equal, the right side of a semi or anti join
+    /// (`UnusedJoinUnderDedupRule`). Defaults to true.
+    #[parameter(default = true, flags = "SESSION_INIT")]
+    streaming_merge_lookups_under_dedup: bool,
+
     // planner/union-join-factoring
     /// In the plan of a new streaming job, join once, above a `UNION ALL`, the table that several
     /// of its branches join on the same columns: the table is scanned once and its join state is

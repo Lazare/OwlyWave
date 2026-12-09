@@ -258,6 +258,12 @@ pub use widened_subplan_share::*;
 mod repeated_lookup_merge_rule;
 pub use repeated_lookup_merge_rule::*;
 // planner/lookups-under-dedup
+// The default branch of a top-1 over a union, the unused joins below an operator that does not
+// see duplicates (`streaming_merge_lookups_under_dedup`).
+mod top_one_default_branch_rule;
+pub use top_one_default_branch_rule::*;
+mod unused_join_under_dedup_rule;
+pub use unused_join_under_dedup_rule::*;
 // planner/transitive-predicates
 // planner/stream-key-reduction
 // planner/unique-key-simplifications
@@ -426,6 +432,8 @@ macro_rules! for_all_rules {
             // planner/repeated-lookup-merge
             , { RepeatedLookupMergeRule }
             // planner/lookups-under-dedup
+            , { TopOneDefaultBranchRule }
+            , { UnusedJoinUnderDedupRule }
             // planner/union-join-factoring
             , { CommonJoinOverUnionRule }
             // planner/subquery-unnesting
