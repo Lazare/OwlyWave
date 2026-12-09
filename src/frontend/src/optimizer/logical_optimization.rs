@@ -259,6 +259,19 @@ static SIMPLE_UNNESTING: LazyLock<OptimizationStage> = LazyLock::new(|| {
 // planner/batch-cost-based-join-ordering-and-cardinality-feedback
 // planner/union-scans-merge-and-share
 // planner/shared-subplans-and-stacked-aggregations
+// Merge of stacked aggregations, see `StackedAggMergeRule`.
+static STREAM_MERGE_STACKED_AGGS: LazyLock<OptimizationStage> = LazyLock::new(|| {
+    OptimizationStage::new(
+        "Merge Stacked Aggregations For Stream",
+        vec![
+            StackedAggMergeRule::create(),
+            StackedAggOverUnionMergeRule::create(),
+        ],
+        // Bottom-up: an aggregation merged below can be merged again with the one above.
+        ApplyOrder::BottomUp,
+    )
+});
+
 // planner/lateral-table-functions-and-key-self-joins
 // planner/group-key-star-joins
 // planner/lateral-table-functions-and-key-self-joins
@@ -890,8 +903,58 @@ impl LogicalOptimizer {
         // planner/union-scans-merge-and-share
         // planner/aggregation-below-join
         // planner/shared-subplans-and-stacked-aggregations
+        // Merge an aggregation over another one into a single aggregation of the input of the inner
+        // one (`StackedAggMergeRule`), then share the stateful sub-plans that the simplifications
+        // above made identical (`share_identical_subplans`): the common sub-plan sharing at the
+        // beginning only saw them before predicate pushdown, unnesting and column pruning. Last,
+        // because the rules above need a plan per consumer.
+        if ctx
+            .session_ctx()
+            .config()
+            .streaming_merge_stacked_aggregations()
+            && !ctx.is_stream_prune_baseline()
+        {
+            let applied_before = ctx.total_rule_applied();
+            plan = plan.optimize_by_rules(&STREAM_MERGE_STACKED_AGGS)?;
+            let applied = ctx.total_rule_applied() - applied_before;
+            if applied > 0 {
+                ctx.add_stream_prune_rule_applied(applied);
+                plan = Self::column_pruning(plan, explain_trace, &ctx);
+                plan = plan.optimize_by_rules(&PROJECT_REMOVE)?;
+            }
+        }
+        if enable_share_plan
+            && ctx
+                .session_ctx()
+                .config()
+                .streaming_share_identical_subplans()
+            && !ctx.is_stream_prune_baseline()
+        {
+            // Copies that differ by their columns or by filters that commute with them first:
+            // column pruning then narrows each shared core to the columns its consumers read.
+            let (shared, merged_copies) = share_widened_subplans(plan);
+            plan = shared;
+            if merged_copies > 0 {
+                ctx.add_stream_prune_rule_applied(merged_copies);
+                plan = Self::column_pruning(plan, explain_trace, &ctx);
+                plan = plan.optimize_by_rules(&PROJECT_REMOVE)?;
+                if explain_trace {
+                    ctx.trace("Share Widened Sub-plans:");
+                    ctx.trace(plan.explain_to_string());
+                }
+            }
             // planner/status-ladder-case
             // planner/shared-subplans-and-stacked-aggregations
+            let (shared, new_shares) = share_identical_subplans(plan);
+            plan = shared;
+            if new_shares > 0 {
+                ctx.add_stream_prune_rule_applied(new_shares);
+                if explain_trace {
+                    ctx.trace("Share Identical Sub-plans:");
+                    ctx.trace(plan.explain_to_string());
+                }
+            }
+        }
         // planner/share-table-scans
         // planner/prune-null-union-branches
         // planner/reduce-group-keys
