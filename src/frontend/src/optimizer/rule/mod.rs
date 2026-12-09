@@ -229,6 +229,9 @@ pub use apply_one_row_join_split_rule::*;
 // planner/covered-outer-joins
 // planner/restrict-optional-join-side
 // planner/null-join-keys
+// Rule `NullKeyJoinRule` (`batch_simplify_null_join_keys`, `streaming_simplify_null_join_keys`).
+mod null_key_join_rule;
+pub use null_key_join_rule::*;
 // planner/narrow-value-aggregates
 // planner/batch-lag-duplicate-detection
 // Duplicates found with `lag` over a window ordered by the column (`batch_rewrite_lag_duplicates`).
@@ -452,6 +455,7 @@ macro_rules! for_all_rules {
             // planner/outer-join-reduction
             // planner/covered-outer-joins
             // planner/null-join-keys
+            , { NullKeyJoinRule }
             // planner/narrow-value-aggregates
             // planner/batch-lag-duplicate-detection
             , { LagDuplicatesRule }
