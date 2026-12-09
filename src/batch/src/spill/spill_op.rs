@@ -36,6 +36,47 @@ use crate::error::{BatchError, Result};
 use crate::monitor::BatchSpillMetrics;
 
 pub const DEFAULT_SPILL_PARTITION_NUM: usize = 20;
+
+/// What the chunk builders of the partitions of one spilling operator (one per partition and per
+/// side) may buffer in all before they write their rows. A builder writes its chunk when it is full
+/// (the spill chunk size, in rows) or when its rows exceed its share of this budget: with wide
+/// rows, 40 builders of 1024 rows of a few kilobytes held tens of megabytes per task that nothing
+/// counted, and every task of every spilling operator held them at once.
+pub const SPILL_PARTITION_BUFFER_BYTES: usize = 8 << 20;
+
+/// The average heap size of a row of `chunk`, visible or not.
+pub fn average_row_bytes(chunk: &DataChunk) -> usize {
+    use risingwave_common_estimate_size::EstimateSize;
+    chunk.estimated_heap_size() / chunk.capacity().max(1)
+}
+
+/// Whether a partition builder that buffers `buffered_rows` rows of about `row_bytes` bytes, one of
+/// `builders`, holds more than its share of [`SPILL_PARTITION_BUFFER_BYTES`].
+pub fn spill_partition_buffer_full(
+    buffered_rows: usize,
+    row_bytes: usize,
+    builders: usize,
+) -> bool {
+    buffered_rows > 0
+        && buffered_rows.saturating_mul(row_bytes) >= SPILL_PARTITION_BUFFER_BYTES / builders.max(1)
+}
+
+/// Writes `chunk` to a spill file: its length, then its protobuf encoding.
+pub async fn write_spill_chunk(
+    writer: &mut SpillWriter,
+    chunk: DataChunk,
+    spill_metrics: &BatchSpillMetrics,
+) -> Result<()> {
+    let chunk_pb: PbDataChunk = chunk.to_protobuf();
+    let buf = Message::encode_to_vec(&chunk_pb);
+    let len_bytes = (buf.len() as u32).to_le_bytes().to_vec();
+    spill_metrics
+        .batch_spill_write_bytes
+        .inc_by((buf.len() + len_bytes.len()) as u64);
+    writer.write(len_bytes).await?;
+    writer.write(buf).await?;
+    Ok(())
+}
 const RW_MANAGED_SPILL_DIR: &str = "rw_batch_spill/";
 const DEFAULT_IO_BUFFER_SIZE: usize = 256 * 1024;
 const DEFAULT_IO_CONCURRENT_TASK: usize = 8;

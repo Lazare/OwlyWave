@@ -37,6 +37,9 @@ pub struct BatchSeqScan {
     scan_ranges: Vec<ScanRange>,
     limit: Option<u64>,
     as_of: Option<AsOf>,
+    /// No operator uses the order of the scan (`optimizer::batch_scan_order`): it may read its
+    /// vnodes in any order.
+    order_unused: bool,
 }
 
 impl BatchSeqScan {
@@ -91,7 +94,18 @@ impl BatchSeqScan {
             scan_ranges,
             limit,
             as_of,
+            order_unused: false,
         }
+    }
+
+    /// No operator uses the order of the scan: it may read its vnodes in any order.
+    pub fn with_order_unused(mut self) -> Self {
+        self.order_unused = true;
+        self
+    }
+
+    pub fn order_unused(&self) -> bool {
+        self.order_unused
     }
 
     pub fn new(core: generic::TableScan, scan_ranges: Vec<ScanRange>, limit: Option<u64>) -> Self {
@@ -198,6 +212,8 @@ impl ToDistributedBatch for BatchSeqScan {
 
 impl TryToBatchPb for BatchSeqScan {
     fn try_to_batch_prost_body(&self) -> SchedulerResult<NodeBody> {
+        let ctx = self.base.ctx();
+        let config = ctx.session_ctx().config();
         Ok(NodeBody::RowSeqScan(RowSeqScanNode {
             table_desc: Some(self.core.table_catalog.table_desc().try_to_protobuf()?),
             column_ids: self
@@ -209,9 +225,15 @@ impl TryToBatchPb for BatchSeqScan {
             scan_ranges: self.scan_ranges.iter().map(|r| r.to_protobuf()).collect(),
             // To be filled by the scheduler.
             vnode_bitmap: None,
-            ordered: !self.order().is_any(),
+            ordered: !self.order().is_any() && !self.order_unused,
             limit: *self.limit(),
             query_epoch: to_batch_query_epoch(&self.as_of)?,
+            // Memory of the storage reads of the scan.
+            prefetch_budget_bytes: (config.batch_scan_prefetch_budget_mb() as u64) << 20,
+            prefetch_within_query_limit: config.batch_scan_prefetch_within_query_limit(),
+            release_prefetch_after_ms: config.batch_scan_release_prefetch_after_ms(),
+            max_open_vnode_iterators: config.batch_scan_max_open_vnode_iterators(),
+            adaptive_vnode_iterators: config.batch_scan_adaptive_vnode_iterators(),
         }))
     }
 }
