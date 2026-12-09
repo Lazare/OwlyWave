@@ -955,6 +955,14 @@ pub struct SessionConfig {
     streaming_distributed_union: bool,
 
     // planner/streaming-distributed-union-widen-key
+    /// With `streaming_distributed_union`, shuffle the inputs of a `UNION ALL` directly by the
+    /// columns that the operator above needs also when they are not all part of the stream key
+    /// of the union: they are added to it (a stream key with more columns is still one). The
+    /// operator above holds these columns in its own key (the group key of an aggregation or a
+    /// top-n, the key of a join). Defaults to true.
+    #[parameter(default = true, flags = "SESSION_INIT")]
+    streaming_distributed_union_widen_key: bool,
+
     // planner/preserve-materialized-view-key
     // `optimize_below_key_operator` and `StreamMaterialize` (`streaming_preserve_mv_key`).
     /// In the plan of a new streaming job, keep the key that the job would have without the plan
