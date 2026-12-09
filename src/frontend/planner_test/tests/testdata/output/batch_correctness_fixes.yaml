@@ -725,6 +725,22 @@
         └─BatchHashAgg { group_key: [gb.x], aggs: [max(gb.y), min(gb.y)] }
           └─BatchExchange { order: [], dist: HashShard(gb.x) }
             └─BatchScan { table: gb, columns: [gb.x, gb.y], distribution: SomeShard }
+- name: greatest - scalar subquery with the streaming unnesting of the prototype
+  before:
+  - greatest_setup
+  sql: |
+    set streaming_simplify_subquery_unnesting = true;
+    select x, (select greatest(max(y), 0) from gb where gb.x = ga.x) as g from ga;
+  stream_plan: |-
+    StreamMaterialize { columns: [x, g, ga._row_id(hidden)], stream_key: [ga._row_id, x], pk_columns: [ga._row_id, x], pk_conflict: NoCheck }
+    └─StreamProject { exprs: [ga.x, Case(IsNotNull(gb.x), $expr1, 0:Int32) as $expr2, ga._row_id] }
+      └─StreamHashJoin { type: LeftOuter, predicate: ga.x = gb.x, output: [ga.x, $expr1, gb.x, ga._row_id] }
+        ├─StreamExchange { dist: HashShard(ga.x) }
+        │ └─StreamTableScan { table: ga, columns: [ga.x, ga._row_id], stream_scan_type: SnapshotBackfill, stream_key: [ga._row_id], pk: [_row_id], dist: UpstreamHashShard(ga._row_id) }
+        └─StreamProject { exprs: [Greatest(max(gb.y), 0:Int32) as $expr1, gb.x] }
+          └─StreamHashAgg { group_key: [gb.x], aggs: [max(gb.y), count] }
+            └─StreamExchange { dist: HashShard(gb.x) }
+              └─StreamTableScan { table: gb, columns: [gb.x, gb.y, gb._row_id], stream_scan_type: SnapshotBackfill, stream_key: [gb._row_id], pk: [_row_id], dist: UpstreamHashShard(gb._row_id) }
 - id: mv_selection_setup
   sql: |
     create table mt (x int, y int);

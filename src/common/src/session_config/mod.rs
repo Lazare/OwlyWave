@@ -295,9 +295,26 @@ pub struct SessionConfig {
     // planner/lookups-under-dedup
     // planner/union-join-factoring
     // planner/subquery-unnesting
+    /// In the plan of a new streaming job, turn a correlated subquery that aggregates the rows
+    /// equal to columns of the outer row (`EXISTS`, `count`, `min`, `ARRAY(...)`, ...) into a left
+    /// join with the aggregation grouped by those columns, instead of re-reading the outer side to
+    /// build the set of its distinct values. Defaults to false.
+    #[parameter(default = false, flags = "SESSION_INIT")]
+    streaming_simplify_subquery_unnesting: bool,
+
     // planner/batch-column-facts-and-unique-keys
     // planner/batch-lag-duplicate-detection
     // planner/subquery-unnesting
+    // Batch counterparts of `streaming_simplify_subquery_unnesting`,
+    // `streaming_unnest_lateral_functions`, `streaming_factor_union_join` and
+    // `streaming_merge_union_scans` (the same rules, in the batch optimizer).
+    /// In a batch query, turn a correlated subquery that aggregates the rows equal to columns of
+    /// the outer row (`EXISTS`, `count`, `min`, `ARRAY(...)`, ...) into a left join with the
+    /// aggregation grouped by those columns, instead of re-reading the outer side to build the
+    /// set of its distinct values. Defaults to false.
+    #[parameter(default = false, flags = "SESSION_INIT")]
+    batch_simplify_subquery_unnesting: bool,
+
     // planner/lateral-table-functions-and-key-self-joins
     // planner/group-key-star-joins
     // planner/union-join-factoring
