@@ -405,6 +405,8 @@ pub(crate) fn gen_create_mv_graph(
             // Rule `StatusLadderCaseRule`.
             || config.streaming_status_ladder_case()
             // planner/null-join-keys
+            // Rule `NullKeyJoinRule`.
+            || config.streaming_simplify_null_join_keys()
             // planner/narrow-value-aggregates
             // planner/null-safe-equality-to-equality
             // planner/exists-subquery-simplification
