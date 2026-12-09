@@ -80,6 +80,11 @@ pub struct OptimizerContext {
     /// materialized view would have without the plan reductions, kept if still valid.
     preferred_mv_distribution: RefCell<Option<Vec<String>>>,
 
+    /// Fork, `streaming_extended_unique_keys`: the unique keys proven for the output of the last
+    /// streaming plan generated, as columns of that plan, recorded in the catalog of a
+    /// materialized view.
+    proven_unique_keys: RefCell<Vec<Vec<usize>>>,
+
     /// Last assigned plan node ID.
     last_plan_node_id: Cell<i32>,
     /// Last assigned correlated ID.
@@ -143,6 +148,7 @@ impl OptimizerContext {
             preferred_mv_distribution: RefCell::new(None),
             // planner/stream-key-reduction
             // planner/extended-unique-keys
+            proven_unique_keys: RefCell::new(vec![]),
             // planner/materialized-view-functional-dependencies
             // planner/covered-outer-joins
 
@@ -180,6 +186,7 @@ impl OptimizerContext {
             preferred_mv_distribution: RefCell::new(None),
             // planner/stream-key-reduction
             // planner/extended-unique-keys
+            proven_unique_keys: RefCell::new(vec![]),
             // planner/materialized-view-functional-dependencies
             // planner/covered-outer-joins
 
@@ -304,6 +311,15 @@ impl OptimizerContext {
     }
 
     // planner/extended-unique-keys
+    /// See `proven_unique_keys`.
+    pub fn set_proven_unique_keys(&self, keys: Vec<Vec<usize>>) {
+        *self.proven_unique_keys.borrow_mut() = keys;
+    }
+
+    pub fn proven_unique_keys(&self) -> Vec<Vec<usize>> {
+        self.proven_unique_keys.borrow().clone()
+    }
+
     // planner/materialized-view-functional-dependencies
     // planner/covered-outer-joins
     // planner/preserve-materialized-view-key

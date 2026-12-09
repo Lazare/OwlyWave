@@ -497,6 +497,8 @@ pub(crate) fn gen_create_mv_graph(
             // planner/narrow-value-aggregates
             || config.streaming_narrow_values_through_filters()
             // planner/extended-unique-keys
+            // Extended unique keys and functional dependencies.
+            || config.streaming_extended_unique_keys()
     };
     let baseline_args = prune_enabled.then(|| {
         (
