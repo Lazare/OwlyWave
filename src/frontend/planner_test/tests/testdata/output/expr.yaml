@@ -636,10 +636,11 @@
     ├─BatchProjectSet { select_list: [GenerateSeries(1:Int32, 2:Int32)] }
     │ └─BatchValues { rows: [[]] }
     └─BatchValues { rows: [[ARRAY["$user",  public]:List(Varchar)]] }
-  stream_error: |-
-    Not supported: streaming nested-loop join
-    HINT: The non-equal join in the query requires a nested-loop join executor, which could be very expensive to run. Consider rewriting the query to use dynamic filter as a substitute if possible.
-    See also: https://docs.risingwave.com/processing/sql/dynamic-filters
+  stream_plan: |-
+    StreamMaterialize { columns: [i, s, _row_id(hidden), _rw_projected_row_id(hidden)], stream_key: [_row_id, _rw_projected_row_id], pk_columns: [_row_id, _rw_projected_row_id], pk_conflict: NoCheck }
+    └─StreamProject { exprs: [GenerateSeries(1:Int32, 2:Int32), ARRAY["$user",  public]:List(Varchar), _row_id, _rw_projected_row_id] }
+      └─StreamProjectSet { select_list: [GenerateSeries(1:Int32, 2:Int32), $0] }
+        └─StreamValues { rows: [[0:Int64]] }
 - name: without variadic keyword
   sql: |
     create table t(a varchar, b varchar);

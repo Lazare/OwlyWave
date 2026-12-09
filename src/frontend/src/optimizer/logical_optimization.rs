@@ -518,13 +518,55 @@ static ALWAYS_FALSE_FILTER: LazyLock<OptimizationStage> = LazyLock::new(|| {
 });
 
 // planner/batch-empty-relation-pruning
+static BATCH_PRUNE_EMPTY_RELATION: LazyLock<OptimizationStage> = LazyLock::new(|| {
+    OptimizationStage::new(
+        "Prune Empty Relation For Batch",
+        vec![
+            ContradictoryNullFilterRule::create(),
+            EmptyRelationPropagateRule::create(),
+        ],
+        // Must be bottom-up so that an empty relation is propagated to the top in one pass.
+        ApplyOrder::BottomUp,
+    )
+});
+
 // planner/column-facts-and-empty-relations
+static STREAM_PRUNE_EMPTY_RELATION: LazyLock<OptimizationStage> = LazyLock::new(|| {
+    OptimizationStage::new(
+        "Prune Empty Relation For Stream",
+        vec![
+            // In this order: a predicate simplified with what is known about its columns may
+            // become never true, which may empty an input of the operator above. The streaming
+            // variants never empty a part of the plan that may carry a watermark.
+            ColumnFactsSimplifyRule::create_for_stream(),
+            NeverTruePredicateRule::create_for_stream(),
+            EmptyRelationPropagateRule::create_for_stream(),
+            EmptyInputSimplifyRule::create_for_stream(),
+            ConstantRowJoinRule::create_for_stream(),
+        ],
+        // Must be bottom-up so that an empty relation is propagated to the top in one pass.
+        ApplyOrder::BottomUp,
+    )
+});
+
 // planner/null-join-keys
 // planner/narrow-value-aggregates
 // planner/union-join-factoring
 // planner/repeated-lookup-merge
 // planner/lookups-under-dedup
 // planner/unique-key-simplifications
+static STREAM_SIMPLIFY_ON_UNIQUE_KEY: LazyLock<OptimizationStage> = LazyLock::new(|| {
+    OptimizationStage::new(
+        "Simplify On Unique Key For Stream",
+        vec![
+            UnusedOuterJoinEliminateRule::create(),
+            AggOnKeyEliminateRule::create(),
+        ],
+        // Bottom-up: an operator removed below may give a key to the input of an operator above.
+        ApplyOrder::BottomUp,
+    )
+});
+
 // planner/transitive-predicates
 static LIMIT_PUSH_DOWN: LazyLock<OptimizationStage> = LazyLock::new(|| {
     OptimizationStage::new(
@@ -877,10 +919,50 @@ impl LogicalOptimizer {
 
         // planner/null-contradictions-and-in-lists
         // planner/column-facts-and-empty-relations
+        // After the final predicate pushdown, the conjuncts that contradict each other have been
+        // merged into the same filter, scan or join. Remove the sub-plans that are proven to be
+        // empty, so that their fragments, backfills and states are never created. On demand
+        // only: the plan of a streaming job is frozen when the job is created.
+        if ctx.session_ctx().config().streaming_prune_empty_relation()
+            && !ctx.is_stream_prune_baseline()
+        {
+            let applied_before = ctx.total_rule_applied();
+            plan = plan.optimize_by_rules(&STREAM_PRUNE_EMPTY_RELATION)?;
+            let applied = ctx.total_rule_applied() - applied_before;
+            ctx.add_stream_prune_rule_applied(applied);
+            if applied > 0 {
+                // A simplified filter or projection may not use a column any more: an aggregate
+                // call, or a whole side of a join, can then be pruned.
+                plan = Self::column_pruning(plan, explain_trace, &ctx);
+            }
+        }
+
         // planner/null-join-keys
         // planner/unique-key-simplifications
+        // Remove the operators that the unique keys of their inputs make useless: an outer join
+        // that is not used and can not multiply rows, an aggregation whose groups hold one row.
+        // On demand only, as above. An operator that is removed may leave columns unused, which
+        // may in turn make a join below unused: prune the columns and try again.
+        if ctx
+            .session_ctx()
+            .config()
+            .streaming_simplify_on_unique_key()
+            && !ctx.is_stream_prune_baseline()
+        {
+            for _ in 0..3 {
+                let applied_before = ctx.total_rule_applied();
+                plan = plan.optimize_by_rules(&STREAM_SIMPLIFY_ON_UNIQUE_KEY)?;
                 // planner/preserve-materialized-view-key
                 // planner/unique-key-simplifications
+                let applied = ctx.total_rule_applied() - applied_before;
+                if applied == 0 {
+                    break;
+                }
+                ctx.add_stream_prune_rule_applied(applied);
+                plan = Self::column_pruning(plan, explain_trace, &ctx);
+            }
+        }
+
         // planner/repeated-lookup-merge
         // planner/lookups-under-dedup
         // planner/union-join-factoring
@@ -1060,6 +1142,11 @@ impl LogicalOptimizer {
         // planner/null-contradictions-and-in-lists
         // planner/broadcast-small-join-side-and-cross-joins
         // planner/batch-empty-relation-pruning
+        // After the final predicate pushdown, contradictory conjuncts like
+        // `x IS NULL AND x IN (...)` have been merged into the same filter or scan. Remove the
+        // sub-plans that are proven to be empty. Only for batch queries.
+        plan = plan.optimize_by_rules(&BATCH_PRUNE_EMPTY_RELATION)?;
+
         // planner/status-ladder-case
         // planner/prune-null-union-branches
         // planner/reduce-group-keys
