@@ -2,6 +2,7 @@
 - id: setup
   sql: |
     set streaming_merge_repeated_lookups = true;
+    set streaming_preserve_mv_key = false;
     create table f (id int primary key, dim_id int, other_id int, amt int, label varchar);
     create table d (id int primary key, name varchar, grp int, active boolean);
     create table e (id int primary key, code varchar);
@@ -595,6 +596,7 @@
 - id: setup_flat
   sql: |
     set streaming_merge_repeated_lookups = true;
+    set streaming_preserve_mv_key = false;
     create table f (id int primary key, dim_id int, other_id int, amt int, label varchar);
     create table d (id int primary key, name varchar, grp int, active boolean);
     create table e (id int primary key, code varchar);
@@ -914,13 +916,12 @@
           └─LogicalScan { table: d, columns: [d.id, d.grp, d.name], predicate: IsNotNull(d.id) }
   stream_plan: |-
     StreamMaterialize { columns: [id, v, c, name], stream_key: [id, v], pk_columns: [id, v], pk_conflict: NoCheck }
-    └─StreamExchange { dist: HashShard(d.id, Unnest(Array($1, $0))) }
-      └─StreamProject { exprs: [d.id, Unnest(Array($1, $0)), count, Field(internal_last_seen_value($expr1), 0:Int32) as $expr2] }
-        └─StreamHashAgg { group_key: [d.id, Unnest(Array($1, $0))], aggs: [count, internal_last_seen_value($expr1)] }
-          └─StreamProject { exprs: [d.id, Unnest(Array($1, $0)), Row(d.name) as $expr1, _rw_projected_row_id] }
-            └─StreamProjectSet { select_list: [$0, Unnest(Array($1, $0)), $2] }
-              └─StreamFilter { predicate: IsNotNull(d.id) }
-                └─StreamTableScan { table: d, columns: [d.id, d.grp, d.name], stream_scan_type: SnapshotBackfill, stream_key: [d.id], pk: [id], dist: UpstreamHashShard(d.id) }
+    └─StreamProject { exprs: [d.id, Unnest(Array($1, $0)), count, Field(internal_last_seen_value($expr1), 0:Int32) as $expr2] }
+      └─StreamHashAgg { group_key: [d.id, Unnest(Array($1, $0))], aggs: [count, internal_last_seen_value($expr1)] }
+        └─StreamProject { exprs: [d.id, Unnest(Array($1, $0)), Row(d.name) as $expr1, _rw_projected_row_id] }
+          └─StreamProjectSet { select_list: [$0, Unnest(Array($1, $0)), $2] }
+            └─StreamFilter { predicate: IsNotNull(d.id) }
+              └─StreamTableScan { table: d, columns: [d.id, d.grp, d.name], stream_scan_type: SnapshotBackfill, stream_key: [d.id], pk: [id], dist: UpstreamHashShard(d.id) }
 - name: kept - nested lookup compared on a column that is not its key
   before:
   - setup_flat

@@ -4,6 +4,7 @@
     set batch_simplify_column_facts = true;
     set batch_simplify_on_unique_key = true;
     set batch_merge_repeated_lookups = true;
+    set batch_rewrite_lag_duplicates = true;
     create table t (id int primary key, x int, v int);
     create table d (id int primary key, name varchar, grp int);
     create table f (id int primary key, dim_id int, amt int, label varchar);
@@ -14,6 +15,7 @@
     set batch_simplify_column_facts = true;
     set batch_simplify_on_unique_key = true;
     set batch_merge_repeated_lookups = true;
+    set batch_rewrite_lag_duplicates = true;
     set batch_reduce_keys_after_conversions = true;
     create table t (id int primary key, x int, v int);
     create table d (id int primary key, name varchar, grp int);
@@ -31,6 +33,7 @@
     create table ev (eid int primary key, k int, status varchar, prio int);
 - id: setup_only
   sql: |
+    set batch_rewrite_lag_duplicates = true;
     set batch_reduce_keys_after_conversions = true;
     create table t (id int primary key, x int, v int);
 - name: off by default - uniqueness check of a key written with lag
@@ -40,11 +43,12 @@
     with o as (select id, lag(id) over (order by id) as prev from t)
     select id, count(*) + 1 as n from o where id = prev group by id;
   batch_plan: |-
-    BatchProject { exprs: [t.id, 2:Int64] }
-    └─BatchFilter { predicate: (t.id = first_value) }
-      └─BatchOverWindow { window_functions: [first_value(t.id) OVER(ORDER BY t.id ASCROWS BETWEEN 1 PRECEDING AND 1 PRECEDING)] }
-        └─BatchExchange { order: [t.id ASC], dist: Single }
-          └─BatchScan { table: t, columns: [t.id], distribution: UpstreamHashShard(t.id) }
+    BatchExchange { order: [], dist: Single }
+    └─BatchProject { exprs: [t.id, 2:Int64] }
+      └─BatchProjectSet { select_list: [$0, GenerateSeries(2:Int64, $1)] }
+        └─BatchSortAgg { group_key: [t.id], aggs: [count] }
+          └─BatchFilter { predicate: IsNotNull(t.id) }
+            └─BatchScan { table: t, columns: [t.id], distribution: UpstreamHashShard(t.id) }
 - name: off by default - left join to a union without all on its only column
   before:
   - setup_off
@@ -71,11 +75,12 @@
     with o as (select id, lag(id) over (order by id) as prev from t)
     select id, count(*) + 1 as n from o where id = prev group by id;
   batch_plan: |-
-    BatchProject { exprs: [t.id, 2:Int64] }
-    └─BatchFilter { predicate: (t.id = first_value) }
-      └─BatchOverWindow { window_functions: [first_value(t.id) OVER(ORDER BY t.id ASCROWS BETWEEN 1 PRECEDING AND 1 PRECEDING)] }
-        └─BatchExchange { order: [t.id ASC], dist: Single }
-          └─BatchScan { table: t, columns: [t.id], distribution: UpstreamHashShard(t.id) }
+    BatchExchange { order: [], dist: Single }
+    └─BatchProject { exprs: [t.id, 2:Int64] }
+      └─BatchProjectSet { select_list: [$0, GenerateSeries(2:Int64, $1)] }
+        └─BatchProject { exprs: [t.id, 1:Int64] }
+          └─BatchFilter { predicate: IsNotNull(t.id) }
+            └─BatchScan { table: t, columns: [t.id], distribution: UpstreamHashShard(t.id) }
 - name: lag - uniqueness check of a key is empty
   before:
   - setup
@@ -84,15 +89,16 @@
     select id, count(*) + 1 as n from o where id = prev group by id;
   optimized_logical_plan_for_batch: |-
     LogicalProject { exprs: [t.id, (1:Int64 + 1:Int32) as $expr1] }
-    └─LogicalFilter { predicate: (t.id = first_value) }
-      └─LogicalOverWindow { window_functions: [first_value(t.id) OVER(ORDER BY t.id ASCROWS BETWEEN 1 PRECEDING AND 1 PRECEDING)] }
-        └─LogicalScan { table: t, columns: [t.id] }
+    └─LogicalProjectSet { select_list: [$0, GenerateSeries(2:Int64, $1)] }
+      └─LogicalProject { exprs: [t.id, 1:Int64] }
+        └─LogicalScan { table: t, columns: [t.id], predicate: IsNotNull(t.id) }
   batch_plan: |-
-    BatchProject { exprs: [t.id, 2:Int64] }
-    └─BatchFilter { predicate: (t.id = first_value) }
-      └─BatchOverWindow { window_functions: [first_value(t.id) OVER(ORDER BY t.id ASCROWS BETWEEN 1 PRECEDING AND 1 PRECEDING)] }
-        └─BatchExchange { order: [t.id ASC], dist: Single }
-          └─BatchScan { table: t, columns: [t.id], distribution: UpstreamHashShard(t.id) }
+    BatchExchange { order: [], dist: Single }
+    └─BatchProject { exprs: [t.id, 2:Int64] }
+      └─BatchProjectSet { select_list: [$0, GenerateSeries(2:Int64, $1)] }
+        └─BatchProject { exprs: [t.id, 1:Int64] }
+          └─BatchFilter { predicate: IsNotNull(t.id) }
+            └─BatchScan { table: t, columns: [t.id], distribution: UpstreamHashShard(t.id) }
 - name: lag - the duplicate rows of a key are none
   before:
   - setup
@@ -100,10 +106,12 @@
     with o as (select id, lag(id) over (order by id) as prev from t)
     select * from o where id = prev;
   batch_plan: |-
-    BatchFilter { predicate: (t.id = first_value) }
-    └─BatchOverWindow { window_functions: [first_value(t.id) OVER(ORDER BY t.id ASCROWS BETWEEN 1 PRECEDING AND 1 PRECEDING)] }
-      └─BatchExchange { order: [t.id ASC], dist: Single }
-        └─BatchScan { table: t, columns: [t.id], distribution: UpstreamHashShard(t.id) }
+    BatchExchange { order: [], dist: Single }
+    └─BatchProject { exprs: [t.id, t.id] }
+      └─BatchProjectSet { select_list: [$0, GenerateSeries(2:Int64, $1)] }
+        └─BatchProject { exprs: [t.id, 1:Int64] }
+          └─BatchFilter { predicate: IsNotNull(t.id) }
+            └─BatchScan { table: t, columns: [t.id], distribution: UpstreamHashShard(t.id) }
 - name: lag - count of the duplicates of a key, without group key, is zero
   before:
   - setup
@@ -111,11 +119,13 @@
     with o as (select id, lag(id) over (order by id) as prev from t)
     select count(*) from o where id = prev;
   batch_plan: |-
-    BatchSimpleAgg { aggs: [count] }
-    └─BatchFilter { predicate: (t.id = first_value) }
-      └─BatchOverWindow { window_functions: [first_value(t.id) OVER(ORDER BY t.id ASCROWS BETWEEN 1 PRECEDING AND 1 PRECEDING)] }
-        └─BatchExchange { order: [t.id ASC], dist: Single }
-          └─BatchScan { table: t, columns: [t.id], distribution: UpstreamHashShard(t.id) }
+    BatchSimpleAgg { aggs: [sum0(count)] }
+    └─BatchExchange { order: [], dist: Single }
+      └─BatchSimpleAgg { aggs: [count] }
+        └─BatchProjectSet { select_list: [GenerateSeries(2:Int64, $0)] }
+          └─BatchProject { exprs: [1:Int64] }
+            └─BatchFilter { predicate: IsNotNull(t.id) }
+              └─BatchScan { table: t, columns: [t.id], distribution: UpstreamHashShard(t.id) }
 - name: kept - lag on a column that is not a key
   before:
   - setup
@@ -124,14 +134,12 @@
     select x, count(*) + 1 as n from o where x = prev group by x;
   batch_plan: |-
     BatchExchange { order: [], dist: Single }
-    └─BatchProject { exprs: [t.x, (count + 1:Int32) as $expr1] }
-      └─BatchSortAgg { group_key: [t.x], aggs: [count] }
-        └─BatchExchange { order: [t.x ASC], dist: HashShard(t.x) }
-          └─BatchFilter { predicate: (t.x = first_value) }
-            └─BatchOverWindow { window_functions: [first_value(t.x) OVER(ORDER BY t.x ASCROWS BETWEEN 1 PRECEDING AND 1 PRECEDING)] }
-              └─BatchExchange { order: [t.x ASC], dist: Single }
-                └─BatchSort { order: [t.x ASC] }
-                  └─BatchScan { table: t, columns: [t.x], distribution: SomeShard }
+    └─BatchProject { exprs: [t.x, ((count - 1:Int64) + 1:Int32) as $expr1] }
+      └─BatchFilter { predicate: (count > 1:Int64) }
+        └─BatchHashAgg { group_key: [t.x], aggs: [count] }
+          └─BatchExchange { order: [], dist: HashShard(t.x) }
+            └─BatchFilter { predicate: IsNotNull(t.x) }
+              └─BatchScan { table: t, columns: [t.x], distribution: SomeShard }
 - name: kept - lag on a table without primary key
   before:
   - setup
@@ -140,14 +148,12 @@
     select a, count(*) + 1 as n from o where a = prev group by a;
   batch_plan: |-
     BatchExchange { order: [], dist: Single }
-    └─BatchProject { exprs: [nopk.a, (count + 1:Int32) as $expr1] }
-      └─BatchSortAgg { group_key: [nopk.a], aggs: [count] }
-        └─BatchExchange { order: [nopk.a ASC], dist: HashShard(nopk.a) }
-          └─BatchFilter { predicate: (nopk.a = first_value) }
-            └─BatchOverWindow { window_functions: [first_value(nopk.a) OVER(ORDER BY nopk.a ASCROWS BETWEEN 1 PRECEDING AND 1 PRECEDING)] }
-              └─BatchExchange { order: [nopk.a ASC], dist: Single }
-                └─BatchSort { order: [nopk.a ASC] }
-                  └─BatchScan { table: nopk, columns: [nopk.a], distribution: SomeShard }
+    └─BatchProject { exprs: [nopk.a, ((count - 1:Int64) + 1:Int32) as $expr1] }
+      └─BatchFilter { predicate: (count > 1:Int64) }
+        └─BatchHashAgg { group_key: [nopk.a], aggs: [count] }
+          └─BatchExchange { order: [], dist: HashShard(nopk.a) }
+            └─BatchFilter { predicate: IsNotNull(nopk.a) }
+              └─BatchScan { table: nopk, columns: [nopk.a], distribution: SomeShard }
 - name: union - left join to a union without all on its only column is unused
   before:
   - setup

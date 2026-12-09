@@ -139,6 +139,13 @@
     select selr.sid, vu3.ts from vu3 join selr on vu3.k = selr.id;
   expected_outputs:
   - batch_plan
+- name: the same with batch_share_identical_subplans
+  before: [tables, setup]
+  sql: |
+    set batch_share_identical_subplans = true;
+    select selr.sid, vu3.ts from vu3 join selr on vu3.k = selr.id;
+  expected_outputs:
+  - batch_plan
 - name: a top-n over a union where one branch only reaches an aggregation - a copy below that aggregation only
   before: [tables, setup]
   sql: |

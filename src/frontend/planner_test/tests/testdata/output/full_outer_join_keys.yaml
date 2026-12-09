@@ -4,6 +4,8 @@
     set streaming_full_outer_join_keys = false;
     set batch_full_outer_join_keys = false;
     set streaming_simplify_on_unique_key = true;
+    set batch_simplify_on_unique_key = true;
+    set streaming_preserve_mv_key = false;
     create table l (k int not null primary key, v int);
     create table r (k int primary key, v int);
     create table ln (k int, v int);
@@ -13,6 +15,8 @@
 - id: setup
   sql: |
     set streaming_simplify_on_unique_key = true;
+    set batch_simplify_on_unique_key = true;
+    set streaming_preserve_mv_key = false;
     set streaming_full_outer_join_keys = true;
     set batch_full_outer_join_keys = true;
     create table l (k int not null primary key, v int);
@@ -36,18 +40,16 @@
           └─LogicalScan { table: r, columns: [r.k, r.v, r._rw_timestamp] }
   batch_plan: |-
     BatchExchange { order: [], dist: Single }
-    └─BatchHashAgg { group_key: [$expr1], aggs: [max(l.v), max(r.v), count] }
-      └─BatchExchange { order: [], dist: HashShard($expr1) }
-        └─BatchProject { exprs: [Coalesce(l.k, r.k) as $expr1, l.v, r.v] }
-          └─BatchHashJoin { type: FullOuter, predicate: l.k = r.k, output: all }
-            ├─BatchExchange { order: [], dist: HashShard(l.k) }
-            │ └─BatchScan { table: l, columns: [l.k, l.v], distribution: UpstreamHashShard(l.k) }
-            └─BatchExchange { order: [], dist: HashShard(r.k) }
-              └─BatchScan { table: r, columns: [r.k, r.v], distribution: UpstreamHashShard(r.k) }
+    └─BatchProject { exprs: [Coalesce(l.k, r.k) as $expr1, l.v, r.v, 1:Int64] }
+      └─BatchHashJoin { type: FullOuter, predicate: l.k = r.k, output: all }
+        ├─BatchExchange { order: [], dist: HashShard(l.k) }
+        │ └─BatchScan { table: l, columns: [l.k, l.v], distribution: UpstreamHashShard(l.k) }
+        └─BatchExchange { order: [], dist: HashShard(r.k) }
+          └─BatchScan { table: r, columns: [r.k, r.v], distribution: UpstreamHashShard(r.k) }
   stream_plan: |-
-    StreamMaterialize { columns: [k, lv, rv, n, l.k(hidden), r.k(hidden)], stream_key: [l.k, r.k], pk_columns: [l.k, r.k], pk_conflict: NoCheck }
-    └─StreamExchange { dist: HashShard(l.k, r.k) }
-      └─StreamProject { exprs: [Coalesce(l.k, r.k) as $expr1, l.v, r.v, 1:Int64, l.k, r.k] }
+    StreamMaterialize { columns: [k, lv, rv, n], stream_key: [k], pk_columns: [k], pk_conflict: NoCheck }
+    └─StreamExchange { dist: HashShard($expr1) }
+      └─StreamProject { exprs: [Coalesce(l.k, r.k) as $expr1, l.v, r.v, 1:Int64] }
         └─StreamFilter { predicate: (IsNotNull(l.k) OR IsNotNull(r.k)) }
           └─StreamHashJoin { type: FullOuter, predicate: l.k = r.k, output: all }
             ├─StreamExchange { dist: HashShard(l.k) }
@@ -77,9 +79,9 @@
   sql: |
     select k, max(l.v) as lv, max(r.v) as rv from l full join r using (k) group by k;
   stream_plan: |-
-    StreamMaterialize { columns: [k, lv, rv, l.k(hidden), r.k(hidden)], stream_key: [l.k, r.k], pk_columns: [l.k, r.k], pk_conflict: NoCheck }
-    └─StreamExchange { dist: HashShard(l.k, r.k) }
-      └─StreamProject { exprs: [Coalesce(l.k, r.k) as $expr1, l.v, r.v, l.k, r.k] }
+    StreamMaterialize { columns: [k, lv, rv], stream_key: [k], pk_columns: [k], pk_conflict: NoCheck }
+    └─StreamExchange { dist: HashShard($expr1) }
+      └─StreamProject { exprs: [Coalesce(l.k, r.k) as $expr1, l.v, r.v] }
         └─StreamFilter { predicate: (IsNotNull(l.k) OR IsNotNull(r.k)) }
           └─StreamHashJoin { type: FullOuter, predicate: l.k = r.k, output: all }
             ├─StreamExchange { dist: HashShard(l.k) }
@@ -110,9 +112,9 @@
       full join (select k, sum(v) as s from rn group by k) b on a.k = b.k
     group by coalesce(a.k, b.k);
   stream_plan: |-
-    StreamMaterialize { columns: [k, ls, rs, ln.k(hidden), rn.k(hidden)], stream_key: [ln.k, rn.k], pk_columns: [ln.k, rn.k], pk_conflict: NoCheck }
-    └─StreamExchange { dist: HashShard(ln.k, rn.k) }
-      └─StreamProject { exprs: [Coalesce(ln.k, rn.k) as $expr3, $expr1::Decimal as $expr4, $expr2::Decimal as $expr5, ln.k, rn.k] }
+    StreamMaterialize { columns: [k, ls, rs], stream_key: [k], pk_columns: [k], pk_conflict: NoCheck }
+    └─StreamExchange { dist: HashShard($expr3) }
+      └─StreamProject { exprs: [Coalesce(ln.k, rn.k) as $expr3, $expr1::Decimal as $expr4, $expr2::Decimal as $expr5] }
         └─StreamFilter { predicate: (IsNotNull(ln.k) OR IsNotNull(rn.k)) }
           └─StreamHashJoin { type: FullOuter, predicate: ln.k = rn.k, output: all }
             ├─StreamProject { exprs: [ln.k, Case((count(ln.v) = 0:Int64), null:Int64, sum(ln.v)) as $expr1] }
@@ -132,9 +134,9 @@
     from l2 full join r2 on l2.k1 = r2.k1 and l2.k2 = r2.k2
     group by coalesce(l2.k1, r2.k1), coalesce(r2.k2, l2.k2);
   stream_plan: |-
-    StreamMaterialize { columns: [k1, k2, lv, rv, l2.k1(hidden), l2.k2(hidden), r2.k1(hidden), r2.k2(hidden)], stream_key: [l2.k1, l2.k2, r2.k1, r2.k2], pk_columns: [l2.k1, l2.k2, r2.k1, r2.k2], pk_conflict: NoCheck }
-    └─StreamExchange { dist: HashShard(l2.k1, l2.k2, r2.k1, r2.k2) }
-      └─StreamProject { exprs: [Coalesce(l2.k1, r2.k1) as $expr1, Coalesce(r2.k2, l2.k2) as $expr2, l2.v, r2.v, l2.k1, l2.k2, r2.k1, r2.k2] }
+    StreamMaterialize { columns: [k1, k2, lv, rv], stream_key: [k1, k2], pk_columns: [k1, k2], pk_conflict: NoCheck }
+    └─StreamExchange { dist: HashShard($expr1, $expr2) }
+      └─StreamProject { exprs: [Coalesce(l2.k1, r2.k1) as $expr1, Coalesce(r2.k2, l2.k2) as $expr2, l2.v, r2.v] }
         └─StreamFilter { predicate: ((IsNotNull(l2.k1) OR IsNotNull(l2.k2)) OR (IsNotNull(r2.k1) OR IsNotNull(r2.k2))) }
           └─StreamHashJoin { type: FullOuter, predicate: l2.k1 = r2.k1 AND l2.k2 = r2.k2, output: all }
             ├─StreamExchange { dist: HashShard(l2.k1, l2.k2) }

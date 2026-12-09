@@ -1,8 +1,11 @@
 """Generates `e2e_test/streaming/key_reduction.slt`, the differential test of the unique keys and
 functional dependencies derived by `streaming_expand_branch_keys` (the branches of a `UNION ALL`
+that `streaming_merge_union_scans` reads once through an `Expand`),
+`streaming_full_outer_join_keys` (a full outer join whose sides are unique on the compared
 columns) and `streaming_mv_functional_dependencies` (the dependencies of a materialized view,
 recorded in its catalog and used by the jobs that read it), with
 `streaming_extended_unique_keys`, `streaming_simplify_on_unique_key` and
+`streaming_reduce_group_keys` on in both modes.
 
 Every query is materialized with and without the three variables, and both materialized views
 must hold the same rows, with the same multiplicities, as the batch query (planned with the batch
@@ -16,9 +19,15 @@ Usage: python3 e2e_test/streaming/key_reduction.gen.py e2e_test/streaming/key_re
 import sys
 
 P = 'kr_'
+VARS = ['streaming_expand_branch_keys', 'streaming_full_outer_join_keys',
         'streaming_mv_functional_dependencies']
+BATCH_VARS = ['batch_extended_unique_keys', 'batch_simplify_on_unique_key', 'batch_reduce_group_keys',
+              'batch_expand_branch_keys', 'batch_full_outer_join_keys',
+              'batch_mv_functional_dependencies', 'batch_merge_union_scans']
 # In both modes. The aggregation at the top of a view is not kept for its key, and the branches of
 # a union over one input are merged into an expand.
+COMMON = [('streaming_simplify_on_unique_key', 'true'), ('streaming_reduce_group_keys', 'true'),
+          ('streaming_preserve_mv_key', 'false'), ('streaming_merge_union_scans', 'true'),
           ('streaming_extended_unique_keys', 'true')]
 
 FUNCTIONS = [

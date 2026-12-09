@@ -122,7 +122,13 @@ create materialized view sdu_nested_off as select id, count(*) as cnt from (sele
 # kept: union produced by the union-join factoring
 
 statement ok
+set streaming_factor_union_join = true;
+
+statement ok
 create materialized view sdu_factored_off as select x.id, x.v, d.w from sdu_a x join sdu_d d on x.id = d.id union all select y.id, y.v, d.w from sdu_b y join sdu_d d on y.id = d.id;
+
+statement ok
+set streaming_factor_union_join = false;
 
 # kept: group key outside the stream key (other branch keyed by a row id)
 
@@ -225,7 +231,13 @@ create materialized view sdu_nested_on as select id, count(*) as cnt from (selec
 # kept: union produced by the union-join factoring
 
 statement ok
+set streaming_factor_union_join = true;
+
+statement ok
 create materialized view sdu_factored_on as select x.id, x.v, d.w from sdu_a x join sdu_d d on x.id = d.id union all select y.id, y.v, d.w from sdu_b y join sdu_d d on y.id = d.id;
+
+statement ok
+set streaming_factor_union_join = false;
 
 # kept: group key outside the stream key (other branch keyed by a row id)
 

@@ -81,3 +81,23 @@
     select t1.id, t1.a, t2.b from t t1 join t t2 on t1.k = t2.id;
   expected_outputs:
   - stream_plan
+- name: a table over the size threshold
+  before: [setup_default_size]
+  sql: |
+    select t1.id, t1.a, t2.b from t t1 join t t2 on t1.k = t2.id;
+  table_row_counts:
+    t: 4000000
+  table_sizes:
+    t: 900000000
+  expected_outputs:
+  - stream_plan
+- name: no - a table under the size threshold
+  before: [setup_default_size]
+  sql: |
+    select t1.id, t1.a, t2.b from t t1 join t t2 on t1.k = t2.id;
+  table_row_counts:
+    t: 4000
+  table_sizes:
+    t: 900000
+  expected_outputs:
+  - stream_plan

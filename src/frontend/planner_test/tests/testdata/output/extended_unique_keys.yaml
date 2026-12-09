@@ -2,6 +2,9 @@
 - id: setup_off
   sql: |
     set streaming_simplify_on_unique_key = true;
+    set batch_simplify_on_unique_key = true;
+    set streaming_preserve_mv_key = false;
+    set streaming_merge_union_scans = false;
     create table a (id varchar primary key, amount int, c1 int, c2 int);
     create table s (sid int primary key, a_id varchar, x int);
     create materialized view s1 as select a_id, max(x) as x from s group by a_id;
@@ -11,6 +14,9 @@
 - id: setup
   sql: |
     set streaming_simplify_on_unique_key = true;
+    set batch_simplify_on_unique_key = true;
+    set streaming_preserve_mv_key = false;
+    set streaming_merge_union_scans = false;
     set streaming_extended_unique_keys = true;
     set batch_extended_unique_keys = true;
     create table a (id varchar primary key, amount int, c1 int, c2 int);
@@ -57,42 +63,41 @@
       │   └─BatchLookupJoin { type: Inner, predicate: a.id = s1.a_id, output: [a.id, a.amount, s1.x], lookup table: s1 }
       │     └─BatchExchange { order: [], dist: UpstreamHashShard(a.id) }
       │       └─BatchProject { exprs: [a.id, a.amount] }
-      │         └─BatchFilter { predicate: IsNotNull(a.c1) }
+      │         └─BatchFilter { predicate: IsNotNull(a.c1) AND IsNotNull(a.id) }
       │           └─BatchScan { table: a, columns: [a.id, a.amount, a.c1], distribution: UpstreamHashShard(a.id) }
       └─BatchExchange { order: [], dist: Single }
         └─BatchProject { exprs: [InternalInjective(Substr(Md5(ConcatOp(ConcatOp(ConcatOp('ns':Varchar, ArrayToString(ArrayCat(Array(a.id), ARRAY[k2]:List(Varchar)), ',':Varchar)), ',':Varchar), '0':Varchar)), 1:Int32, 20:Int32), 7:Int64, 'ns':Varchar, a.id, ARRAY[k2]:List(Varchar), 0:Int64) as $expr2, a.amount, s1.x] }
           └─BatchLookupJoin { type: Inner, predicate: a.id = s1.a_id, output: [a.id, a.amount, s1.x], lookup table: s1 }
             └─BatchExchange { order: [], dist: UpstreamHashShard(a.id) }
               └─BatchProject { exprs: [a.id, a.amount] }
-                └─BatchFilter { predicate: IsNotNull(a.c2) }
+                └─BatchFilter { predicate: IsNotNull(a.c2) AND IsNotNull(a.id) }
                   └─BatchScan { table: a, columns: [a.id, a.amount, a.c2], distribution: UpstreamHashShard(a.id) }
   stream_plan: |-
-    StreamMaterialize { columns: [bid, amount, x, n], stream_key: [bid], pk_columns: [bid], pk_conflict: NoCheck }
-    └─StreamExchange { dist: HashShard($expr1) }
-      └─StreamProject { exprs: [$expr1, a.amount, s1.x, 1:Int64] }
-        └─StreamUnion { all: true }
-          ├─StreamExchange { dist: HashShard(a.id, 0:Int32) }
-          │ └─StreamProject { exprs: [InternalInjective(Substr(Md5(ConcatOp(ConcatOp(ConcatOp('ns':Varchar, ArrayToString(ArrayCat(Array(a.id), ARRAY[k1]:List(Varchar)), ',':Varchar)), ',':Varchar), '0':Varchar)), 1:Int32, 20:Int32), 7:Int64, 'ns':Varchar, a.id, ARRAY[k1]:List(Varchar), 0:Int64) as $expr1, a.amount, s1.x, a.id, 0:Int32] }
-          │   └─StreamFilter { predicate: IsNotNull(a.c1) }
-          │     └─StreamProject { exprs: [a.id, a.amount, a.c1, s1.x] }
-          │       └─StreamShare { id: 5 }
-          │         └─StreamHashJoin { type: Inner, predicate: a.id = s1.a_id, output: [a.id, a.amount, a.c1, a.c2, s1.x, s1.a_id] }
-          │           ├─StreamExchange { dist: HashShard(a.id) }
-          │           │ └─StreamFilter { predicate: (IsNotNull(a.c1) OR IsNotNull(a.c2)) }
-          │           │   └─StreamTableScan { table: a, columns: [a.id, a.amount, a.c1, a.c2], stream_scan_type: SnapshotBackfill, stream_key: [a.id], pk: [id], dist: UpstreamHashShard(a.id) }
-          │           └─StreamExchange { dist: HashShard(s1.a_id) }
-          │             └─StreamTableScan { table: s1, columns: [s1.a_id, s1.x], stream_scan_type: SnapshotBackfill, stream_key: [s1.a_id], pk: [a_id], dist: UpstreamHashShard(s1.a_id) }
-          └─StreamExchange { dist: HashShard(a.id, 1:Int32) }
-            └─StreamProject { exprs: [InternalInjective(Substr(Md5(ConcatOp(ConcatOp(ConcatOp('ns':Varchar, ArrayToString(ArrayCat(Array(a.id), ARRAY[k2]:List(Varchar)), ',':Varchar)), ',':Varchar), '0':Varchar)), 1:Int32, 20:Int32), 7:Int64, 'ns':Varchar, a.id, ARRAY[k2]:List(Varchar), 0:Int64) as $expr2, a.amount, s1.x, a.id, 1:Int32] }
-              └─StreamFilter { predicate: IsNotNull(a.c2) }
-                └─StreamProject { exprs: [a.id, a.amount, a.c2, s1.x] }
-                  └─StreamShare { id: 5 }
-                    └─StreamHashJoin { type: Inner, predicate: a.id = s1.a_id, output: [a.id, a.amount, a.c1, a.c2, s1.x, s1.a_id] }
-                      ├─StreamExchange { dist: HashShard(a.id) }
-                      │ └─StreamFilter { predicate: (IsNotNull(a.c1) OR IsNotNull(a.c2)) }
-                      │   └─StreamTableScan { table: a, columns: [a.id, a.amount, a.c1, a.c2], stream_scan_type: SnapshotBackfill, stream_key: [a.id], pk: [id], dist: UpstreamHashShard(a.id) }
-                      └─StreamExchange { dist: HashShard(s1.a_id) }
-                        └─StreamTableScan { table: s1, columns: [s1.a_id, s1.x], stream_scan_type: SnapshotBackfill, stream_key: [s1.a_id], pk: [a_id], dist: UpstreamHashShard(s1.a_id) }
+    StreamMaterialize { columns: [bid, amount, x, n, a.id(hidden), $src(hidden)], stream_key: [a.id, $src], pk_columns: [a.id, $src], pk_conflict: NoCheck }
+    └─StreamProject { exprs: [$expr1, a.amount, s1.x, 1:Int64, a.id, $src] }
+      └─StreamUnion { all: true }
+        ├─StreamExchange { dist: HashShard(a.id, 0:Int32) }
+        │ └─StreamProject { exprs: [InternalInjective(Substr(Md5(ConcatOp(ConcatOp(ConcatOp('ns':Varchar, ArrayToString(ArrayCat(Array(a.id), ARRAY[k1]:List(Varchar)), ',':Varchar)), ',':Varchar), '0':Varchar)), 1:Int32, 20:Int32), 7:Int64, 'ns':Varchar, a.id, ARRAY[k1]:List(Varchar), 0:Int64) as $expr1, a.amount, s1.x, a.id, 0:Int32] }
+        │   └─StreamFilter { predicate: IsNotNull(a.c1) }
+        │     └─StreamProject { exprs: [a.id, a.amount, a.c1, s1.x] }
+        │       └─StreamShare { id: 5 }
+        │         └─StreamHashJoin { type: Inner, predicate: a.id = s1.a_id, output: [a.id, a.amount, a.c1, a.c2, s1.x, s1.a_id] }
+        │           ├─StreamExchange { dist: HashShard(a.id) }
+        │           │ └─StreamFilter { predicate: (IsNotNull(a.c1) OR IsNotNull(a.c2)) }
+        │           │   └─StreamTableScan { table: a, columns: [a.id, a.amount, a.c1, a.c2], stream_scan_type: SnapshotBackfill, stream_key: [a.id], pk: [id], dist: UpstreamHashShard(a.id) }
+        │           └─StreamExchange { dist: HashShard(s1.a_id) }
+        │             └─StreamTableScan { table: s1, columns: [s1.a_id, s1.x], stream_scan_type: SnapshotBackfill, stream_key: [s1.a_id], pk: [a_id], dist: UpstreamHashShard(s1.a_id) }
+        └─StreamExchange { dist: HashShard(a.id, 1:Int32) }
+          └─StreamProject { exprs: [InternalInjective(Substr(Md5(ConcatOp(ConcatOp(ConcatOp('ns':Varchar, ArrayToString(ArrayCat(Array(a.id), ARRAY[k2]:List(Varchar)), ',':Varchar)), ',':Varchar), '0':Varchar)), 1:Int32, 20:Int32), 7:Int64, 'ns':Varchar, a.id, ARRAY[k2]:List(Varchar), 0:Int64) as $expr2, a.amount, s1.x, a.id, 1:Int32] }
+            └─StreamFilter { predicate: IsNotNull(a.c2) }
+              └─StreamProject { exprs: [a.id, a.amount, a.c2, s1.x] }
+                └─StreamShare { id: 5 }
+                  └─StreamHashJoin { type: Inner, predicate: a.id = s1.a_id, output: [a.id, a.amount, a.c1, a.c2, s1.x, s1.a_id] }
+                    ├─StreamExchange { dist: HashShard(a.id) }
+                    │ └─StreamFilter { predicate: (IsNotNull(a.c1) OR IsNotNull(a.c2)) }
+                    │   └─StreamTableScan { table: a, columns: [a.id, a.amount, a.c1, a.c2], stream_scan_type: SnapshotBackfill, stream_key: [a.id], pk: [id], dist: UpstreamHashShard(a.id) }
+                    └─StreamExchange { dist: HashShard(s1.a_id) }
+                      └─StreamTableScan { table: s1, columns: [s1.a_id, s1.x], stream_scan_type: SnapshotBackfill, stream_key: [s1.a_id], pk: [a_id], dist: UpstreamHashShard(s1.a_id) }
 - name: off - group by an injective call over a union distinguished by a constant argument
   before:
   - setup_off
@@ -113,14 +118,14 @@
           │   └─BatchLookupJoin { type: Inner, predicate: a.id = s1.a_id, output: [a.id, a.amount, s1.x], lookup table: s1 }
           │     └─BatchExchange { order: [], dist: UpstreamHashShard(a.id) }
           │       └─BatchProject { exprs: [a.id, a.amount] }
-          │         └─BatchFilter { predicate: IsNotNull(a.c1) }
+          │         └─BatchFilter { predicate: IsNotNull(a.c1) AND IsNotNull(a.id) }
           │           └─BatchScan { table: a, columns: [a.id, a.amount, a.c1], distribution: UpstreamHashShard(a.id) }
           └─BatchExchange { order: [], dist: Single }
             └─BatchProject { exprs: [InternalInjective(Substr(Md5(ConcatOp(ConcatOp(ConcatOp('ns':Varchar, ArrayToString(ArrayCat(Array(a.id), ARRAY[k2]:List(Varchar)), ',':Varchar)), ',':Varchar), '0':Varchar)), 1:Int32, 20:Int32), 7:Int64, 'ns':Varchar, a.id, ARRAY[k2]:List(Varchar), 0:Int64) as $expr2, a.amount, s1.x] }
               └─BatchLookupJoin { type: Inner, predicate: a.id = s1.a_id, output: [a.id, a.amount, s1.x], lookup table: s1 }
                 └─BatchExchange { order: [], dist: UpstreamHashShard(a.id) }
                   └─BatchProject { exprs: [a.id, a.amount] }
-                    └─BatchFilter { predicate: IsNotNull(a.c2) }
+                    └─BatchFilter { predicate: IsNotNull(a.c2) AND IsNotNull(a.id) }
                       └─BatchScan { table: a, columns: [a.id, a.amount, a.c2], distribution: UpstreamHashShard(a.id) }
   stream_plan: |-
     StreamMaterialize { columns: [bid, amount, x, n], stream_key: [bid], pk_columns: [bid], pk_conflict: NoCheck }
@@ -211,18 +216,17 @@
           └─BatchFilter { predicate: (a.c2 > 0:Int32) }
             └─BatchScan { table: a, columns: [a.id, a.amount, a.c2], distribution: UpstreamHashShard(a.id) }
   stream_plan: |-
-    StreamMaterialize { columns: [kind, id, amount, n, s], stream_key: [kind, id], pk_columns: [kind, id], pk_conflict: NoCheck }
-    └─StreamExchange { dist: HashShard('k1':Varchar, a.id) }
-      └─StreamProject { exprs: ['k1':Varchar, a.id, a.amount, Case(IsNotNull(a.amount), 1:Int64, 0:Int64) as $expr1, a.amount::Int64 as $expr2] }
-        └─StreamUnion { all: true }
-          ├─StreamExchange { dist: HashShard(a.id, 0:Int32) }
-          │ └─StreamProject { exprs: ['k1':Varchar, a.id, a.amount, 0:Int32] }
-          │   └─StreamFilter { predicate: (a.c1 > 0:Int32) }
-          │     └─StreamTableScan { table: a, columns: [a.id, a.amount, a.c1], stream_scan_type: SnapshotBackfill, stream_key: [a.id], pk: [id], dist: UpstreamHashShard(a.id) }
-          └─StreamExchange { dist: HashShard(a.id, 1:Int32) }
-            └─StreamProject { exprs: ['k2':Varchar, a.id, a.amount, 1:Int32] }
-              └─StreamFilter { predicate: (a.c2 > 0:Int32) }
-                └─StreamTableScan { table: a, columns: [a.id, a.amount, a.c2], stream_scan_type: SnapshotBackfill, stream_key: [a.id], pk: [id], dist: UpstreamHashShard(a.id) }
+    StreamMaterialize { columns: [kind, id, amount, n, s, $src(hidden)], stream_key: [id, $src], pk_columns: [id, $src], pk_conflict: NoCheck }
+    └─StreamProject { exprs: ['k1':Varchar, a.id, a.amount, Case(IsNotNull(a.amount), 1:Int64, 0:Int64) as $expr1, a.amount::Int64 as $expr2, $src] }
+      └─StreamUnion { all: true }
+        ├─StreamExchange { dist: HashShard(a.id, 0:Int32) }
+        │ └─StreamProject { exprs: ['k1':Varchar, a.id, a.amount, 0:Int32] }
+        │   └─StreamFilter { predicate: (a.c1 > 0:Int32) }
+        │     └─StreamTableScan { table: a, columns: [a.id, a.amount, a.c1], stream_scan_type: SnapshotBackfill, stream_key: [a.id], pk: [id], dist: UpstreamHashShard(a.id) }
+        └─StreamExchange { dist: HashShard(a.id, 1:Int32) }
+          └─StreamProject { exprs: ['k2':Varchar, a.id, a.amount, 1:Int32] }
+            └─StreamFilter { predicate: (a.c2 > 0:Int32) }
+              └─StreamTableScan { table: a, columns: [a.id, a.amount, a.c2], stream_scan_type: SnapshotBackfill, stream_key: [a.id], pk: [id], dist: UpstreamHashShard(a.id) }
 - name: every aggregate over one row, with filters
   before:
   - setup
@@ -322,6 +326,54 @@
         └─BatchProject { exprs: [a.amount] }
           └─BatchFilter { predicate: IsNotNull(a.c2) }
             └─BatchScan { table: a, columns: [a.amount, a.c2], distribution: SomeShard }
+- name: left join on a unique right side - functional dependency
+  before:
+  - setup
+  sql: |
+    set streaming_reduce_group_keys = true;
+    set streaming_simplify_on_unique_key = false;
+    select a.id, s1.x, sum(a.amount) as amount from a left join s1 on a.id = s1.a_id group by a.id, s1.x;
+  stream_plan: |-
+    StreamMaterialize { columns: [id, x, amount], stream_key: [id], pk_columns: [id], pk_conflict: NoCheck }
+    └─StreamProject { exprs: [a.id, internal_last_seen_value(s1.x), Case((count(a.amount) = 0:Int64), null:Int64, sum(a.amount)) as $expr1] }
+      └─StreamHashAgg { group_key: [a.id], aggs: [internal_last_seen_value(s1.x), sum(a.amount), count(a.amount), count] }
+        └─StreamHashJoin { type: LeftOuter, predicate: a.id = s1.a_id, output: [a.id, s1.x, a.amount, s1.a_id] }
+          ├─StreamExchange { dist: HashShard(a.id) }
+          │ └─StreamTableScan { table: a, columns: [a.id, a.amount], stream_scan_type: SnapshotBackfill, stream_key: [a.id], pk: [id], dist: UpstreamHashShard(a.id) }
+          └─StreamExchange { dist: HashShard(s1.a_id) }
+            └─StreamTableScan { table: s1, columns: [s1.a_id, s1.x], stream_scan_type: SnapshotBackfill, stream_key: [s1.a_id], pk: [a_id], dist: UpstreamHashShard(s1.a_id) }
+- name: off - left join on a unique right side - functional dependency
+  before:
+  - setup_off
+  sql: |
+    set streaming_reduce_group_keys = true;
+    set streaming_simplify_on_unique_key = false;
+    select a.id, s1.x, sum(a.amount) as amount from a left join s1 on a.id = s1.a_id group by a.id, s1.x;
+  stream_plan: |-
+    StreamMaterialize { columns: [id, x, amount], stream_key: [id, x], pk_columns: [id, x], pk_conflict: NoCheck }
+    └─StreamProject { exprs: [a.id, s1.x, Case((count(a.amount) = 0:Int64), null:Int64, sum(a.amount)) as $expr1] }
+      └─StreamHashAgg { group_key: [a.id, s1.x], aggs: [sum(a.amount), count(a.amount), count] }
+        └─StreamHashJoin { type: LeftOuter, predicate: a.id = s1.a_id, output: [a.id, s1.x, a.amount, s1.a_id] }
+          ├─StreamExchange { dist: HashShard(a.id) }
+          │ └─StreamTableScan { table: a, columns: [a.id, a.amount], stream_scan_type: SnapshotBackfill, stream_key: [a.id], pk: [id], dist: UpstreamHashShard(a.id) }
+          └─StreamExchange { dist: HashShard(s1.a_id) }
+            └─StreamTableScan { table: s1, columns: [s1.a_id, s1.x], stream_scan_type: SnapshotBackfill, stream_key: [s1.a_id], pk: [a_id], dist: UpstreamHashShard(s1.a_id) }
+- name: left join on a right side that is not unique
+  before:
+  - setup
+  sql: |
+    set streaming_reduce_group_keys = true;
+    set streaming_simplify_on_unique_key = false;
+    select a.id, s.x, sum(a.amount) as amount from a left join s on a.id = s.a_id group by a.id, s.x;
+  stream_plan: |-
+    StreamMaterialize { columns: [id, x, amount], stream_key: [id, x], pk_columns: [id, x], pk_conflict: NoCheck }
+    └─StreamProject { exprs: [a.id, s.x, Case((count(a.amount) = 0:Int64), null:Int64, sum(a.amount)) as $expr1] }
+      └─StreamHashAgg { group_key: [a.id, s.x], aggs: [sum(a.amount), count(a.amount), count] }
+        └─StreamHashJoin { type: LeftOuter, predicate: a.id = s.a_id, output: [a.id, s.x, a.amount, s.sid] }
+          ├─StreamExchange { dist: HashShard(a.id) }
+          │ └─StreamTableScan { table: a, columns: [a.id, a.amount], stream_scan_type: SnapshotBackfill, stream_key: [a.id], pk: [id], dist: UpstreamHashShard(a.id) }
+          └─StreamExchange { dist: HashShard(s.a_id) }
+            └─StreamTableScan { table: s, columns: [s.a_id, s.x, s.sid], stream_scan_type: SnapshotBackfill, stream_key: [s.sid], pk: [sid], dist: UpstreamHashShard(s.sid) }
 - name: proven unique key of a materialized view used downstream
   before:
   - setup
@@ -333,11 +385,8 @@
     BatchExchange { order: [], dist: Single }
     └─BatchScan { table: b, columns: [b.bid, b.amount], distribution: SomeShard }
   stream_plan: |-
-    StreamMaterialize { columns: [bid, amount], stream_key: [bid], pk_columns: [bid], pk_conflict: NoCheck }
-    └─StreamProject { exprs: [b.bid, max(b.amount)] }
-      └─StreamHashAgg { group_key: [b.bid], aggs: [max(b.amount), count] }
-        └─StreamExchange { dist: HashShard(b.bid) }
-          └─StreamTableScan { table: b, columns: [b.bid, b.amount, b.id], stream_scan_type: SnapshotBackfill, stream_key: [b.id], pk: [id], dist: UpstreamHashShard(b.id) }
+    StreamMaterialize { columns: [bid, amount, b.id(hidden)], stream_key: [b.id], pk_columns: [b.id], pk_conflict: NoCheck }
+    └─StreamTableScan { table: b, columns: [b.bid, b.amount, b.id], stream_scan_type: SnapshotBackfill, stream_key: [b.id], pk: [id], dist: UpstreamHashShard(b.id) }
 - name: off - no proven unique key recorded
   before:
   - setup_off

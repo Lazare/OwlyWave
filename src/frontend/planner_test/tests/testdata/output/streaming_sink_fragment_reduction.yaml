@@ -473,12 +473,11 @@
     select id, v from facts f where exists (select 1 from done d where d.id = f.id);
   stream_plan: |-
     StreamMaterialize { columns: [id, v], stream_key: [id], pk_columns: [id], pk_conflict: NoCheck }
-    └─StreamExchange { dist: HashShard(facts.id) }
-      └─StreamHashJoin { type: LeftSemi, predicate: facts.id = done.id, output: all }
-        ├─StreamExchange { dist: HashShard(facts.id) }
-        │ └─StreamTableScan { table: facts, columns: [facts.id, facts.v], stream_scan_type: SnapshotBackfill, stream_key: [facts.id], pk: [id], dist: UpstreamHashShard(facts.id) }
-        └─StreamExchange { dist: HashShard(done.id) }
-          └─StreamTableScan { table: done, columns: [done.id], stream_scan_type: SnapshotBackfill, stream_key: [done.id], pk: [id], dist: UpstreamHashShard(done.id) }
+    └─StreamHashJoin { type: LeftSemi, predicate: facts.id = done.id, output: all }
+      ├─StreamExchange { dist: HashShard(facts.id) }
+      │ └─StreamTableScan { table: facts, columns: [facts.id, facts.v], stream_scan_type: SnapshotBackfill, stream_key: [facts.id], pk: [id], dist: UpstreamHashShard(facts.id) }
+      └─StreamExchange { dist: HashShard(done.id) }
+        └─StreamTableScan { table: done, columns: [done.id], stream_scan_type: SnapshotBackfill, stream_key: [done.id], pk: [id], dist: UpstreamHashShard(done.id) }
 - name: exists with a condition between the sides - unchanged
   before:
   - setup

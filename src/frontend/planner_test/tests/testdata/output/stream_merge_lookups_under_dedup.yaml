@@ -63,15 +63,14 @@
           │ └─StreamTableScan { table: t, columns: [t.rev, t.id, t.name], stream_scan_type: SnapshotBackfill, stream_key: [t.rev], pk: [rev], dist: UpstreamHashShard(t.rev) }
           └─StreamProject { exprs: [a.id, 'active':Varchar, 2:Int32] }
             └─StreamGroupTopN { order: [2:Int32 DESC], limit: 1, offset: 0, group_key: [a.id] }
-              └─StreamExchange { dist: HashShard(a.id) }
-                └─StreamUnion { all: true }
-                  ├─StreamExchange { dist: HashShard(a.k, 0:Int32) }
-                  │ └─StreamProject { exprs: [a.id, 'active':Varchar, 2:Int32, a.k, 0:Int32] }
-                  │   └─StreamFilter { predicate: a.ok }
-                  │     └─StreamTableScan { table: a, columns: [a.id, a.k, a.ok], stream_scan_type: SnapshotBackfill, stream_key: [a.k], pk: [k], dist: UpstreamHashShard(a.k) }
-                  └─StreamExchange { dist: HashShard(b.k, 1:Int32) }
-                    └─StreamProject { exprs: [b.id, 'blocked':Varchar, 3:Int32, b.k, 1:Int32] }
-                      └─StreamTableScan { table: b, columns: [b.id, b.k], stream_scan_type: SnapshotBackfill, stream_key: [b.k], pk: [k], dist: UpstreamHashShard(b.k) }
+              └─StreamUnion { all: true }
+                ├─StreamExchange { dist: HashShard(a.id) }
+                │ └─StreamProject { exprs: [a.id, 'active':Varchar, 2:Int32, a.k, 0:Int32] }
+                │   └─StreamFilter { predicate: a.ok }
+                │     └─StreamTableScan { table: a, columns: [a.id, a.k, a.ok], stream_scan_type: SnapshotBackfill, stream_key: [a.k], pk: [k], dist: UpstreamHashShard(a.k) }
+                └─StreamExchange { dist: HashShard(b.id) }
+                  └─StreamProject { exprs: [b.id, 'blocked':Varchar, 3:Int32, b.k, 1:Int32] }
+                    └─StreamTableScan { table: b, columns: [b.id, b.k], stream_scan_type: SnapshotBackfill, stream_key: [b.k], pk: [k], dist: UpstreamHashShard(b.k) }
 - name: left join with a status whose priorities include a case of literals
   before:
   - setup
@@ -96,14 +95,13 @@
         │ └─StreamTableScan { table: t, columns: [t.rev, t.id, t.name], stream_scan_type: SnapshotBackfill, stream_key: [t.rev], pk: [rev], dist: UpstreamHashShard(t.rev) }
         └─StreamProject { exprs: [a.id, $expr1] }
           └─StreamGroupTopN { order: [$expr2 DESC], limit: 1, offset: 0, group_key: [a.id] }
-            └─StreamExchange { dist: HashShard(a.id) }
-              └─StreamUnion { all: true }
-                ├─StreamExchange { dist: HashShard(a.k, 0:Int32) }
-                │ └─StreamProject { exprs: [a.id, Case(a.ok, 'approved':Varchar, 'rejected':Varchar) as $expr1, Case(a.ok, 4:Int32, 5:Int32) as $expr2, a.k, 0:Int32] }
-                │   └─StreamTableScan { table: a, columns: [a.id, a.ok, a.k], stream_scan_type: SnapshotBackfill, stream_key: [a.k], pk: [k], dist: UpstreamHashShard(a.k) }
-                └─StreamExchange { dist: HashShard(b.k, 1:Int32) }
-                  └─StreamProject { exprs: [b.id, 'pending':Varchar, 2:Int32, b.k, 1:Int32] }
-                    └─StreamTableScan { table: b, columns: [b.id, b.k], stream_scan_type: SnapshotBackfill, stream_key: [b.k], pk: [k], dist: UpstreamHashShard(b.k) }
+            └─StreamUnion { all: true }
+              ├─StreamExchange { dist: HashShard(a.id) }
+              │ └─StreamProject { exprs: [a.id, Case(a.ok, 'approved':Varchar, 'rejected':Varchar) as $expr1, Case(a.ok, 4:Int32, 5:Int32) as $expr2, a.k, 0:Int32] }
+              │   └─StreamTableScan { table: a, columns: [a.id, a.ok, a.k], stream_scan_type: SnapshotBackfill, stream_key: [a.k], pk: [k], dist: UpstreamHashShard(a.k) }
+              └─StreamExchange { dist: HashShard(b.id) }
+                └─StreamProject { exprs: [b.id, 'pending':Varchar, 2:Int32, b.k, 1:Int32] }
+                  └─StreamTableScan { table: b, columns: [b.id, b.k], stream_scan_type: SnapshotBackfill, stream_key: [b.k], pk: [k], dist: UpstreamHashShard(b.k) }
 - name: rows whose status is the default one
   before:
   - setup

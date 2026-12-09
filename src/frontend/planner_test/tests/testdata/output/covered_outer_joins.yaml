@@ -109,7 +109,8 @@
     BatchExchange { order: [], dist: Single }
     └─BatchLookupJoin { type: Inner, predicate: t_big.id = st.tid AND IsNull(st.progress), output: [t_big.id, st.status], lookup table: st }
       └─BatchExchange { order: [], dist: UpstreamHashShard(t_big.id) }
-        └─BatchScan { table: t_big, columns: [t_big.id], distribution: UpstreamHashShard(t_big.id) }
+        └─BatchFilter { predicate: IsNotNull(t_big.id) }
+          └─BatchScan { table: t_big, columns: [t_big.id], distribution: UpstreamHashShard(t_big.id) }
   stream_plan: |-
     StreamMaterialize { columns: [id, status, st.tid(hidden)], stream_key: [id], pk_columns: [id], pk_conflict: NoCheck }
     └─StreamHashJoin { type: Inner, predicate: t_big.id = st.tid, output: [t_big.id, st.status, st.tid] }

@@ -8,6 +8,7 @@
     set batch_simplify_column_facts = true;
     set batch_simplify_on_unique_key = true;
     set batch_merge_repeated_lookups = true;
+    set batch_rewrite_lag_duplicates = true;
     create table t (id int primary key, x int, v int);
     create table d (id int primary key, name varchar, grp int);
     create table f (id int primary key, dim_id int, amt int, label varchar);
@@ -19,6 +20,7 @@
     set batch_simplify_column_facts = true;
     set batch_simplify_on_unique_key = true;
     set batch_merge_repeated_lookups = true;
+    set batch_rewrite_lag_duplicates = true;
     set batch_reduce_keys_after_conversions = true;
     create table t (id int primary key, x int, v int);
     create table d (id int primary key, name varchar, grp int);
@@ -38,6 +40,7 @@
   expected_outputs: []
 - id: setup_only
   sql: |
+    set batch_rewrite_lag_duplicates = true;
     set batch_reduce_keys_after_conversions = true;
     create table t (id int primary key, x int, v int);
   expected_outputs: []

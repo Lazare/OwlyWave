@@ -60,30 +60,29 @@
   stream_plan: |-
     StreamMaterialize { columns: [h, min, max, count], stream_key: [h], pk_columns: [h], pk_conflict: NoCheck }
     └─StreamHashAgg { group_key: [a.h], aggs: [min(b.v), max(b.v), count] }
-      └─StreamExchange { dist: HashShard(a.h) }
-        └─StreamUnion { all: true }
-          ├─StreamExchange { dist: HashShard(a.id, a.h, b.id, 0:Int32) }
-          │ └─StreamProject { exprs: [a.h, b.v, a.id, b.id, a.h, 0:Int32] }
-          │   └─StreamHashJoin { type: Inner, predicate: a.id = b.a_id, output: [a.h, b.v, a.id, b.a_id, b.id] }
-          │     ├─StreamExchange { dist: HashShard(a.id) }
-          │     │ └─StreamLocalityProvider { locality_columns: [a.id] }
-          │     │   └─StreamExchange { dist: HashShard(a.id) }
-          │     │     └─StreamTableScan { table: a, columns: [a.h, a.id], stream_scan_type: SnapshotBackfill, stream_key: [a.h], pk: [h], dist: UpstreamHashShard(a.h) }
-          │     └─StreamExchange { dist: HashShard(b.a_id) }
-          │       └─StreamLocalityProvider { locality_columns: [b.a_id] }
-          │         └─StreamExchange { dist: HashShard(b.a_id) }
-          │           └─StreamTableScan { table: b, columns: [b.a_id, b.v, b.id], stream_scan_type: SnapshotBackfill, stream_key: [b.id], pk: [id], dist: UpstreamHashShard(b.id) }
-          └─StreamExchange { dist: HashShard(a.id, a.h, c.id, 1:Int32) }
-            └─StreamProject { exprs: [a.h, c.v, a.id, c.id, a.h, 1:Int32] }
-              └─StreamHashJoin { type: Inner, predicate: a.id = c.a_id, output: [a.h, c.v, a.id, c.a_id, c.id] }
-                ├─StreamExchange { dist: HashShard(a.id) }
-                │ └─StreamLocalityProvider { locality_columns: [a.id] }
-                │   └─StreamExchange { dist: HashShard(a.id) }
-                │     └─StreamTableScan { table: a, columns: [a.h, a.id], stream_scan_type: SnapshotBackfill, stream_key: [a.h], pk: [h], dist: UpstreamHashShard(a.h) }
-                └─StreamExchange { dist: HashShard(c.a_id) }
-                  └─StreamLocalityProvider { locality_columns: [c.a_id] }
-                    └─StreamExchange { dist: HashShard(c.a_id) }
-                      └─StreamTableScan { table: c, columns: [c.a_id, c.v, c.id], stream_scan_type: SnapshotBackfill, stream_key: [c.id], pk: [id], dist: UpstreamHashShard(c.id) }
+      └─StreamUnion { all: true }
+        ├─StreamExchange { dist: HashShard(a.h) }
+        │ └─StreamProject { exprs: [a.h, b.v, a.id, b.id, a.h, 0:Int32] }
+        │   └─StreamHashJoin { type: Inner, predicate: a.id = b.a_id, output: [a.h, b.v, a.id, b.a_id, b.id] }
+        │     ├─StreamExchange { dist: HashShard(a.id) }
+        │     │ └─StreamLocalityProvider { locality_columns: [a.id] }
+        │     │   └─StreamExchange { dist: HashShard(a.id) }
+        │     │     └─StreamTableScan { table: a, columns: [a.h, a.id], stream_scan_type: SnapshotBackfill, stream_key: [a.h], pk: [h], dist: UpstreamHashShard(a.h) }
+        │     └─StreamExchange { dist: HashShard(b.a_id) }
+        │       └─StreamLocalityProvider { locality_columns: [b.a_id] }
+        │         └─StreamExchange { dist: HashShard(b.a_id) }
+        │           └─StreamTableScan { table: b, columns: [b.a_id, b.v, b.id], stream_scan_type: SnapshotBackfill, stream_key: [b.id], pk: [id], dist: UpstreamHashShard(b.id) }
+        └─StreamExchange { dist: HashShard(a.h) }
+          └─StreamProject { exprs: [a.h, c.v, a.id, c.id, a.h, 1:Int32] }
+            └─StreamHashJoin { type: Inner, predicate: a.id = c.a_id, output: [a.h, c.v, a.id, c.a_id, c.id] }
+              ├─StreamExchange { dist: HashShard(a.id) }
+              │ └─StreamLocalityProvider { locality_columns: [a.id] }
+              │   └─StreamExchange { dist: HashShard(a.id) }
+              │     └─StreamTableScan { table: a, columns: [a.h, a.id], stream_scan_type: SnapshotBackfill, stream_key: [a.h], pk: [h], dist: UpstreamHashShard(a.h) }
+              └─StreamExchange { dist: HashShard(c.a_id) }
+                └─StreamLocalityProvider { locality_columns: [c.a_id] }
+                  └─StreamExchange { dist: HashShard(c.a_id) }
+                    └─StreamTableScan { table: c, columns: [c.a_id, c.v, c.id], stream_scan_type: SnapshotBackfill, stream_key: [c.id], pk: [id], dist: UpstreamHashShard(c.id) }
 - name: max over a filter and a projection of a join, grouped by a hash of the key, no provider
   sql: |
     set enable_locality_backfill = true;

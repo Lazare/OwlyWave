@@ -118,6 +118,15 @@
     select id, count(*) as cnt from (select id from a union all (select id from b union select id from e)) u group by id;
   expected_outputs:
   - stream_plan
+- name: kept - union produced by the union-join factoring (the join uses the copy of its key outside the stream key)
+  before: [setup]
+  sql: |
+    set streaming_factor_union_join = true;
+    select x.id, x.v, d.w from a x join d on x.id = d.id
+    union all
+    select y.id, y.v, d.w from b y join d on y.id = d.id;
+  expected_outputs:
+  - stream_plan
 
 # Kept: the default plan.
 - name: kept - group key outside the stream key of the union (other branch keyed by a row id)

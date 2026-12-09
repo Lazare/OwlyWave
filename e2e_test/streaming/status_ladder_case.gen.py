@@ -3,6 +3,7 @@ picked with one `CASE` in streaming plans (`streaming_status_ladder_case`).
 
 Every query is materialized five times: without the variable (the reference), with it, with
 `streaming_merge_union_scans` only, with both, and with the variable, `streaming_share_identical_subplans`
+and `streaming_factor_union_join` (the rule runs again after the sharing of widened copies, and
 after the factoring of joins). The five materialized views must hold the same
 multiset of rows (each distinct row with its number of occurrences), and the reference must hold
 the rows of the batch query, after the backfill and after each round of changes.
@@ -247,12 +248,14 @@ def main():
         slt.stmt(f"set streaming_status_ladder_case = {'true' if case else 'false'}")
         slt.stmt(f"set streaming_merge_union_scans = {'true' if merge else 'false'}")
         slt.stmt(f"set streaming_share_identical_subplans = {'true' if share else 'false'}")
+        slt.stmt(f"set streaming_factor_union_join = {'true' if share else 'false'}")
         for name, comment, _, sql in queries:
             slt.comment(comment)
             slt.stmt(f"create materialized view sl_{name}_{suffix} as {sql}")
     slt.stmt("set streaming_status_ladder_case = false")
     slt.stmt("set streaming_merge_union_scans = false")
     slt.stmt("set streaming_share_identical_subplans = false")
+    slt.stmt("set streaming_factor_union_join = false")
 
     compare_all("After the backfill")
 
