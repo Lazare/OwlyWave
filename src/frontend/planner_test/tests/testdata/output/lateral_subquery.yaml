@@ -395,13 +395,12 @@
       └─BatchExchange { order: [], dist: HashShard('2024-06-20 19:01:00+00:00':Timestamptz, 1:Int32) }
         └─BatchGroupTopN { order: [r.ts DESC], limit: 1, offset: 0, group_key: ['2024-06-20 19:01:00+00:00':Timestamptz, 1:Int32, r.src_id, r.dev_id] }
           └─BatchExchange { order: [], dist: HashShard('2024-06-20 19:01:00+00:00':Timestamptz, 1:Int32, r.src_id, r.dev_id) }
-            └─BatchHashJoin { type: Inner, predicate: 1:Int32 = r.src_id AND (r.ts <= '2024-06-20 19:01:00+00:00':Timestamptz), output: all }
+            └─BatchHashJoin { type: Inner, predicate: 1:Int32 = r.src_id, output: all }
               ├─BatchExchange { order: [], dist: HashShard(1:Int32) }
-              │ └─BatchHashAgg { group_key: ['2024-06-20 19:01:00+00:00':Timestamptz, 1:Int32], aggs: [] }
-              │   └─BatchExchange { order: [], dist: HashShard('2024-06-20 19:01:00+00:00':Timestamptz, 1:Int32) }
-              │     └─BatchValues { rows: [['2024-06-20 19:01:00+00:00':Timestamptz, 1:Int32]] }
+              │ └─BatchValues { rows: [['2024-06-20 19:01:00+00:00':Timestamptz, 1:Int32]] }
               └─BatchExchange { order: [], dist: HashShard(r.src_id) }
-                └─BatchScan { table: r, columns: [r.ts, r.src_id, r.dev_id], distribution: SomeShard }
+                └─BatchFilter { predicate: (r.ts <= '2024-06-20 19:01:00+00:00':Timestamptz) }
+                  └─BatchScan { table: r, columns: [r.ts, r.src_id, r.dev_id], distribution: SomeShard }
 - name: lateral join with CTE
   sql: |
     create table t1(x int, y int);

@@ -291,7 +291,21 @@ pub struct SessionConfig {
     streaming_prune_empty_relation: bool,
 
     // planner/unique-key-simplifications
+    /// Remove from the plan of a new streaming job the operators that the unique keys of their
+    /// inputs make useless: an outer join whose optional side is not used and is unique on the
+    /// join columns, an aggregation, top-n or dedup whose groups hold exactly one row. The
+    /// result then relies on these keys being exact. Defaults to true.
+    #[parameter(default = true, flags = "SESSION_INIT")]
+    streaming_simplify_on_unique_key: bool,
+
     // planner/repeated-lookup-merge
+    /// Remove from the plan of a new streaming job a join that looks up, by its key, a row of a
+    /// table that the other side of the join already carries: several joins of the same table on
+    /// its key from the same columns become one. The result then relies on the key of the table
+    /// being exact. Defaults to false.
+    #[parameter(default = false, flags = "SESSION_INIT")]
+    streaming_merge_repeated_lookups: bool,
+
     // planner/lookups-under-dedup
     // planner/union-join-factoring
     // planner/subquery-unnesting
@@ -303,6 +317,28 @@ pub struct SessionConfig {
     streaming_simplify_subquery_unnesting: bool,
 
     // planner/batch-column-facts-and-unique-keys
+    // Batch counterparts of `streaming_prune_empty_relation`, `streaming_simplify_on_unique_key`
+    // and `streaming_merge_repeated_lookups` (rules `ColumnFactsSimplifyRule`,
+    // `UnusedOuterJoinEliminateRule`, `AggOnKeyEliminateRule` and `RepeatedLookupMergeRule`).
+    /// In the plan of a batch query, simplify the predicates and projections with what is known
+    /// about the columns (constants, columns that are never `NULL`, `NOT NULL` constraints of
+    /// tables), and remove the sub-plans whose predicates can never be true. Defaults to true.
+    #[parameter(default = true, flags = "SESSION_INIT")]
+    batch_simplify_column_facts: bool,
+
+    /// In the plan of a batch query, remove the operators that the unique keys of their inputs
+    /// make useless: an outer join whose optional side is not used and is unique on the join
+    /// columns, an aggregation, `DISTINCT`, `DISTINCT ON` or dedup whose groups hold exactly one
+    /// row. Defaults to true.
+    #[parameter(default = true, flags = "SESSION_INIT")]
+    batch_simplify_on_unique_key: bool,
+
+    /// In the plan of a batch query, remove a join that looks up, by its key, a row of a table that
+    /// the other side of the join already carries: several joins of the same table on its key from
+    /// the same columns become one. Defaults to false.
+    #[parameter(default = false, flags = "SESSION_INIT")]
+    batch_merge_repeated_lookups: bool,
+
     // planner/batch-lag-duplicate-detection
     // planner/subquery-unnesting
     // Batch counterparts of `streaming_simplify_subquery_unnesting`,
@@ -320,6 +356,31 @@ pub struct SessionConfig {
     // planner/union-join-factoring
     // planner/union-scans-merge-and-share
     // planner/batch-cost-based-join-ordering-and-cardinality-feedback
+    /// Order the inner joins of a batch query by the estimated number of rows of the tables (from
+    /// the storage statistics) and of the intermediate results, instead of the heuristic order. A
+    /// join whose inputs are not all covered by statistics keeps the heuristic order. Defaults to
+    /// false.
+    #[parameter(default = false, flags = "SESSION_INIT")]
+    batch_cost_based_join_ordering: bool,
+
+    /// Cardinality feedback of batch queries: count the rows output by the scans, filters, joins
+    /// and aggregations of each batch query, and keep, in the memory of the frontend, how they
+    /// compare with the estimates of the planner, by fingerprint of the sub-plan (system view
+    /// `rw_catalog.rw_batch_cardinality_feedback`). It only observes: the plans do not change.
+    /// Defaults to false.
+    #[parameter(default = false, flags = "SESSION_INIT")]
+    batch_cardinality_feedback: bool,
+
+    /// Cardinality feedback learning of batch queries: keep the ratios measured by the
+    /// cardinality feedback (filter selectivity, groups per input row of an aggregation, join
+    /// output per row of its larger input) by sub-plan, and use them in the estimates of the
+    /// cost-based join ordering (`batch_cost_based_join_ordering`) and in the limit of the top-n
+    /// per group (`batch_over_window_to_topn`) instead of fixed guesses. Batch queries are observed
+    /// as with `batch_cardinality_feedback`. A plan changes only when the learned estimates make
+    /// it clearly cheaper. Defaults to false.
+    #[parameter(default = false, flags = "SESSION_INIT")]
+    batch_cardinality_feedback_learning: bool,
+
     // planner/union-scans-merge-and-share
     // planner/shared-subplans-and-stacked-aggregations
     // planner/lateral-table-functions-and-key-self-joins
@@ -328,6 +389,23 @@ pub struct SessionConfig {
     // planner/share-table-scans
     // planner/status-ladder-case
     // planner/batch-second-pass-and-window-topn
+    // Late reductions of batch plans: the key reductions run again after the stages that create
+    // aggregations, and `row_number()` top-n windows become group top-n.
+    /// In a batch query, run the simplifications enabled by `batch_simplify_column_facts`,
+    /// `batch_simplify_on_unique_key` and `batch_merge_repeated_lookups` a second time, after the
+    /// window functions, `UNION` and distinct aggregates are converted (they create aggregations
+    /// that the first pass never sees), for at most two rounds. Defaults to false.
+    #[parameter(default = false, flags = "SESSION_INIT")]
+    batch_reduce_keys_after_conversions: bool,
+
+    /// In a batch query, turn `row_number() OVER (PARTITION BY .. ORDER BY ..) <= n` (or `= 1`)
+    /// into a top-n per group instead of sorting all the rows and numbering them. Only for a
+    /// small `n` (at most 10 rows per group), because the top-n keeps its groups in memory and
+    /// cannot spill, unlike the sort. Not when the query reads an Iceberg table that the DataFusion
+    /// engine runs. Defaults to false.
+    #[parameter(default = false, flags = "SESSION_INIT")]
+    batch_over_window_to_topn: bool,
+
     // planner/null-join-keys
     // planner/narrow-value-aggregates
     // planner/batch-distributed-union
@@ -417,6 +495,14 @@ pub struct SessionConfig {
     // planner/batch-join-keys-not-null
     // planner/batch-date-range-predicates
     // planner/batch-cost-based-join-ordering-and-cardinality-feedback
+    /// In a batch query whose inner joins are ordered by cost (`batch_cost_based_join_ordering`),
+    /// also place the semi and anti joins above them: push one into the input of the inner joins
+    /// whose columns it tests, or join a semi join whose other side is unique on the compared
+    /// columns as one more inner join, when the estimates say that it costs less. Defaults to
+    /// false.
+    #[parameter(default = false, flags = "SESSION_INIT")]
+    batch_semi_join_ordering: bool,
+
     // planner/streaming-distributed-union
     // planner/streaming-distributed-union-widen-key
     // planner/preserve-materialized-view-key
@@ -427,6 +513,17 @@ pub struct SessionConfig {
     // planner/broadcast-small-join-side-and-cross-joins
     // planner/sink-fragment-reduction
     // planner/join-below-group-ops
+    // Rule `JoinBelowGroupOpRule` (`batch_push_join_below_group_ops`).
+    /// In a batch query, compute an inner or semi join on the group columns of a top-n per group
+    /// (`DISTINCT ON`), a deduplication, a window partitioned by them or an aggregation below that
+    /// operator, when the other side is unique on the compared columns (not needed for a semi
+    /// join): the operator then only sees the groups that the join keeps. Through filters, projections
+    /// and the branches of a `UNION ALL`, into the operators below on the same columns. When the
+    /// estimates say that the join keeps at most a quarter of the rows, or without estimates when
+    /// the other side is filtered and the join compares all the group columns. Defaults to false.
+    #[parameter(default = false, flags = "SESSION_INIT")]
+    batch_push_join_below_group_ops: bool,
+
     // Batch top-n per group (`group_top_n.rs`, `LogicalTopN::to_batch`).
     /// In a batch query, drop from the order of a top-n per group (`DISTINCT ON`, `row_number() <=
     /// n` per partition) the columns of its group key, which are equal within a group. A top-n per
@@ -464,6 +561,18 @@ pub struct SessionConfig {
     batch_admission_by_estimate: bool,
 
     // planner/join-below-group-ops
+    // Follow-ups of the per-group operators: `JoinBelowGroupOpRule` (semi join copy), the filters
+    // on group columns below a top-n per group, the narrowing through filters.
+    /// In a batch query, an inner join on the group columns of a top-n per group (`DISTINCT ON`),
+    /// a deduplication, a window partitioned by them or an aggregation, whose other side is not
+    /// unique on the compared columns, stays where it is, and a semi join with the other side on
+    /// the same equalities is computed below the operator (through filters, projections and the
+    /// branches of a `UNION ALL`, into the operators below on the same columns): the operator then
+    /// only sees the groups that the join can keep. Under the same conditions of selectivity as
+    /// `batch_push_join_below_group_ops`. Defaults to false.
+    #[parameter(default = false, flags = "SESSION_INIT")]
+    batch_semi_join_below_group_ops: bool,
+
     // planner/push-filters-below-group-topn
     // planner/narrow-value-aggregates
     /// Separate consecutive `StreamHashJoin` by no-shuffle `StreamExchange`

@@ -230,10 +230,16 @@ pub use apply_one_row_join_split_rule::*;
 // planner/narrow-value-aggregates
 // planner/batch-lag-duplicate-detection
 // planner/batch-cost-based-join-ordering-and-cardinality-feedback
+// Cost-based ordering of the inner joins of batch queries (`batch_cost_based_join_ordering`).
+mod cost_based_join_ordering_rule;
+pub use cost_based_join_ordering_rule::*;
 // planner/batch-inner-join-to-semi-join
 // planner/batch-join-keys-not-null
 // planner/batch-date-range-predicates
 // planner/batch-cost-based-join-ordering-and-cardinality-feedback
+// Semi and anti joins placed by the cost-based ordering (`batch_semi_join_ordering`).
+mod semi_join_placement_rule;
+pub use semi_join_placement_rule::*;
 // planner/union-scans-merge-and-share
 // planner/shared-subplans-and-stacked-aggregations
 // planner/share-table-scans
@@ -245,10 +251,14 @@ pub use apply_one_row_join_split_rule::*;
 // planner/restrictions-from-or-conditions
 // planner/or-join-to-union
 // planner/repeated-lookup-merge
+mod repeated_lookup_merge_rule;
+pub use repeated_lookup_merge_rule::*;
 // planner/lookups-under-dedup
 // planner/transitive-predicates
 // planner/stream-key-reduction
 // planner/unique-key-simplifications
+mod unique_key_simplify_rule;
+pub use unique_key_simplify_rule::*;
 // planner/aggregation-below-join
 // planner/set-operation-to-count
 // planner/set-operation-filter-merge
@@ -258,6 +268,9 @@ pub use apply_one_row_join_split_rule::*;
 // planner/null-contradictions-and-in-lists
 // planner/broadcast-small-join-side-and-cross-joins
 // planner/join-below-group-ops
+// Rule `JoinBelowGroupOpRule` (`batch_push_join_below_group_ops`).
+mod join_below_group_op_rule;
+pub use join_below_group_op_rule::*;
 // planner/push-filters-below-group-topn
 // planner/narrow-join-inputs
 mod join_project_transpose_rule;
@@ -407,7 +420,10 @@ macro_rules! for_all_rules {
             , { ColumnFactsSimplifyRule }
             , { ConstantRowJoinRule }
             // planner/unique-key-simplifications
+            , { UnusedOuterJoinEliminateRule }
+            , { AggOnKeyEliminateRule }
             // planner/repeated-lookup-merge
+            , { RepeatedLookupMergeRule }
             // planner/lookups-under-dedup
             // planner/union-join-factoring
             // planner/subquery-unnesting
@@ -421,10 +437,14 @@ macro_rules! for_all_rules {
             // planner/narrow-value-aggregates
             // planner/batch-lag-duplicate-detection
             // planner/batch-cost-based-join-ordering-and-cardinality-feedback
+            , { CostBasedJoinOrderingRule }
+            , { CostBasedJoinSidesRule }
+            , { CostBasedOuterJoinSidesRule }
             // planner/batch-inner-join-to-semi-join
             // planner/batch-join-keys-not-null
             // planner/batch-date-range-predicates
             // planner/batch-cost-based-join-ordering-and-cardinality-feedback
+            , { SemiJoinPlacementRule }
             // planner/union-scans-merge-and-share
             // planner/shared-subplans-and-stacked-aggregations
             // planner/lateral-table-functions-and-key-self-joins
@@ -492,6 +512,7 @@ macro_rules! for_all_rules {
             // planner/null-contradictions-and-in-lists
             // planner/broadcast-small-join-side-and-cross-joins
             // planner/join-below-group-ops
+            , { JoinBelowGroupOpRule }
             // planner/narrow-value-aggregates
         }
     };
