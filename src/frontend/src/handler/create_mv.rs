@@ -408,6 +408,8 @@ pub(crate) fn gen_create_mv_graph(
             // Rule `NullKeyJoinRule`.
             || config.streaming_simplify_null_join_keys()
             // planner/narrow-value-aggregates
+            // Rules `NarrowValueAggRule` and `NarrowValuePushRule`.
+            || config.streaming_narrow_value_aggregates()
             // planner/null-safe-equality-to-equality
             // planner/exists-subquery-simplification
             // planner/outer-join-reduction
@@ -426,6 +428,7 @@ pub(crate) fn gen_create_mv_graph(
             // planner/null-contradictions-and-in-lists
             // planner/push-filters-below-group-topn
             // planner/narrow-value-aggregates
+            || config.streaming_narrow_values_through_filters()
             // planner/extended-unique-keys
     };
     let baseline_args = prune_enabled.then(|| {

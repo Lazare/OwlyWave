@@ -233,6 +233,10 @@ pub use apply_one_row_join_split_rule::*;
 mod null_key_join_rule;
 pub use null_key_join_rule::*;
 // planner/narrow-value-aggregates
+// Rules `NarrowValueAggRule` and `NarrowValuePushRule` (`batch_narrow_value_aggregates`,
+// `streaming_narrow_value_aggregates`).
+mod narrow_value_agg_rule;
+pub use narrow_value_agg_rule::*;
 // planner/batch-lag-duplicate-detection
 // Duplicates found with `lag` over a window ordered by the column (`batch_rewrite_lag_duplicates`).
 mod lag_duplicates_rule;
@@ -463,6 +467,9 @@ macro_rules! for_all_rules {
             // planner/null-join-keys
             , { NullKeyJoinRule }
             // planner/narrow-value-aggregates
+            , { NarrowValueAggRule }
+            , { NarrowValuePushRule }
+            , { NarrowValueProjectMergeRule }
             // planner/batch-lag-duplicate-detection
             , { LagDuplicatesRule }
             // planner/batch-cost-based-join-ordering-and-cardinality-feedback
@@ -547,6 +554,7 @@ macro_rules! for_all_rules {
             // planner/broadcast-small-join-side-and-cross-joins
             // planner/join-below-group-ops
             // planner/narrow-value-aggregates
+            , { NarrowValueFilterRule }
         }
     };
 }
