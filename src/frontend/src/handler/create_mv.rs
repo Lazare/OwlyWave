@@ -441,6 +441,8 @@ pub(crate) fn gen_create_mv_graph(
             // Rule `SetOperationFilterMergeRule`.
             || config.streaming_merge_set_operation_filters()
             // planner/reduce-group-keys
+            // Rule `AggGroupKeyReduceRule`.
+            || config.streaming_reduce_group_keys()
             // planner/prune-null-union-branches
             // planner/streaming-distributed-union
             // planner/null-contradictions-and-in-lists

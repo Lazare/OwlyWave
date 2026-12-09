@@ -35,6 +35,7 @@ user batch_merge_set_operation_filters
 user batch_merge_union_scans
 user batch_parallelism
 user batch_phased_stages
+user batch_reduce_group_keys
 user batch_scan_adaptive_vnode_iterators
 user batch_scan_max_open_vnode_iterators
 user batch_scan_prefetch_budget_mb
@@ -110,6 +111,7 @@ user streaming_parallelism_for_table
 user streaming_project_expr_concurrency
 user streaming_project_expr_inflight_request_concurrency
 user streaming_prune_empty_relation
+user streaming_reduce_group_keys
 user streaming_separate_consecutive_join
 user streaming_separate_sink
 user streaming_set_operation_to_count
