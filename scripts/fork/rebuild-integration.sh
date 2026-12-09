@@ -16,6 +16,10 @@
 # The fixes of upstream code come first, then the features, then the tooling, then the
 # documentation of the fork (`fork/docs`, `docs/fork/`).
 # `fork/ci-validation` tests every feature and is only meaningful once merged with them.
+# A few branches continue another one instead of starting from the tag, because they change the
+# same lines: they come after it in the list (see `docs/fork/branches.md`).
+# The rewrite rules of the planner are not here: they are the `planner/*` branches, merged on top
+# of this integration branch by `rebuild-planner-integration.sh`.
 set -euo pipefail
 
 BRANCHES=(
@@ -29,14 +33,16 @@ BRANCHES=(
   fix-e2e-compaction-group-race
   fix-system-params-lock-deadlock
   upstream-sink-fixes
+  fix-noop-update-equal-values
   upstream-backports
-  optimizer
   selective-barriers
+  hash-agg-new-group-state-reads
   pg-cdc-native-engine
   postgres-sink-group
   sink-append-only-force-compaction
   upstream-udf-purity
   batch-resource-governance
+  batch-hash-join-empty-build-side
   resource-journal-and-nofile-limit
   barrier-stall-warning
   block-cache-exact-buffers
