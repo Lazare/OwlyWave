@@ -282,6 +282,13 @@ pub struct SessionConfig {
     streaming_prune_empty_relation: bool,
 
     // planner/unique-key-simplifications
+    /// Remove from the plan of a new streaming job the operators that the unique keys of their
+    /// inputs make useless: an outer join whose optional side is not used and is unique on the
+    /// join columns, an aggregation, top-n or dedup whose groups hold exactly one row. The
+    /// result then relies on these keys being exact. Defaults to true.
+    #[parameter(default = true, flags = "SESSION_INIT")]
+    streaming_simplify_on_unique_key: bool,
+
     // planner/repeated-lookup-merge
     // planner/lookups-under-dedup
     // planner/union-join-factoring
