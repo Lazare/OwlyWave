@@ -33,6 +33,7 @@ user batch_expr_strict_mode
 user batch_hnsw_ef_search
 user batch_parallelism
 user batch_phased_stages
+user batch_push_filters_below_group_topn
 user batch_scan_adaptive_vnode_iterators
 user batch_scan_max_open_vnode_iterators
 user batch_scan_prefetch_budget_mb
@@ -104,6 +105,7 @@ user streaming_parallelism_for_table
 user streaming_project_expr_concurrency
 user streaming_project_expr_inflight_request_concurrency
 user streaming_prune_empty_relation
+user streaming_push_filters_below_group_topn
 user streaming_separate_consecutive_join
 user streaming_separate_sink
 user streaming_sync_log_store_buffer_size

@@ -257,6 +257,9 @@ pub use constant_row_join_rule::*;
 // planner/broadcast-small-join-side-and-cross-joins
 // planner/join-below-group-ops
 // planner/push-filters-below-group-topn
+// Filters on group columns below a top-n per group (`*_push_filters_below_group_topn`).
+mod group_key_filter_pushdown;
+pub use group_key_filter_pushdown::*;
 // planner/narrow-join-inputs
 mod join_project_transpose_rule;
 pub use join_project_transpose_rule::*;
