@@ -369,6 +369,18 @@ pub struct SessionConfig {
 
     // planner/share-table-scans
     // planner/status-ladder-case
+    /// In the plan of a new streaming job, under a "status ladder" (`row_number() OVER (PARTITION
+    /// BY key ORDER BY priority) = 1` over a `UNION ALL` of branches that output the key and
+    /// literals), replace the branches that filter and project the same relation with one branch
+    /// that picks the best of them with a `CASE`, and remove the top-n when nothing else is left
+    /// and the relation is unique on the key. Defaults to true.
+    #[parameter(default = true, flags = "SESSION_INIT")]
+    streaming_status_ladder_case: bool,
+
+    /// The same as `streaming_status_ladder_case`, for batch queries. Defaults to true.
+    #[parameter(default = true, flags = "SESSION_INIT")]
+    batch_status_ladder_case: bool,
+
     // planner/batch-second-pass-and-window-topn
     // planner/null-join-keys
     // planner/narrow-value-aggregates
