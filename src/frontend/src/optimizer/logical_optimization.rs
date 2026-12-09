@@ -267,6 +267,23 @@ static SIMPLE_UNNESTING: LazyLock<OptimizationStage> = LazyLock::new(|| {
 // planner/set-operation-to-count
 // planner/set-operation-filter-merge
 // planner/reduce-group-keys
+// Rule `AggGroupKeyReduceRule` (`*_reduce_group_keys`).
+static STREAM_REDUCE_GROUP_KEYS: LazyLock<OptimizationStage> = LazyLock::new(|| {
+    OptimizationStage::new(
+        "Reduce Group Keys",
+        vec![AggGroupKeyReduceRule::create_for_stream()],
+        ApplyOrder::TopDown,
+    )
+});
+
+static BATCH_REDUCE_GROUP_KEYS: LazyLock<OptimizationStage> = LazyLock::new(|| {
+    OptimizationStage::new(
+        "Reduce Group Keys",
+        vec![AggGroupKeyReduceRule::create_for_batch()],
+        ApplyOrder::TopDown,
+    )
+});
+
 // planner/prune-null-union-branches
 static SET_OPERATION_MERGE: LazyLock<OptimizationStage> = LazyLock::new(|| {
     OptimizationStage::new(
@@ -943,6 +960,23 @@ impl LogicalOptimizer {
         // planner/share-table-scans
         // planner/prune-null-union-branches
         // planner/reduce-group-keys
+        // Rule `AggGroupKeyReduceRule` (`streaming_reduce_group_keys`): after the final column
+        // pruning, which leaves in the input of an aggregation only the columns that it reads, so
+        // that the functional dependencies of the input are those of the columns read. On demand
+        // only. The columns that a replaced aggregate read may no longer be needed. The projections
+        // are removed by the `PROJECT_REMOVE` below only: one more round would pull the
+        // computations of both sides of a join above it (`JoinProjectTransposeRule`).
+        if ctx.session_ctx().config().streaming_reduce_group_keys()
+            && !ctx.is_stream_prune_baseline()
+        {
+            let applied_before = ctx.total_rule_applied();
+            plan = plan.optimize_by_rules(&STREAM_REDUCE_GROUP_KEYS)?;
+            let applied = ctx.total_rule_applied() - applied_before;
+            if applied > 0 {
+                ctx.add_stream_prune_rule_applied(applied);
+                plan = Self::column_pruning(plan, explain_trace, &ctx);
+            }
+        }
         // planner/union-join-factoring
         plan = plan.optimize_by_rules(&CONSTANT_OUTPUT_REMOVE)?;
         plan = plan.optimize_by_rules(&PROJECT_REMOVE)?;
@@ -1116,6 +1150,16 @@ impl LogicalOptimizer {
         // planner/status-ladder-case
         // planner/prune-null-union-branches
         // planner/reduce-group-keys
+        // Rule `AggGroupKeyReduceRule` (`batch_reduce_group_keys`): after the final column pruning,
+        // as for streaming (the `PROJECT_REMOVE` below only). On demand.
+        if ctx.session_ctx().config().batch_reduce_group_keys() {
+            let applied_before = ctx.total_rule_applied();
+            plan = plan.optimize_by_rules(&BATCH_REDUCE_GROUP_KEYS)?;
+            if ctx.total_rule_applied() != applied_before {
+                plan = Self::column_pruning(plan, explain_trace, &ctx);
+            }
+        }
+
         // Materialize Iceberg intermediate scans after predicate pushdown and column pruning.
         plan = plan.optimize_by_rules(&MATERIALIZE_ICEBERG_SCAN)?;
 
