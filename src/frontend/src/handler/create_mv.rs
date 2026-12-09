@@ -411,6 +411,8 @@ pub(crate) fn gen_create_mv_graph(
             // planner/set-operation-filter-merge
             // planner/reduce-group-keys
             // planner/prune-null-union-branches
+            // Rule `AggUnionNullBranchRule`.
+            || config.streaming_prune_null_union_branches()
             // planner/streaming-distributed-union
             // planner/null-contradictions-and-in-lists
             // planner/push-filters-below-group-topn
