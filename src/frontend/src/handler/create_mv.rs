@@ -429,6 +429,8 @@ pub(crate) fn gen_create_mv_graph(
             // Rule `SelfAggregateJoinRule`, extended form.
             || config.streaming_fold_key_self_join()
             // planner/group-key-star-joins
+            // Rule `KeyStarJoinRule`.
+            || config.streaming_group_key_star_joins()
             // planner/union-scans-merge-and-share
             // Rule `UnionScanShareRule`.
             || config.streaming_share_union_scans()

@@ -555,6 +555,17 @@ static STREAM_SELF_AGGREGATE_JOIN: LazyLock<OptimizationStage> = LazyLock::new(|
 });
 
 // planner/group-key-star-joins
+// `streaming_group_key_star_joins` and `batch_group_key_star_joins`: consecutive left outer joins
+// on the same key of the preserved side join their right sides together first (`KeyStarJoinRule`),
+// until a fixed point so that a whole chain is grouped.
+static GROUP_KEY_STAR_JOINS: LazyLock<OptimizationStage> = LazyLock::new(|| {
+    OptimizationStage::new(
+        "Group Key Star Joins",
+        vec![KeyStarJoinRule::create()],
+        ApplyOrder::BottomUp,
+    )
+});
+
 // planner/lateral-table-functions-and-key-self-joins
 // `streaming_fold_key_self_join`: the extended form of `SelfAggregateJoinRule` (a shared relation
 // with a proven unique key, two stacked aggregations, `DISTINCT` aggregates), in place of
@@ -1967,6 +1978,24 @@ impl LogicalOptimizer {
         }
 
         // planner/group-key-star-joins
+        // Rule `KeyStarJoinRule` (`streaming_group_key_star_joins`): the right sides of
+        // consecutive left outer joins on the same key of the preserved side are joined together
+        // first, and the preserved side once. After the folding above, which may remove one of
+        // the joins.
+        if ctx.session_ctx().config().streaming_group_key_star_joins()
+            && !ctx.is_stream_prune_baseline()
+        {
+            let applied_before = ctx.total_rule_applied();
+            plan = plan.optimize_by_rules_until_fix_point(&GROUP_KEY_STAR_JOINS)?;
+            let applied = ctx.total_rule_applied() - applied_before;
+            if applied > 0 {
+                ctx.add_stream_prune_rule_applied(applied);
+                plan = Self::predicate_pushdown(plan, explain_trace, &ctx);
+                plan = Self::column_pruning(plan, explain_trace, &ctx);
+                plan = plan.optimize_by_rules(&PROJECT_REMOVE)?;
+            }
+        }
+
         // planner/status-ladder-case
         // Rule `StatusLadderCaseRule`: under a status ladder, the branches that read the same
         // relation become one branch that picks the best of them with a `CASE`. Before the merge
@@ -2506,6 +2535,9 @@ impl LogicalOptimizer {
         // - `batch_merge_union_scans`: the table that several branches of a `UNION ALL` read,
         //   each with its own filter and projection, is read once (`UnionScanMergeRule`).
         // planner/group-key-star-joins
+        // - `batch_group_key_star_joins`: the right sides of consecutive left outer joins on the
+        //   same key of the preserved side are joined together first (`KeyStarJoinRule`), a
+        //   bottom-up pass that groups a whole chain.
         // planner/lateral-table-functions-and-key-self-joins
         // The cost guard of `SelfAggregateJoinRule` (`batch_fold_key_self_join`,
         // `batch_unnest_lateral_functions`) weighs the columns that the plan reads from the
@@ -2541,6 +2573,10 @@ impl LogicalOptimizer {
                 &BATCH_MERGE_UNION_SCANS,
             ),
             // planner/group-key-star-joins
+            (
+                ctx.session_ctx().config().batch_group_key_star_joins(),
+                &GROUP_KEY_STAR_JOINS,
+            ),
         ];
         for &(enabled, stage) in batch_stages {
             if !enabled {
