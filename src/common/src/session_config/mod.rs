@@ -803,6 +803,14 @@ pub struct SessionConfig {
     batch_join_keys_not_null: bool,
 
     // planner/batch-date-range-predicates
+    /// In a batch query, turn a comparison of `date_trunc(unit, x)`, `x::date`,
+    /// `extract(year from x)` or `date_part('year', x)` with a constant into a range of `x`
+    /// (`x >= lo AND x < hi`), which a scan reads as a key range when `x` leads the key of the
+    /// table. For `date` and `timestamp` values, and `timestamptz` values in the `UTC` time zone.
+    /// Defaults to true.
+    #[parameter(default = true, flags = "SESSION_INIT")]
+    batch_date_range_predicates: bool,
+
     // planner/batch-cost-based-join-ordering-and-cardinality-feedback
     /// In a batch query whose inner joins are ordered by cost (`batch_cost_based_join_ordering`),
     /// also place the semi and anti joins above them: push one into the input of the inner joins
