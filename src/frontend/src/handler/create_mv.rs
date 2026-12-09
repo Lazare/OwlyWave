@@ -435,6 +435,8 @@ pub(crate) fn gen_create_mv_graph(
             // Rule `AggJoinTransposeRule`.
             || config.streaming_push_agg_below_join()
             // planner/set-operation-to-count
+            // Rule `SetOperationToCountRule`.
+            || config.streaming_set_operation_to_count()
             // planner/set-operation-filter-merge
             // planner/reduce-group-keys
             // planner/prune-null-union-branches
