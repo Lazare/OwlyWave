@@ -553,6 +553,15 @@ static STREAM_PRUNE_EMPTY_RELATION: LazyLock<OptimizationStage> = LazyLock::new(
 // planner/narrow-value-aggregates
 // planner/union-join-factoring
 // planner/repeated-lookup-merge
+static STREAM_MERGE_REPEATED_LOOKUPS: LazyLock<OptimizationStage> = LazyLock::new(|| {
+    OptimizationStage::new(
+        "Merge Repeated Lookups For Stream",
+        vec![RepeatedLookupMergeRule::create()],
+        // Bottom-up: a lookup merged below is carried by the input of the lookups above.
+        ApplyOrder::BottomUp,
+    )
+});
+
 // planner/lookups-under-dedup
 // planner/unique-key-simplifications
 static STREAM_SIMPLIFY_ON_UNIQUE_KEY: LazyLock<OptimizationStage> = LazyLock::new(|| {
@@ -968,6 +977,31 @@ impl LogicalOptimizer {
         }
 
         // planner/repeated-lookup-merge
+        // Remove the joins that look up a row of a table that their other side already carries.
+        // After the simplifications above, which remove the lookups that are not used at all.
+        // The filters and projections that replace the joins are then pushed down and pruned.
+        if ctx
+            .session_ctx()
+            .config()
+            .streaming_merge_repeated_lookups()
+            && !ctx.is_stream_prune_baseline()
+        {
+            // A rewritten join is not looked at again in the same pass: a lookup that it still
+            // holds (the second of two in its right side) is merged by the next pass.
+            for _ in 0..3 {
+                let applied_before = ctx.total_rule_applied();
+                plan = plan.optimize_by_rules(&STREAM_MERGE_REPEATED_LOOKUPS)?;
+                let applied = ctx.total_rule_applied() - applied_before;
+                if applied == 0 {
+                    break;
+                }
+                ctx.add_stream_prune_rule_applied(applied);
+                plan = Self::predicate_pushdown(plan, explain_trace, &ctx);
+                plan = Self::column_pruning(plan, explain_trace, &ctx);
+                plan = plan.optimize_by_rules(&PROJECT_REMOVE)?;
+            }
+        }
+
         // planner/lookups-under-dedup
         // planner/union-join-factoring
         // planner/lateral-table-functions-and-key-self-joins
