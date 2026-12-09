@@ -428,6 +428,8 @@ pub(crate) fn gen_create_mv_graph(
             // Rule `OrRestrictionDeriveRule`.
             || config.streaming_derive_or_restrictions()
             // planner/or-join-to-union
+            // Rule `OrJoinToUnionRule`.
+            || config.streaming_or_join_to_union()
             // planner/transitive-predicates
             // planner/aggregation-below-join
             // Rule `AggJoinTransposeRule`.
