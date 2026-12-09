@@ -233,6 +233,9 @@ pub use constant_row_join_rule::*;
 // planner/batch-date-range-predicates
 // planner/batch-cost-based-join-ordering-and-cardinality-feedback
 // planner/union-scans-merge-and-share
+// Rule `UnionScanMergeRule` (`streaming_merge_union_scans`).
+mod union_scan_merge_rule;
+pub use union_scan_merge_rule::*;
 // planner/shared-subplans-and-stacked-aggregations
 // planner/share-table-scans
 // planner/lateral-table-functions-and-key-self-joins
@@ -430,9 +433,11 @@ macro_rules! for_all_rules {
             // planner/batch-date-range-predicates
             // planner/batch-cost-based-join-ordering-and-cardinality-feedback
             // planner/union-scans-merge-and-share
+            , { UnionScanMergeRule }
             // planner/shared-subplans-and-stacked-aggregations
             // planner/lateral-table-functions-and-key-self-joins
             // planner/union-scans-merge-and-share
+            , { UnionScanShareRule }
             // planner/lateral-table-functions-and-key-self-joins
             // planner/group-key-star-joins
             // planner/shared-subplans-and-stacked-aggregations

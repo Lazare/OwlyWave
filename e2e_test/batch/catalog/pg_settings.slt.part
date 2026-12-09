@@ -31,6 +31,7 @@ user batch_enable_sort_agg
 user batch_exchange_buffer_max_mb
 user batch_expr_strict_mode
 user batch_hnsw_ef_search
+user batch_merge_union_scans
 user batch_parallelism
 user batch_phased_stages
 user batch_scan_adaptive_vnode_iterators
@@ -94,6 +95,7 @@ user streaming_force_filter_inside_join
 user streaming_join_encoding
 user streaming_max_parallelism
 user streaming_merge_repeated_lookups
+user streaming_merge_union_scans
 user streaming_over_window_cache_policy
 user streaming_parallelism
 user streaming_parallelism_for_backfill
@@ -107,6 +109,7 @@ user streaming_project_expr_inflight_request_concurrency
 user streaming_prune_empty_relation
 user streaming_separate_consecutive_join
 user streaming_separate_sink
+user streaming_share_union_scans
 user streaming_simplify_on_unique_key
 user streaming_sync_log_store_buffer_size
 user streaming_sync_log_store_pause_duration_ms

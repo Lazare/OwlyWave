@@ -1090,13 +1090,13 @@
     select k from (select k, last_value(op order by ts) as op from ops group by k) z where op = 'set';
   optimized_logical_plan_for_stream: |-
     LogicalProject { exprs: [t.v1] }
-    └─LogicalFilter { predicate: (last_value('set':Varchar order_by(t.ts ASC)) = 'set':Varchar) }
-      └─LogicalAgg { group_key: [t.v1], aggs: [last_value('set':Varchar order_by(t.ts ASC))] }
-        └─LogicalUnion { all: true }
-          ├─LogicalProject { exprs: ['set':Varchar, t.v1, t.ts] }
-          │ └─LogicalScan { table: t, columns: [t.v1, t.ts] }
-          └─LogicalProject { exprs: ['delete':Varchar, t.v1, t.ts] }
-            └─LogicalScan { table: t, output_columns: [t.v1, t.ts], required_columns: [t.v1, t.ts, t.b], predicate: t.b }
+    └─LogicalFilter { predicate: (last_value($expr1 order_by(t.ts ASC)) = 'set':Varchar) }
+      └─LogicalAgg { group_key: [t.v1], aggs: [last_value($expr1 order_by(t.ts ASC))] }
+        └─LogicalProject { exprs: [Case((flag = 0:Int64), 'set':Varchar, 'delete':Varchar) as $expr1, t.v1, t.ts] }
+          └─LogicalFilter { predicate: Case((flag = 0:Int64), true:Boolean, (flag = 1:Int64), t.b) }
+            └─LogicalProject { exprs: [t.v1, t.b, t.ts, flag] }
+              └─LogicalExpand { column_subsets: [[t.v1, t.b, t.ts], [t.v1, t.b, t.ts]] }
+                └─LogicalScan { table: t, columns: [t.v1, t.b, t.ts] }
 - name: aggregate of a constant on the optional side of a left join stays nullable
   before:
   - setup
