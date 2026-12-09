@@ -391,6 +391,8 @@ pub(crate) fn gen_create_mv_graph(
             // Rule `UnionScanMergeRule`.
             || config.streaming_merge_union_scans()
             // planner/shared-subplans-and-stacked-aggregations
+            || config.streaming_merge_stacked_aggregations()
+            || config.streaming_share_identical_subplans()
             // planner/lateral-table-functions-and-key-self-joins
             // planner/group-key-star-joins
             // planner/union-scans-merge-and-share
