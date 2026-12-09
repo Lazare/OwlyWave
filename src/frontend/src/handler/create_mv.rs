@@ -394,6 +394,8 @@ pub(crate) fn gen_create_mv_graph(
             // planner/narrow-value-aggregates
             // planner/null-safe-equality-to-equality
             // planner/exists-subquery-simplification
+            // Rule `ExistsSubquerySimplifyRule`.
+            || config.streaming_simplify_exists_subquery()
             // planner/outer-join-reduction
             // planner/covered-outer-joins
             // planner/null-contradictions-and-in-lists

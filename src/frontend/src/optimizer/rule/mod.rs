@@ -209,6 +209,10 @@ pub use always_false_filter_rule::*;
 // planner/subquery-unnesting
 // planner/null-safe-equality-to-equality
 // planner/exists-subquery-simplification
+// Rule `ExistsSubquerySimplifyRule` (`batch_simplify_exists_subquery`,
+// `streaming_simplify_exists_subquery`).
+mod exists_subquery_simplify_rule;
+pub use exists_subquery_simplify_rule::*;
 // planner/outer-join-reduction
 // planner/covered-outer-joins
 // planner/restrict-optional-join-side
@@ -394,6 +398,7 @@ macro_rules! for_all_rules {
             // planner/null-safe-equality-to-equality
             // planner/narrow-join-inputs
             // planner/exists-subquery-simplification
+            , { ExistsSubquerySimplifyRule }
             // planner/outer-join-reduction
             // planner/covered-outer-joins
             // planner/null-join-keys
