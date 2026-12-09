@@ -519,6 +519,8 @@ message PlanNode {
     VectorIndexNearestNode vector_index_nearest = 44;
     GetChannelDeltaStatsNode get_channel_delta_stats = 45;
     IcebergMetadataScanNode iceberg_metadata_scan = 46;
+    // planner/batch-spool-identical-subplans
+    // planner/batch-limit-over-distinct
     // The following nodes are used for testing.
     bool block_executor = 100;
     bool busy_loop_executor = 101;

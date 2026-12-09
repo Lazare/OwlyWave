@@ -33,6 +33,7 @@ use crate::optimizer::plan_node::{
     BatchHashAgg, BatchUnion, ColumnPruningContext, LogicalProject, PlanTreeNode,
     PredicatePushdownContext, RewriteStreamContext, ToStreamContext, generic,
 };
+// planner/extended-unique-keys
 use crate::optimizer::property::RequiredDist;
 use crate::utils::{ColIndexMapping, Condition};
 

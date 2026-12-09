@@ -238,6 +238,36 @@ static SIMPLE_UNNESTING: LazyLock<OptimizationStage> = LazyLock::new(|| {
     )
 });
 
+// planner/subquery-unnesting
+// planner/covered-outer-joins
+// planner/outer-join-reduction
+// planner/null-safe-equality-to-equality
+// planner/exists-subquery-simplification
+// planner/batch-column-facts-and-unique-keys
+// planner/subquery-unnesting
+// planner/subquery-agg-left-join
+// planner/narrow-join-inputs
+// planner/batch-column-facts-and-unique-keys
+// planner/batch-cost-based-join-ordering-and-cardinality-feedback
+// planner/batch-lag-duplicate-detection
+// planner/lateral-table-functions-and-key-self-joins
+// planner/union-join-factoring
+// planner/union-scans-merge-and-share
+// planner/batch-inner-join-to-semi-join
+// planner/batch-join-keys-not-null
+// planner/batch-date-range-predicates
+// planner/batch-cost-based-join-ordering-and-cardinality-feedback
+// planner/union-scans-merge-and-share
+// planner/shared-subplans-and-stacked-aggregations
+// planner/lateral-table-functions-and-key-self-joins
+// planner/group-key-star-joins
+// planner/lateral-table-functions-and-key-self-joins
+// planner/union-scans-merge-and-share
+// planner/status-ladder-case
+// planner/set-operation-to-count
+// planner/set-operation-filter-merge
+// planner/reduce-group-keys
+// planner/prune-null-union-branches
 static SET_OPERATION_MERGE: LazyLock<OptimizationStage> = LazyLock::new(|| {
     OptimizationStage::new(
         "Set Operation Merge",
@@ -487,6 +517,15 @@ static ALWAYS_FALSE_FILTER: LazyLock<OptimizationStage> = LazyLock::new(|| {
     )
 });
 
+// planner/batch-empty-relation-pruning
+// planner/column-facts-and-empty-relations
+// planner/null-join-keys
+// planner/narrow-value-aggregates
+// planner/union-join-factoring
+// planner/repeated-lookup-merge
+// planner/lookups-under-dedup
+// planner/unique-key-simplifications
+// planner/transitive-predicates
 static LIMIT_PUSH_DOWN: LazyLock<OptimizationStage> = LazyLock::new(|| {
     OptimizationStage::new(
         "Push Down Limit",
@@ -625,6 +664,7 @@ impl LogicalOptimizer {
     pub fn subquery_unnesting(
         mut plan: LogicalPlanRef,
         enable_share_plan: bool,
+        for_stream: bool,
         explain_trace: bool,
         ctx: &OptimizerContextRef,
     ) -> Result<LogicalPlanRef> {
@@ -634,6 +674,11 @@ impl LogicalOptimizer {
         }
         // Simple Unnesting.
         plan = plan.optimize_by_rules(&SIMPLE_UNNESTING)?;
+        // planner/subquery-unnesting
+        // planner/lateral-table-functions-and-key-self-joins
+        // planner/subquery-unnesting
+        // planner/subquery-agg-left-join
+        // planner/lateral-table-functions-and-key-self-joins
         debug_assert!(!HasMaxOneRowApply().visit(plan.clone()));
         // Predicate push down before translate apply, because we need to calculate the domain
         // and predicate push down can reduce the size of domain.
@@ -753,7 +798,7 @@ impl LogicalOptimizer {
 
         plan = plan.optimize_by_rules(&CORRELATED_TOP_N_TO_VECTOR_SEARCH_FOR_STREAM)?;
 
-        plan = Self::subquery_unnesting(plan, enable_share_plan, explain_trace, &ctx)?;
+        plan = Self::subquery_unnesting(plan, enable_share_plan, true, explain_trace, &ctx)?;
         if has_logical_max_one_row(plan.clone()) {
             // `MaxOneRow` is currently only used for the runtime check of
             // scalar subqueries, while it's not supported in streaming mode, so
@@ -768,6 +813,13 @@ impl LogicalOptimizer {
         // Predicate Push-down
         plan = Self::predicate_pushdown(plan, explain_trace, &ctx);
 
+        // planner/outer-join-reduction
+        // planner/null-contradictions-and-in-lists
+        // planner/null-safe-equality-to-equality
+        // planner/inline-values-join
+        // planner/restrictions-from-or-conditions
+        // planner/or-join-to-union
+        // planner/transitive-predicates
         if plan.ctx().session_ctx().config().enable_join_ordering() {
             // Merge inner joins and intermediate filters into multijoin
             // This rule assumes that filters have already been pushed down near to
@@ -813,6 +865,8 @@ impl LogicalOptimizer {
             plan.optimize_by_rules(&CONVERT_DISTINCT_AGG_FOR_STREAM)?
         };
 
+        // planner/prune-unread-first-last-value
+        // planner/narrow-value-aggregates
         plan = plan.optimize_by_rules(&SIMPLIFY_AGG)?;
 
         plan = plan.optimize_by_rules(&JOIN_COMMUTE)?;
@@ -821,6 +875,27 @@ impl LogicalOptimizer {
         plan = Self::column_pruning(plan, explain_trace, &ctx);
         plan = Self::predicate_pushdown(plan, explain_trace, &ctx);
 
+        // planner/null-contradictions-and-in-lists
+        // planner/column-facts-and-empty-relations
+        // planner/null-join-keys
+        // planner/unique-key-simplifications
+                // planner/preserve-materialized-view-key
+                // planner/unique-key-simplifications
+        // planner/repeated-lookup-merge
+        // planner/lookups-under-dedup
+        // planner/union-join-factoring
+        // planner/lateral-table-functions-and-key-self-joins
+        // planner/group-key-star-joins
+        // planner/status-ladder-case
+        // planner/union-scans-merge-and-share
+        // planner/aggregation-below-join
+        // planner/shared-subplans-and-stacked-aggregations
+            // planner/status-ladder-case
+            // planner/shared-subplans-and-stacked-aggregations
+        // planner/share-table-scans
+        // planner/prune-null-union-branches
+        // planner/reduce-group-keys
+        // planner/union-join-factoring
         plan = plan.optimize_by_rules(&CONSTANT_OUTPUT_REMOVE)?;
         plan = plan.optimize_by_rules(&PROJECT_REMOVE)?;
 
@@ -834,6 +909,11 @@ impl LogicalOptimizer {
         Ok(plan)
     }
 
+    // planner/batch-column-facts-and-unique-keys
+        // planner/null-join-keys
+        // planner/batch-column-facts-and-unique-keys
+    // planner/null-contradictions-and-in-lists
+    // planner/batch-second-pass-and-window-topn
     pub fn gen_optimized_logical_plan_for_batch(
         mut plan: LogicalPlanRef,
     ) -> Result<LogicalPlanRef> {
@@ -876,7 +956,7 @@ impl LogicalOptimizer {
 
         plan = plan.optimize_by_rules(&CORRELATED_TOP_N_TO_VECTOR_SEARCH_FOR_BATCH)?;
 
-        plan = Self::subquery_unnesting(plan, false, explain_trace, &ctx)?;
+        plan = Self::subquery_unnesting(plan, false, false, explain_trace, &ctx)?;
 
         // Filter simplification must be applied before predicate push-down
         // otherwise the filter for some nodes (e.g., `LogicalScan`)
@@ -887,6 +967,43 @@ impl LogicalOptimizer {
         let mut last_total_rule_applied_before_predicate_pushdown = ctx.total_rule_applied();
         plan = Self::predicate_pushdown(plan, explain_trace, &ctx);
 
+        // planner/outer-join-reduction
+        // planner/null-safe-equality-to-equality
+        // planner/batch-date-range-predicates
+        // planner/batch-column-facts-and-unique-keys
+        // planner/null-contradictions-and-in-lists
+        // Batch counterparts of stages of the streaming plan reduction prototype, each behind its
+        // own batch variable, before join ordering: the joins of the branches of a union are
+        // still as written, and the filters are next to the scans. The filters that a rewrite
+        // leaves above are pushed down again, so that join ordering finds them where it expects.
+        // planner/union-join-factoring
+        // planner/lateral-table-functions-and-key-self-joins
+        // planner/union-scans-merge-and-share
+        // planner/group-key-star-joins
+        // planner/lateral-table-functions-and-key-self-joins
+        let batch_stages: &[(bool, &LazyLock<OptimizationStage>)] = &[
+            // planner/union-join-factoring
+            // planner/lateral-table-functions-and-key-self-joins
+            // planner/union-scans-merge-and-share
+            // planner/group-key-star-joins
+        ];
+        for &(enabled, stage) in batch_stages {
+            if !enabled {
+                continue;
+            }
+            let applied_before = ctx.total_rule_applied();
+            plan = plan.optimize_by_rules(stage)?;
+            if ctx.total_rule_applied() != applied_before {
+                plan = Self::predicate_pushdown(plan, explain_trace, &ctx);
+                plan = plan.optimize_by_rules(&PROJECT_REMOVE)?;
+            }
+        }
+
+        // planner/inline-values-join
+        // planner/restrictions-from-or-conditions
+        // planner/or-join-to-union
+        // planner/transitive-predicates
+        // planner/join-below-group-ops
         if plan.ctx().session_ctx().config().enable_join_ordering() {
             // Merge inner joins and intermediate filters into multijoin
             // This rule assumes that filters have already been pushed down near to
@@ -904,9 +1021,13 @@ impl LogicalOptimizer {
             plan = Self::predicate_pushdown(plan, explain_trace, &ctx);
         }
 
+        // planner/covered-outer-joins
+        // planner/aggregation-below-join
         // Push down the calculation of inputs of join's condition.
         plan = plan.optimize_by_rules(&PUSH_CALC_OF_JOIN)?;
 
+        // planner/batch-join-keys-not-null
+        // planner/batch-lag-duplicate-detection
         plan = plan.optimize_by_rules(&SPLIT_OVER_WINDOW)?;
         // Must push down predicates again after split over window so that OverWindow can be
         // optimized to TopN.
@@ -920,6 +1041,8 @@ impl LogicalOptimizer {
         // Convert distinct aggregates.
         plan = plan.optimize_by_rules(&CONVERT_DISTINCT_AGG_FOR_BATCH)?;
 
+        // planner/prune-unread-first-last-value
+        // planner/narrow-value-aggregates
         plan = plan.optimize_by_rules(&SIMPLIFY_AGG)?;
 
         plan = plan.optimize_by_rules(&JOIN_COMMUTE)?;
@@ -933,6 +1056,13 @@ impl LogicalOptimizer {
             plan = Self::predicate_pushdown(plan, explain_trace, &ctx);
         }
 
+        // planner/batch-second-pass-and-window-topn
+        // planner/null-contradictions-and-in-lists
+        // planner/broadcast-small-join-side-and-cross-joins
+        // planner/batch-empty-relation-pruning
+        // planner/status-ladder-case
+        // planner/prune-null-union-branches
+        // planner/reduce-group-keys
         // Materialize Iceberg intermediate scans after predicate pushdown and column pruning.
         plan = plan.optimize_by_rules(&MATERIALIZE_ICEBERG_SCAN)?;
 
