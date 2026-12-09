@@ -75,6 +75,9 @@ statement ok
 set streaming_reduce_stream_key = false;
 
 statement ok
+set streaming_reduce_join_stream_key = false;
+
+statement ok
 create materialized view rsd_vh_off as select rsd_hid('ns', id, array['k']) as bid, amount, tag from rsd_a;
 
 statement ok
@@ -153,6 +156,9 @@ statement ok
 set streaming_reduce_stream_key = true;
 
 statement ok
+set streaming_reduce_join_stream_key = true;
+
+statement ok
 create materialized view rsd_vh_on as select rsd_hid('ns', id, array['k']) as bid, amount, tag from rsd_a;
 
 statement ok
@@ -229,6 +235,9 @@ create materialized view rsd_kept_join_on as select rsd_hid('ns', a.id, array['k
 
 statement ok
 set streaming_reduce_stream_key = false;
+
+statement ok
+set streaming_reduce_join_stream_key = false;
 
 statement ok
 set batch_extended_unique_keys = true;
@@ -2395,6 +2404,9 @@ drop function rsd_hid_inner;
 
 statement ok
 set streaming_reduce_stream_key = default;
+
+statement ok
+set streaming_reduce_join_stream_key = default;
 
 statement ok
 set batch_extended_unique_keys = default;

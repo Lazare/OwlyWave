@@ -75,6 +75,9 @@ statement ok
 set streaming_reduce_stream_key = false;
 
 statement ok
+set streaming_reduce_join_stream_key = false;
+
+statement ok
 set streaming_reduce_stream_key_with_exchange = false;
 
 statement ok
@@ -156,6 +159,9 @@ statement ok
 set streaming_reduce_stream_key = true;
 
 statement ok
+set streaming_reduce_join_stream_key = true;
+
+statement ok
 set streaming_reduce_stream_key_with_exchange = true;
 
 statement ok
@@ -235,6 +241,9 @@ create materialized view rsk_kept_join_on as select rsk_hid('ns', a.id, array['k
 
 statement ok
 set streaming_reduce_stream_key = false;
+
+statement ok
+set streaming_reduce_join_stream_key = false;
 
 statement ok
 set streaming_reduce_stream_key_with_exchange = false;
@@ -2404,6 +2413,9 @@ drop function rsk_hid_inner;
 
 statement ok
 set streaming_reduce_stream_key = default;
+
+statement ok
+set streaming_reduce_join_stream_key = default;
 
 statement ok
 set streaming_reduce_stream_key_with_exchange = default;
