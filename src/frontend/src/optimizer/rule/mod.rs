@@ -266,6 +266,9 @@ pub use unique_key_simplify_rule::*;
 // planner/null-contradictions-and-in-lists
 // planner/broadcast-small-join-side-and-cross-joins
 // planner/join-below-group-ops
+// Rule `JoinBelowGroupOpRule` (`batch_push_join_below_group_ops`).
+mod join_below_group_op_rule;
+pub use join_below_group_op_rule::*;
 // planner/push-filters-below-group-topn
 // planner/narrow-join-inputs
 mod join_project_transpose_rule;
@@ -506,6 +509,7 @@ macro_rules! for_all_rules {
             // planner/null-contradictions-and-in-lists
             // planner/broadcast-small-join-side-and-cross-joins
             // planner/join-below-group-ops
+            , { JoinBelowGroupOpRule }
             // planner/narrow-value-aggregates
         }
     };
