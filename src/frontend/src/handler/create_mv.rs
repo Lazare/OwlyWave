@@ -376,7 +376,9 @@ pub(crate) fn gen_create_mv_graph(
         let config = handler_args.session.config();
         false
             // planner/column-facts-and-empty-relations
+            || config.streaming_prune_empty_relation()
             // planner/unique-key-simplifications
+            || config.streaming_simplify_on_unique_key()
             // planner/repeated-lookup-merge
             // planner/lookups-under-dedup
             // planner/union-join-factoring
@@ -413,6 +415,8 @@ pub(crate) fn gen_create_mv_graph(
             // planner/push-filters-below-group-topn
             // planner/narrow-value-aggregates
             // planner/extended-unique-keys
+            // Extended unique keys and functional dependencies.
+            || config.streaming_extended_unique_keys()
     };
     let baseline_args = prune_enabled.then(|| {
         (

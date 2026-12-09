@@ -204,7 +204,19 @@ pub use min_max_on_index_rule::*;
 mod always_false_filter_rule;
 pub use always_false_filter_rule::*;
 // planner/batch-empty-relation-pruning
+mod contradictory_null_filter_rule;
+pub use contradictory_null_filter_rule::*;
+mod empty_relation_propagate_rule;
+pub use empty_relation_propagate_rule::*;
 // planner/column-facts-and-empty-relations
+mod empty_input_simplify_rule;
+pub use empty_input_simplify_rule::*;
+mod never_true_predicate_rule;
+pub use never_true_predicate_rule::*;
+mod column_facts_simplify_rule;
+pub use column_facts_simplify_rule::*;
+mod constant_row_join_rule;
+pub use constant_row_join_rule::*;
 // planner/union-join-factoring
 // planner/subquery-unnesting
 // planner/null-safe-equality-to-equality
@@ -235,6 +247,8 @@ pub use always_false_filter_rule::*;
 // planner/transitive-predicates
 // planner/stream-key-reduction
 // planner/unique-key-simplifications
+mod unique_key_simplify_rule;
+pub use unique_key_simplify_rule::*;
 // planner/aggregation-below-join
 // planner/set-operation-to-count
 // planner/set-operation-filter-merge
@@ -385,8 +399,16 @@ macro_rules! for_all_rules {
             , { MinMaxOnIndexRule }
             , { AlwaysFalseFilterRule }
             // planner/batch-empty-relation-pruning
+            , { ContradictoryNullFilterRule }
+            , { EmptyRelationPropagateRule }
             // planner/column-facts-and-empty-relations
+            , { EmptyInputSimplifyRule }
+            , { NeverTruePredicateRule }
+            , { ColumnFactsSimplifyRule }
+            , { ConstantRowJoinRule }
             // planner/unique-key-simplifications
+            , { UnusedOuterJoinEliminateRule }
+            , { AggOnKeyEliminateRule }
             // planner/repeated-lookup-merge
             // planner/lookups-under-dedup
             // planner/union-join-factoring
