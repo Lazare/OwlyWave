@@ -290,6 +290,13 @@ pub struct SessionConfig {
     streaming_simplify_on_unique_key: bool,
 
     // planner/repeated-lookup-merge
+    /// Remove from the plan of a new streaming job a join that looks up, by its key, a row of a
+    /// table that the other side of the join already carries: several joins of the same table on
+    /// its key from the same columns become one. The result then relies on the key of the table
+    /// being exact. Defaults to false.
+    #[parameter(default = false, flags = "SESSION_INIT")]
+    streaming_merge_repeated_lookups: bool,
+
     // planner/lookups-under-dedup
     // planner/union-join-factoring
     // planner/subquery-unnesting
