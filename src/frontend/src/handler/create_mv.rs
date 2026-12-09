@@ -406,6 +406,8 @@ pub(crate) fn gen_create_mv_graph(
             // planner/set-operation-to-count
             // planner/set-operation-filter-merge
             // planner/reduce-group-keys
+            // Rule `AggGroupKeyReduceRule`.
+            || config.streaming_reduce_group_keys()
             // planner/prune-null-union-branches
             // planner/streaming-distributed-union
             // planner/null-contradictions-and-in-lists

@@ -251,6 +251,9 @@ pub use constant_row_join_rule::*;
 // planner/set-operation-to-count
 // planner/set-operation-filter-merge
 // planner/reduce-group-keys
+// Rule `AggGroupKeyReduceRule` (`*_reduce_group_keys`).
+mod agg_group_key_reduce_rule;
+pub use agg_group_key_reduce_rule::*;
 // planner/prune-null-union-branches
 // planner/preserve-materialized-view-key
 // planner/null-contradictions-and-in-lists
@@ -485,6 +488,7 @@ macro_rules! for_all_rules {
             // planner/set-operation-to-count
             // planner/set-operation-filter-merge
             // planner/reduce-group-keys
+            , { AggGroupKeyReduceRule }
             // planner/prune-null-union-branches
             // planner/null-contradictions-and-in-lists
             // planner/broadcast-small-join-side-and-cross-joins
