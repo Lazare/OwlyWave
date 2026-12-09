@@ -7,7 +7,7 @@
     digraph {
         0 [ label = "LogicalAgg\lid: \"2\"\laggs: [\"approx_percentile($expr1)\"]\l" ]
         1 [ label = "LogicalProject\lid: \"1\"\lexprs: [\"t.v1::Float64 as $expr1\"]\l" ]
-        2 [ label = "LogicalScan\lid: \"10017\"\ltable: \"t\"\lcolumns: [\"v1\"]\l" ]
+        2 [ label = "LogicalScan\lid: \"10024\"\ltable: \"t\"\lcolumns: [\"v1\"]\l" ]
         0 -> 1 [ ]
         1 -> 2 [ ]
     }
@@ -20,7 +20,7 @@
         0 [ label = "BatchSimpleAgg\lid: \"3\"\laggs: [\"approx_percentile($expr1)\"]\l" ]
         1 [ label = "BatchExchange\lid: \"2\"\lorder: []\ldist: \"Single\"\l" ]
         2 [ label = "BatchProject\lid: \"1\"\lexprs: [\"t.v1::Float64 as $expr1\"]\l" ]
-        3 [ label = "BatchScan\lid: \"10033\"\ltable: \"t\"\lcolumns: [\"v1\"]\l" ]
+        3 [ label = "BatchScan\lid: \"10040\"\ltable: \"t\"\lcolumns: [\"v1\"]\l" ]
         0 -> 1 [ ]
         1 -> 2 [ ]
         2 -> 3 [ ]

@@ -11,13 +11,14 @@
     LogicalProject { exprs: [1:Int32] }
     └─LogicalValues { rows: [[]], schema: Schema { fields: [] } }
 
+    Predicate Push Down:
+
+    LogicalProject { exprs: [1:Int32] }
+    └─LogicalValues { rows: [[]], schema: Schema { fields: [] } }
+
     Convert Over Window:
 
     apply TrivialProjectToValuesRule 1 time(s)
-
-    LogicalValues { rows: [[1:Int32]], schema: Schema { fields: [1:Int32:Int32] } }
-
-    Prune Columns:
 
     LogicalValues { rows: [[1:Int32]], schema: Schema { fields: [1:Int32:Int32] } }
 
@@ -54,7 +55,7 @@
       "stages": {
         "0": {
           "root": {
-            "plan_node_id": 10010,
+            "plan_node_id": 10011,
             "plan_node_type": "BatchValues",
             "schema": [
               {
@@ -125,12 +126,12 @@
       ├─LogicalScan { table: t1, columns: [v1, _row_id, _rw_timestamp] }
       └─LogicalScan { table: t2, columns: [v2, _row_id, _rw_timestamp] }
 
-    Prune Columns:
+    Predicate Push Down:
 
     LogicalProject { exprs: [t1.v1, t2.v2] }
     └─LogicalJoin { type: Inner, on: (t1.v1 = t2.v2) }
-      ├─LogicalScan { table: t1, columns: [v1] }
-      └─LogicalScan { table: t2, columns: [v2] }
+      ├─LogicalScan { table: t1, columns: [v1, _row_id, _rw_timestamp] }
+      └─LogicalScan { table: t2, columns: [v2, _row_id, _rw_timestamp] }
 
     Prune Columns:
 
@@ -199,12 +200,6 @@
     LogicalJoin { type: Inner, on: (t1.v1 > t2.v2) }
     ├─LogicalScan { table: t1, columns: [v1, _row_id, _rw_timestamp] }
     └─LogicalScan { table: t2, columns: [v2, _row_id, _rw_timestamp] }
-
-    Prune Columns:
-
-    LogicalJoin { type: Inner, on: (t1.v1 > t2.v2) }
-    ├─LogicalScan { table: t1, columns: [v1] }
-    └─LogicalScan { table: t2, columns: [v2] }
 
     Prune Columns:
 

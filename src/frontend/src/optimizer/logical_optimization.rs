@@ -250,6 +250,17 @@ static SIMPLE_UNNESTING: LazyLock<OptimizationStage> = LazyLock::new(|| {
 // planner/batch-column-facts-and-unique-keys
 // planner/batch-cost-based-join-ordering-and-cardinality-feedback
 // planner/batch-lag-duplicate-detection
+// Rule `LagDuplicatesRule` (`batch_rewrite_lag_duplicates`).
+static BATCH_REWRITE_LAG_DUPLICATES: LazyLock<OptimizationStage> = LazyLock::new(|| {
+    OptimizationStage::new(
+        "Rewrite Lag Duplicates For Batch",
+        vec![LagDuplicatesRule::create()],
+        // Top-down: an aggregation counting the duplicates is rewritten before the projection
+        // below it.
+        ApplyOrder::TopDown,
+    )
+});
+
 // planner/lateral-table-functions-and-key-self-joins
 // planner/union-join-factoring
 // `batch_factor_union_join`: rule `CommonJoinOverUnionRule`.
@@ -1398,6 +1409,21 @@ impl LogicalOptimizer {
 
         // planner/batch-join-keys-not-null
         // planner/batch-lag-duplicate-detection
+        // Duplicates found with `lag` over a window ordered by the column
+        // (`batch_rewrite_lag_duplicates`): after predicate pushdown, which puts the filter
+        // `x = lag(x)` right above the window, and before the window functions are split
+        // (`SPLIT_OVER_WINDOW`), so that the unused functions sharing the window are dropped with
+        // it. No other batch stage rewrites such a window: `OverWindowToAggAndJoinRule` needs
+        // windows without order, and the predicate pushdown that follows pushes the new
+        // `x IS NOT NULL` into the scan.
+        if ctx.session_ctx().config().batch_rewrite_lag_duplicates() {
+            // A column pruning since the last predicate pushdown (another reduction of the batch
+            // plan may prune early) may have left a projection between the filter and the window:
+            // push the filter down again so that it sits right above the window.
+            plan = Self::predicate_pushdown(plan, explain_trace, &ctx);
+            plan = plan.optimize_by_rules(&BATCH_REWRITE_LAG_DUPLICATES)?;
+        }
+
         plan = plan.optimize_by_rules(&SPLIT_OVER_WINDOW)?;
         // Must push down predicates again after split over window so that OverWindow can be
         // optimized to TopN.
