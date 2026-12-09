@@ -372,6 +372,7 @@
     Feature is not yet implemented: Subquery in join on condition
     No tracking issue yet. Feel free to submit a feature request at https://github.com/risingwavelabs/risingwave/issues/new?labels=type%2Ffeature&template=feature_request.yml
 - sql: |
+    set streaming_allow_cross_join = false;
     create table auction (date_time date);
     select * from auction AS hop_1
     where EXISTS (select hop_1.date_time from auction group by hop_1.date_time );
@@ -593,6 +594,7 @@
                       └─StreamTableScan { table: integers, columns: [integers.i, integers._row_id], stream_scan_type: SnapshotBackfill, stream_key: [integers._row_id], pk: [_row_id], dist: UpstreamHashShard(integers._row_id) }
 - name: test over window subquery 2 (with nested loop join so cannot be transformed into a stream plan)
   sql: |
+    set streaming_allow_cross_join = false;
     CREATE TABLE integers(i INTEGER);
     SELECT i1.i, (SELECT row_number() OVER (ORDER BY i) FROM integers WHERE i1.i=i limit 1) col FROM integers i1, integers i2 ORDER BY i1.i;
   batch_plan: |-
@@ -651,6 +653,7 @@
                       └─StreamTableScan { table: integers, columns: [integers.i, integers._row_id], stream_scan_type: SnapshotBackfill, stream_key: [integers._row_id], pk: [_row_id], dist: UpstreamHashShard(integers._row_id) }
 - name: test over window subquery 4  (with nested loop join so cannot be transformed into a stream plan)
   sql: |
+    set streaming_allow_cross_join = false;
     CREATE TABLE integers(i INTEGER);
     SELECT i, (SELECT SUM(s1.i) OVER (ORDER BY s1.i) FROM integers s1, integers s2 WHERE i1.i=s1.i LIMIT 1) col FROM integers i1 ORDER BY i;
   batch_plan: |-

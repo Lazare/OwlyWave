@@ -41,8 +41,14 @@ create materialized view cfs_m7 as select id from cfs_a where x not in (select y
 statement ok
 set streaming_exact_not_in_without_equality = true;
 
+statement ok
+set streaming_allow_cross_join = false;
+
 statement error nested-loop
 create materialized view cfs_m8 as select id from cfs_a where x not in (select y from cfs_c where cfs_c.k > cfs_a.k);
+
+statement ok
+set streaming_allow_cross_join = true;
 
 statement ok
 set streaming_exact_not_in_without_equality = false;

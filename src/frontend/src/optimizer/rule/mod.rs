@@ -366,6 +366,11 @@ pub use null_contradiction_rule::*;
 mod in_list_coalesce_simplify_rule;
 pub use in_list_coalesce_simplify_rule::*;
 // planner/broadcast-small-join-side-and-cross-joins
+// A provable upper bound of the rows of a plan (`*_broadcast_small_join_side`).
+pub(crate) mod row_bound;
+// Rule `ConstantKeyJoinRule` (`batch_broadcast_cross_join`).
+mod constant_key_join_rule;
+pub use constant_key_join_rule::*;
 // planner/join-below-group-ops
 // Rule `JoinBelowGroupOpRule` (`batch_push_join_below_group_ops`).
 mod join_below_group_op_rule;
@@ -655,6 +660,7 @@ macro_rules! for_all_rules {
             , { NullContradictionRule }
             , { InListCoalesceSimplifyRule }
             // planner/broadcast-small-join-side-and-cross-joins
+            , { ConstantKeyJoinRule }
             // planner/join-below-group-ops
             , { JoinBelowGroupOpRule }
             // planner/narrow-value-aggregates

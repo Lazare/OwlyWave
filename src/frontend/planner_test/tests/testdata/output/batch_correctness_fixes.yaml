@@ -320,6 +320,27 @@
         │ └─StreamTableScan { table: na, columns: [na.id, na.x, na.k], stream_scan_type: SnapshotBackfill, stream_key: [na.id], pk: [id], dist: UpstreamHashShard(na.id) }
         └─StreamExchange { dist: HashShard(nb.y) }
           └─StreamTableScan { table: nb, columns: [nb.y, nb.k, nb.id], stream_scan_type: SnapshotBackfill, stream_key: [nb.id], pk: [id], dist: UpstreamHashShard(nb.id) }
+- name: not in - correlated without equality, exact (batch nested loop, streaming not plannable without cross joins)
+  before:
+  - not_in_setup
+  sql: |
+    set streaming_exact_not_in_without_equality = true;
+    set streaming_allow_cross_join = false;
+    select id from na where x not in (select y from nb where nb.k > na.k);
+  batch_plan: |-
+    BatchNestedLoopJoin { type: LeftAnti, predicate: (IsNull(na.x) OR IsNull(nb.y)) AND (nb.k > na.k), output: [na.id] }
+    ├─BatchExchange { order: [], dist: Single }
+    │ └─BatchHashJoin { type: LeftAnti, predicate: na.x = nb.y AND (nb.k > na.k), output: all }
+    │   ├─BatchExchange { order: [], dist: HashShard(na.x) }
+    │   │ └─BatchScan { table: na, columns: [na.id, na.x, na.k], distribution: UpstreamHashShard(na.id) }
+    │   └─BatchExchange { order: [], dist: HashShard(nb.y) }
+    │     └─BatchScan { table: nb, columns: [nb.y, nb.k], distribution: SomeShard }
+    └─BatchExchange { order: [], dist: Single }
+      └─BatchScan { table: nb, columns: [nb.y, nb.k], distribution: SomeShard }
+  stream_error: |-
+    Not supported: streaming nested-loop join
+    HINT: The non-equal join in the query requires a nested-loop join executor, which could be very expensive to run. Consider rewriting the query to use dynamic filter as a substitute if possible.
+    See also: https://docs.risingwave.com/processing/sql/dynamic-filters
 - name: not in - two not in conditions
   before:
   - not_in_setup
@@ -773,3 +794,23 @@
   batch_plan: |-
     BatchExchange { order: [], dist: Single }
     └─BatchScan { table: mt_xy, columns: [mt_xy.x, mt_xy.y], distribution: SomeShard }
+- name: not in - correlated without equality, exact, streaming with cross joins (an anti join on a constant key)
+  before:
+  - not_in_setup
+  sql: |
+    set streaming_exact_not_in_without_equality = true;
+    select id from na where x not in (select y from nb where nb.k > na.k);
+  stream_plan: |-
+    StreamMaterialize { columns: [id, na.x(hidden), 1:Int32(hidden)], stream_key: [id, na.x, 1:Int32], pk_columns: [id, na.x, 1:Int32], pk_conflict: NoCheck }
+    └─StreamExchange { dist: HashShard(na.id, na.x, 1:Int32) }
+      └─StreamHashJoin { type: LeftAnti, predicate: 1:Int32 = 1:Int32 AND (IsNull(na.x) OR IsNull(nb.y)) AND (nb.k > na.k), output: [na.id, na.x, 1:Int32] }
+        ├─StreamExchange { dist: HashShard(1:Int32) }
+        │ └─StreamProject { exprs: [na.id, na.x, na.k, 1:Int32] }
+        │   └─StreamHashJoin { type: LeftAnti, predicate: na.x = nb.y AND (nb.k > na.k), output: all }
+        │     ├─StreamExchange { dist: HashShard(na.x) }
+        │     │ └─StreamTableScan { table: na, columns: [na.id, na.x, na.k], stream_scan_type: SnapshotBackfill, stream_key: [na.id], pk: [id], dist: UpstreamHashShard(na.id) }
+        │     └─StreamExchange { dist: HashShard(nb.y) }
+        │       └─StreamTableScan { table: nb, columns: [nb.y, nb.k, nb.id], stream_scan_type: SnapshotBackfill, stream_key: [nb.id], pk: [id], dist: UpstreamHashShard(nb.id) }
+        └─StreamExchange { dist: HashShard(1:Int32) }
+          └─StreamProject { exprs: [nb.y, nb.k, 1:Int32, nb.id] }
+            └─StreamTableScan { table: nb, columns: [nb.y, nb.k, nb.id], stream_scan_type: SnapshotBackfill, stream_key: [nb.id], pk: [id], dist: UpstreamHashShard(nb.id) }

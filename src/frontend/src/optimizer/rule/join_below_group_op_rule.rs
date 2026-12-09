@@ -139,6 +139,7 @@ use risingwave_expr::aggregate::{AggType, PbAggKind};
 use risingwave_expr::window_function::{FrameBounds, WindowFuncKind};
 use risingwave_pb::plan_common::JoinType;
 
+use super::constant_key_join_rule::{SMALL_BROADCAST_ROWS, is_provably_small};
 use super::cost_based_join_ordering_rule::{
     equi_join_columns, estimated_read_rows, estimated_rows, is_read_by_key,
 };
@@ -676,8 +677,10 @@ impl Push {
         let Some(read) = estimated_read_rows(&self.right) else {
             return true;
         };
-        estimated_read_rows(input)
-            .is_some_and(|input_read| read <= SELECTIVE_JOIN_RATIO * input_read)
+        read <= SMALL_BROADCAST_ROWS as f64
+            || is_provably_small(&self.right)
+            || estimated_read_rows(input)
+                .is_some_and(|input_read| read <= SELECTIVE_JOIN_RATIO * input_read)
     }
 
     /// Whether the join is worth computing below a per-group operator of input `input`.

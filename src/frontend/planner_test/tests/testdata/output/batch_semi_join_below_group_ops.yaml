@@ -490,8 +490,13 @@
       └─BatchExchange { order: [], dist: UpstreamHashShard(att.tid) }
         └─BatchHashJoin { type: Inner, predicate: ea.k = att.id, output: [ea.ts, att.tid] }
           ├─BatchGroupTopN { order: [ea.ts DESC], limit: 1, offset: 0, group_key: [ea.k] }
-          │ └─BatchExchange { order: [], dist: HashShard(ea.k) }
-          │   └─BatchScan { table: ea, columns: [ea.k, ea.ts], distribution: SomeShard }
+          │ └─BatchHashJoin { type: LeftSemi, predicate: ea.k = att.id, output: all }
+          │   ├─BatchExchange { order: [], dist: HashShard(ea.k) }
+          │   │ └─BatchScan { table: ea, columns: [ea.k, ea.ts], distribution: SomeShard }
+          │   └─BatchExchange { order: [], dist: HashShard(att.id) }
+          │     └─BatchLookupJoin { type: Inner, predicate: att.tid = tk.tid, output: [att.id], lookup table: tk }
+          │       └─BatchExchange { order: [], dist: UpstreamHashShard(att.tid) }
+          │         └─BatchScan { table: att, columns: [att.id, att.tid], scan_ranges: [att.rid < Int32(1000)], distribution: SomeShard }
           └─BatchExchange { order: [], dist: HashShard(att.id) }
             └─BatchScan { table: att, columns: [att.id, att.tid], scan_ranges: [att.rid < Int32(1000)], distribution: SomeShard }
   table_row_counts:
