@@ -977,20 +977,36 @@
       │     ├─LogicalAgg { group_key: [dl.c1, dl.c2], aggs: [] }
       │     │ └─LogicalScan { table: dl, columns: [dl.c1, dl.c2] }
       │     └─LogicalFilter { predicate: (t.b = di.d1) }
-      │       └─LogicalShare { id: 3 }
-      │         └─LogicalJoin { type: Inner, on: ((t.b = di.d1) OR (t.c = di.d2)), output: all }
-      │           ├─LogicalScan { table: t, columns: [t.a, t.b, t.c] }
-      │           └─LogicalScan { table: di, columns: [di.d1, di.d2] }
+      │       └─LogicalShare { id: 7 }
+      │         └─LogicalUnion { all: true }
+      │           ├─LogicalJoin { type: Inner, on: (t.b = di.d1) AND ((t.b = di.d1) OR (t.c = di.d2)), output: all }
+      │           │ ├─LogicalShare { id: 2 }
+      │           │ │ └─LogicalScan { table: t, columns: [t.a, t.b, t.c] }
+      │           │ └─LogicalShare { id: 3 }
+      │           │   └─LogicalScan { table: di, columns: [di.d1, di.d2] }
+      │           └─LogicalJoin { type: Inner, on: (t.c = di.d2) AND IsNotTrue((t.b = di.d1)) AND ((t.b = di.d1) OR (t.c = di.d2)), output: all }
+      │             ├─LogicalShare { id: 2 }
+      │             │ └─LogicalScan { table: t, columns: [t.a, t.b, t.c] }
+      │             └─LogicalShare { id: 3 }
+      │               └─LogicalScan { table: di, columns: [di.d1, di.d2] }
       └─LogicalTopN { order: [dl.c1 ASC], limit: 1, offset: 0, group_key: [dl.c1, dl.c2] }
         └─LogicalProject { exprs: [dl.c1, dl.c2, 1:Int32] }
           └─LogicalJoin { type: Inner, on: (t.a = dl.c2), output: [dl.c1, dl.c2] }
             ├─LogicalAgg { group_key: [dl.c1, dl.c2], aggs: [] }
             │ └─LogicalScan { table: dl, columns: [dl.c1, dl.c2] }
             └─LogicalFilter { predicate: (t.c = di.d2) }
-              └─LogicalShare { id: 3 }
-                └─LogicalJoin { type: Inner, on: ((t.b = di.d1) OR (t.c = di.d2)), output: all }
-                  ├─LogicalScan { table: t, columns: [t.a, t.b, t.c] }
-                  └─LogicalScan { table: di, columns: [di.d1, di.d2] }
+              └─LogicalShare { id: 7 }
+                └─LogicalUnion { all: true }
+                  ├─LogicalJoin { type: Inner, on: (t.b = di.d1) AND ((t.b = di.d1) OR (t.c = di.d2)), output: all }
+                  │ ├─LogicalShare { id: 2 }
+                  │ │ └─LogicalScan { table: t, columns: [t.a, t.b, t.c] }
+                  │ └─LogicalShare { id: 3 }
+                  │   └─LogicalScan { table: di, columns: [di.d1, di.d2] }
+                  └─LogicalJoin { type: Inner, on: (t.c = di.d2) AND IsNotTrue((t.b = di.d1)) AND ((t.b = di.d1) OR (t.c = di.d2)), output: all }
+                    ├─LogicalShare { id: 2 }
+                    │ └─LogicalScan { table: t, columns: [t.a, t.b, t.c] }
+                    └─LogicalShare { id: 3 }
+                      └─LogicalScan { table: di, columns: [di.d1, di.d2] }
 - name: correlated array subquery
   sql: |
     create table t1 (a int, b int);

@@ -400,6 +400,8 @@ pub(crate) fn gen_create_mv_graph(
             // planner/inline-values-join
             // planner/restrictions-from-or-conditions
             // planner/or-join-to-union
+            // Rule `OrJoinToUnionRule`.
+            || config.streaming_or_join_to_union()
             // planner/transitive-predicates
             // planner/aggregation-below-join
             // planner/set-operation-to-count
