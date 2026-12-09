@@ -20,7 +20,13 @@ statement ok
 create materialized view lsv_except_join as select k, a from lsv_t where a > 1 except select k, a from lsv_t where b < 5;
 
 statement ok
+set streaming_merge_set_operation_filters = true;
+
+statement ok
 create materialized view lsv_except_filter as select k, a from lsv_t where a > 1 except select k, a from lsv_t where b < 5;
+
+statement ok
+set streaming_merge_set_operation_filters = false;
 
 statement ok
 insert into lsv_t select g, 2, 1 from generate_series(1, 2000) g;

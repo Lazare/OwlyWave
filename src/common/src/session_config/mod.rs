@@ -743,6 +743,17 @@ pub struct SessionConfig {
     batch_set_operation_to_count: bool,
 
     // planner/set-operation-filter-merge
+    // Rule `SetOperationFilterMergeRule` (`*_merge_set_operation_filters`).
+    /// In the plan of a new streaming job, turn a `UNION`, `INTERSECT` or `EXCEPT` of branches that
+    /// filter the same table (or shared sub-plan) and output the same columns into one filter of it
+    /// (`OR`, `AND`, `AND .. IS NOT TRUE`) and a `DISTINCT`. Defaults to true.
+    #[parameter(default = true, flags = "SESSION_INIT")]
+    streaming_merge_set_operation_filters: bool,
+
+    /// The same as `streaming_merge_set_operation_filters`, for batch queries. Defaults to true.
+    #[parameter(default = true, flags = "SESSION_INIT")]
+    batch_merge_set_operation_filters: bool,
+
     // planner/reduce-group-keys
     // planner/extended-unique-keys
     // planner/expand-branch-keys
