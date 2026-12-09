@@ -417,6 +417,8 @@ pub(crate) fn gen_create_mv_graph(
             // Rule `ExistsSubquerySimplifyRule`.
             || config.streaming_simplify_exists_subquery()
             // planner/outer-join-reduction
+            // Rule `OuterJoinReduceRule`.
+            || config.streaming_reduce_outer_joins()
             // planner/covered-outer-joins
             // planner/null-contradictions-and-in-lists
             // planner/inline-values-join
