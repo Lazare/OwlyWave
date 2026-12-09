@@ -75,6 +75,11 @@ pub struct OptimizerContext {
     /// materialized view.
     proven_unique_keys: RefCell<Vec<Vec<usize>>>,
 
+    /// Fork, `streaming_mv_functional_dependencies`: the functional dependencies (determining
+    /// columns, determined columns) proven for the output of the last streaming plan generated,
+    /// as columns of that plan, recorded in the catalog of a materialized view.
+    proven_functional_dependencies: RefCell<Vec<(Vec<usize>, Vec<usize>)>>,
+
     /// Last assigned plan node ID.
     last_plan_node_id: Cell<i32>,
     /// Last assigned correlated ID.
@@ -137,6 +142,7 @@ impl OptimizerContext {
             // planner/extended-unique-keys
             proven_unique_keys: RefCell::new(vec![]),
             // planner/materialized-view-functional-dependencies
+            proven_functional_dependencies: RefCell::new(vec![]),
             // planner/covered-outer-joins
 
             last_plan_node_id: Cell::new(RESERVED_ID_NUM.into()),
@@ -172,6 +178,7 @@ impl OptimizerContext {
             // planner/extended-unique-keys
             proven_unique_keys: RefCell::new(vec![]),
             // planner/materialized-view-functional-dependencies
+            proven_functional_dependencies: RefCell::new(vec![]),
             // planner/covered-outer-joins
 
             last_plan_node_id: Cell::new(0),
@@ -269,6 +276,15 @@ impl OptimizerContext {
     }
 
     // planner/materialized-view-functional-dependencies
+    /// See `proven_functional_dependencies`.
+    pub fn set_proven_functional_dependencies(&self, fds: Vec<(Vec<usize>, Vec<usize>)>) {
+        *self.proven_functional_dependencies.borrow_mut() = fds;
+    }
+
+    pub fn proven_functional_dependencies(&self) -> Vec<(Vec<usize>, Vec<usize>)> {
+        self.proven_functional_dependencies.borrow().clone()
+    }
+
     // planner/covered-outer-joins
     // planner/preserve-materialized-view-key
     // planner/stream-key-reduction

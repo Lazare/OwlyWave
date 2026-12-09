@@ -338,9 +338,9 @@
     set streaming_simplify_on_unique_key = false;
     select a.id, s1.x, sum(a.amount) as amount from a left join s1 on a.id = s1.a_id group by a.id, s1.x;
   stream_plan: |-
-    StreamMaterialize { columns: [id, x, amount], stream_key: [id, x], pk_columns: [id, x], pk_conflict: NoCheck }
-    └─StreamProject { exprs: [a.id, s1.x, Case((count(a.amount) = 0:Int64), null:Int64, sum(a.amount)) as $expr1] }
-      └─StreamHashAgg { group_key: [a.id, s1.x], aggs: [sum(a.amount), count(a.amount), count] }
+    StreamMaterialize { columns: [id, x, amount], stream_key: [id], pk_columns: [id], pk_conflict: NoCheck }
+    └─StreamProject { exprs: [a.id, internal_last_seen_value(s1.x), Case((count(a.amount) = 0:Int64), null:Int64, sum(a.amount)) as $expr1] }
+      └─StreamHashAgg { group_key: [a.id], aggs: [internal_last_seen_value(s1.x), sum(a.amount), count(a.amount), count] }
         └─StreamHashJoin { type: LeftOuter, predicate: a.id = s1.a_id, output: [a.id, s1.x, a.amount, s1.a_id] }
           ├─StreamExchange { dist: HashShard(a.id) }
           │ └─StreamTableScan { table: a, columns: [a.id, a.amount], stream_scan_type: SnapshotBackfill, stream_key: [a.id], pk: [id], dist: UpstreamHashShard(a.id) }
