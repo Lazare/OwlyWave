@@ -204,6 +204,10 @@ pub use min_max_on_index_rule::*;
 mod always_false_filter_rule;
 pub use always_false_filter_rule::*;
 // planner/batch-empty-relation-pruning
+mod contradictory_null_filter_rule;
+pub use contradictory_null_filter_rule::*;
+mod empty_relation_propagate_rule;
+pub use empty_relation_propagate_rule::*;
 // planner/column-facts-and-empty-relations
 // planner/union-join-factoring
 // planner/subquery-unnesting
@@ -385,6 +389,8 @@ macro_rules! for_all_rules {
             , { MinMaxOnIndexRule }
             , { AlwaysFalseFilterRule }
             // planner/batch-empty-relation-pruning
+            , { ContradictoryNullFilterRule }
+            , { EmptyRelationPropagateRule }
             // planner/column-facts-and-empty-relations
             // planner/unique-key-simplifications
             // planner/repeated-lookup-merge

@@ -518,6 +518,18 @@ static ALWAYS_FALSE_FILTER: LazyLock<OptimizationStage> = LazyLock::new(|| {
 });
 
 // planner/batch-empty-relation-pruning
+static BATCH_PRUNE_EMPTY_RELATION: LazyLock<OptimizationStage> = LazyLock::new(|| {
+    OptimizationStage::new(
+        "Prune Empty Relation For Batch",
+        vec![
+            ContradictoryNullFilterRule::create(),
+            EmptyRelationPropagateRule::create(),
+        ],
+        // Must be bottom-up so that an empty relation is propagated to the top in one pass.
+        ApplyOrder::BottomUp,
+    )
+});
+
 // planner/column-facts-and-empty-relations
 // planner/null-join-keys
 // planner/narrow-value-aggregates
@@ -1068,6 +1080,11 @@ impl LogicalOptimizer {
         // planner/null-contradictions-and-in-lists
         // planner/broadcast-small-join-side-and-cross-joins
         // planner/batch-empty-relation-pruning
+        // After the final predicate pushdown, contradictory conjuncts like
+        // `x IS NULL AND x IN (...)` have been merged into the same filter or scan. Remove the
+        // sub-plans that are proven to be empty. Only for batch queries.
+        plan = plan.optimize_by_rules(&BATCH_PRUNE_EMPTY_RELATION)?;
+
         // planner/status-ladder-case
         // planner/prune-null-union-branches
         // planner/reduce-group-keys
