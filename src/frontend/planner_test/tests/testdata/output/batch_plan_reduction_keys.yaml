@@ -756,7 +756,8 @@
       │   └─BatchExchange { order: [], dist: UpstreamHashShard(f.dim_id) }
       │     └─BatchScan { table: f, columns: [f.id, f.dim_id], distribution: UpstreamHashShard(f.id) }
       └─BatchExchange { order: [], dist: HashShard(s.id) }
-        └─BatchScan { table: s, columns: [s.id], distribution: SomeShard }
+        └─BatchFilter { predicate: IsNotNull(s.id) }
+          └─BatchScan { table: s, columns: [s.id], distribution: SomeShard }
 - name: exists on a column that is not a key, carried by the left side
   before:
   - setup_lookups

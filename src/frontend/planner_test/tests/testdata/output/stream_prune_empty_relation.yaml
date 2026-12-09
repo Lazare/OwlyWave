@@ -970,7 +970,8 @@
     StreamMaterialize { columns: [v1, v2, y, t._row_id(hidden)], stream_key: [t._row_id], pk_columns: [t._row_id], pk_conflict: NoCheck }
     └─StreamProject { exprs: [t.v1, t.v2, 2:Int32, t._row_id] }
       └─StreamFilter { predicate: (t.v1 = 1:Int32) AND (t.v2 > 2:Int32) }
-        └─StreamTableScan { table: t, columns: [t.v1, t.v2, t._row_id], stream_scan_type: SnapshotBackfill, stream_key: [t._row_id], pk: [_row_id], dist: UpstreamHashShard(t._row_id) }
+        └─StreamFilter { predicate: (t.v1 = 1:Int32) }
+          └─StreamTableScan { table: t, columns: [t.v1, t.v2, t._row_id], stream_scan_type: SnapshotBackfill, stream_key: [t._row_id], pk: [_row_id], dist: UpstreamHashShard(t._row_id) }
 - name: constant row on the left side
   before:
   - setup
@@ -1000,7 +1001,8 @@
     └─StreamExchange { dist: HashShard(t.v1, t._row_id, _row_id) }
       └─StreamHashJoin { type: Inner, predicate: t.v1 = *VALUES*_0.column_0, output: [t.v1, *VALUES*_0.column_0, t._row_id, _row_id] }
         ├─StreamExchange { dist: HashShard(t.v1) }
-        │ └─StreamTableScan { table: t, columns: [t.v1, t._row_id], stream_scan_type: SnapshotBackfill, stream_key: [t._row_id], pk: [_row_id], dist: UpstreamHashShard(t._row_id) }
+        │ └─StreamFilter { predicate: In(t.v1, 1:Int32, 2:Int32) }
+        │   └─StreamTableScan { table: t, columns: [t.v1, t._row_id], stream_scan_type: SnapshotBackfill, stream_key: [t._row_id], pk: [_row_id], dist: UpstreamHashShard(t._row_id) }
         └─StreamExchange { dist: HashShard(*VALUES*_0.column_0) }
           └─StreamValues { rows: [[1:Int32, 0:Int64], [2:Int32, 1:Int64]] }
 - name: kept - left join with a constant row

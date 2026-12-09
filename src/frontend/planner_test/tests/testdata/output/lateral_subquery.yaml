@@ -399,7 +399,7 @@
               ├─BatchExchange { order: [], dist: HashShard(1:Int32) }
               │ └─BatchValues { rows: [['2024-06-20 19:01:00+00:00':Timestamptz, 1:Int32]] }
               └─BatchExchange { order: [], dist: HashShard(r.src_id) }
-                └─BatchFilter { predicate: (r.ts <= '2024-06-20 19:01:00+00:00':Timestamptz) }
+                └─BatchFilter { predicate: (r.ts <= '2024-06-20 19:01:00+00:00':Timestamptz) AND (r.src_id = 1:Int32) }
                   └─BatchScan { table: r, columns: [r.ts, r.src_id, r.dev_id], distribution: SomeShard }
 - name: lateral join with CTE
   sql: |
