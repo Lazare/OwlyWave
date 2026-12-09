@@ -31,6 +31,7 @@ user batch_enable_sort_agg
 user batch_exchange_buffer_max_mb
 user batch_expr_strict_mode
 user batch_hnsw_ef_search
+user batch_limit_distinct
 user batch_parallelism
 user batch_phased_stages
 user batch_scan_adaptive_vnode_iterators

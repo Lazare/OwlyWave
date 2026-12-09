@@ -361,6 +361,15 @@ pub struct SessionConfig {
     // planner/batch-spool-identical-subplans
     // planner/batch-limit-pushdown
     // planner/batch-limit-over-distinct
+    // Rule `BatchLimitDistinctRule`, operator `BatchLimitDistinct`.
+    /// In a batch query, read the distinct rows under a `LIMIT` (`SELECT DISTINCT .. LIMIT n`,
+    /// `UNION .. LIMIT n`) with an operator that emits each distinct row the first time it sees it
+    /// and stops reading its input after `n + OFFSET` rows, instead of a hash aggregation that
+    /// reads its whole input first; the branches of a `UNION` get the same operator. Defaults to
+    /// false.
+    #[parameter(default = false, flags = "SESSION_INIT")]
+    batch_limit_distinct: bool,
+
     // planner/null-safe-equality-to-equality
     // planner/exists-subquery-simplification
     // planner/outer-join-reduction
