@@ -225,6 +225,10 @@ pub use apply_one_row_join_split_rule::*;
 // planner/exists-subquery-simplification
 // planner/outer-join-reduction
 // planner/covered-outer-joins
+// Rule `CoveredOuterJoinRule` (`batch_reduce_covered_outer_joins`,
+// `streaming_reduce_covered_outer_joins`).
+mod covered_outer_join_rule;
+pub use covered_outer_join_rule::*;
 // planner/restrict-optional-join-side
 // planner/null-join-keys
 // planner/narrow-value-aggregates
@@ -261,6 +265,8 @@ pub use repeated_lookup_merge_rule::*;
 // planner/lookups-under-dedup
 // planner/transitive-predicates
 // planner/stream-key-reduction
+mod stream_key_reduction;
+pub(crate) use stream_key_reduction::*;
 // planner/unique-key-simplifications
 mod unique_key_simplify_rule;
 pub use unique_key_simplify_rule::*;
@@ -270,6 +276,9 @@ pub use unique_key_simplify_rule::*;
 // planner/reduce-group-keys
 // planner/prune-null-union-branches
 // planner/preserve-materialized-view-key
+// The operator that gives a streaming job its key is kept (`streaming_preserve_mv_key`).
+mod key_operator_guard;
+pub use key_operator_guard::*;
 // planner/null-contradictions-and-in-lists
 // planner/broadcast-small-join-side-and-cross-joins
 // planner/join-below-group-ops
@@ -277,6 +286,9 @@ pub use unique_key_simplify_rule::*;
 mod join_below_group_op_rule;
 pub use join_below_group_op_rule::*;
 // planner/push-filters-below-group-topn
+// Filters on group columns below a top-n per group (`*_push_filters_below_group_topn`).
+mod group_key_filter_pushdown;
+pub use group_key_filter_pushdown::*;
 // planner/narrow-join-inputs
 mod join_project_transpose_rule;
 pub use join_project_transpose_rule::*;
@@ -438,6 +450,7 @@ macro_rules! for_all_rules {
             // planner/exists-subquery-simplification
             // planner/outer-join-reduction
             // planner/covered-outer-joins
+            , { CoveredOuterJoinRule }
             // planner/null-join-keys
             // planner/narrow-value-aggregates
             // planner/batch-lag-duplicate-detection

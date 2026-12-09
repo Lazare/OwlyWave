@@ -506,6 +506,24 @@ pub struct SessionConfig {
     // planner/exists-subquery-simplification
     // planner/outer-join-reduction
     // planner/covered-outer-joins
+    // Rule `CoveredOuterJoinRule`, `StreamMaterialize::with_proven_inclusions`.
+    /// In the plan of a new streaming job, turn an outer join into an inner join (a full join
+    /// into a left or right join) when every row of its preserved side is proven to match: the
+    /// condition only compares, with `=`, columns never `NULL` of the preserved side that hold
+    /// the values of a row of a relation with columns of the other side that hold these values
+    /// for every row of that relation (`t LEFT JOIN x ON t.id = x.id` where the materialized
+    /// view `x` is built from `t` with left joins). The predicates above the join on the columns
+    /// of `x` are then pushed below it. Also records in the catalog of a new materialized view
+    /// the inclusions proven between its rows and those of the relations that it reads (planning
+    /// metadata, like its cardinality), which the rule relies on. Defaults to false.
+    #[parameter(default = false, flags = "SESSION_INIT")]
+    streaming_reduce_covered_outer_joins: bool,
+
+    /// The same as `streaming_reduce_covered_outer_joins`, for batch queries, with the inclusions
+    /// recorded in the catalog of the materialized views. Defaults to false.
+    #[parameter(default = false, flags = "SESSION_INIT")]
+    batch_reduce_covered_outer_joins: bool,
+
     // planner/restrict-optional-join-side
     // planner/inline-values-join
     // planner/restrictions-from-or-conditions
@@ -518,9 +536,59 @@ pub struct SessionConfig {
     // planner/set-operation-filter-merge
     // planner/reduce-group-keys
     // planner/extended-unique-keys
+    // Extended unique keys and functional dependencies (`*_extended_unique_keys`).
+    /// Derive more unique keys and functional dependencies, for the rules that rely on them
+    /// (`streaming_simplify_on_unique_key` turns an aggregation grouped by a unique key into a
+    /// projection, `streaming_reduce_group_keys`...): unions whose branches a column tells apart (a
+    /// different constant, or a different constant argument of one injective function), outer
+    /// joins on a side unique on the join columns, calls of functions declared
+    /// `unsafe_assume_injective`, and the unique keys proven for a materialized view when it is
+    /// created with this variable on (recorded in its catalog). Plan nodes do not know whether they
+    /// are planned for batch or streaming: the derivations are on when this variable or
+    /// `batch_extended_unique_keys` is. Defaults to false.
+    #[parameter(default = false, flags = "SESSION_INIT")]
+    streaming_extended_unique_keys: bool,
+
+    /// The same as `streaming_extended_unique_keys`, for batch queries. Defaults to false.
+    #[parameter(default = false, flags = "SESSION_INIT")]
+    batch_extended_unique_keys: bool,
+
     // planner/expand-branch-keys
+    // `property::expand_branches` (`*_expand_branch_keys`).
+    /// With `streaming_extended_unique_keys`, also derive unique keys and functional dependencies
+    /// through an `Expand` (the single read of the branches of a `UNION ALL` over one input that
+    /// `streaming_merge_union_scans` makes): its flag tells the copies of a row apart, and a
+    /// projection above it gets the keys and dependencies of the `UNION ALL` of its branches (a
+    /// column that holds a different constant per flag, or a call of an injective function with a
+    /// different constant argument per flag). Defaults to true.
+    #[parameter(default = true, flags = "SESSION_INIT")]
+    streaming_expand_branch_keys: bool,
+
+    /// The same as `streaming_expand_branch_keys`, for batch queries (with
+    /// `batch_extended_unique_keys`). Defaults to true.
+    #[parameter(default = true, flags = "SESSION_INIT")]
+    batch_expand_branch_keys: bool,
+
     // planner/full-outer-join-keys
     // planner/materialized-view-functional-dependencies
+    // `StreamMaterialize::with_proven_functional_dependencies`, `TableScan::functional_dependency`
+    // (`*_mv_functional_dependencies`).
+    /// Record in the catalog of a new materialized view the functional dependencies that the
+    /// planner proved for its rows (planning metadata, like its cardinality: its primary key and
+    /// its storage do not change), and give them to the scans of such a view in the plan of a new
+    /// streaming job, for the rules that rely on functional dependencies
+    /// (`streaming_reduce_group_keys`, and with `streaming_extended_unique_keys` the rules that
+    /// rely on unique keys). The columns of the view that are never `NULL` are recorded and used
+    /// the same way. Defaults to false.
+    #[parameter(default = false, flags = "SESSION_INIT")]
+    streaming_mv_functional_dependencies: bool,
+
+    /// Give the functional dependencies recorded in the catalog of a materialized view (see
+    /// `streaming_mv_functional_dependencies`) to the scans of the view in batch queries. Defaults
+    /// to false.
+    #[parameter(default = false, flags = "SESSION_INIT")]
+    batch_mv_functional_dependencies: bool,
+
     // planner/prune-null-union-branches
     // planner/batch-inner-join-to-semi-join
     // planner/batch-join-keys-not-null
@@ -537,7 +605,40 @@ pub struct SessionConfig {
     // planner/streaming-distributed-union
     // planner/streaming-distributed-union-widen-key
     // planner/preserve-materialized-view-key
+    // `optimize_below_key_operator` and `StreamMaterialize` (`streaming_preserve_mv_key`).
+    /// In the plan of a new streaming job, keep the key that the job would have without the plan
+    /// reductions of the other `streaming_*` variables, when it is still a valid key: the
+    /// aggregation, top-1 per group or dedup at the top of the plan is not removed by
+    /// `streaming_simplify_on_unique_key` if the key of its input is not within its group key, and
+    /// a materialized view keeps the distribution key it would have without the reductions if those
+    /// columns are still part of its key. Consumers of the view (batch lookup joins, streaming
+    /// joins, the rules that rely on the key of a scanned table) then see the same key. Defaults to
+    /// true.
+    #[parameter(default = true, flags = "SESSION_INIT")]
+    streaming_preserve_mv_key: bool,
+
     // planner/stream-key-reduction
+    // `rule::stream_key_reduction` (`streaming_reduce_stream_key`).
+    /// In the plan of a new materialized view, use as the primary key of the view, instead of the
+    /// stream key of its plan, visible columns that determine that stream key for every row taken
+    /// alone: a call of a function declared `unsafe_assume_injective` on the key columns, a column
+    /// that tells the branches of a `UNION ALL` apart instead of the branch number, without the
+    /// key columns that hold a constant. The hidden columns that the view no longer needs are not
+    /// stored. With `streaming_preserve_mv_key`, an aggregation at the top of the view whose group
+    /// key is such a key is no longer kept for the key. Not for sinks. A reduction that would cost
+    /// the view one more exchange is not done (see `streaming_reduce_stream_key_with_exchange`).
+    /// Defaults to true.
+    #[parameter(default = true, flags = "SESSION_INIT")]
+    streaming_reduce_stream_key: bool,
+
+    /// With `streaming_reduce_stream_key`, reduce the key of a materialized view also when its
+    /// rows are then no longer distributed by columns of the key, so that the view shuffles them
+    /// once more than without the reduction (one more exchange). Without this variable, the
+    /// columns that the rows are distributed by are kept in the key instead, as hidden columns if
+    /// they were, and the key is left as it is when that is no gain. Defaults to false.
+    #[parameter(default = false, flags = "SESSION_INIT")]
+    streaming_reduce_stream_key_with_exchange: bool,
+
     // planner/join-stream-key-constant-side
     // planner/materialized-view-distribution-guard
     // planner/null-contradictions-and-in-lists
@@ -605,6 +706,19 @@ pub struct SessionConfig {
     batch_semi_join_below_group_ops: bool,
 
     // planner/push-filters-below-group-topn
+    /// In a batch query, push the conjuncts of a filter above a top-n per group (`DISTINCT ON`,
+    /// `row_number() <= n` per partition) or a deduplication that read only columns of its group
+    /// key (of types whose equal values are identical, without impure function or `now()`) below
+    /// it: they keep or remove whole groups. Defaults to true.
+    #[parameter(default = true, flags = "SESSION_INIT")]
+    batch_push_filters_below_group_topn: bool,
+
+    /// The same as `batch_push_filters_below_group_topn`, in the plan of a new streaming job: the
+    /// top-n or deduplication keeps the state of the groups that pass the filter only. Defaults to
+    /// true.
+    #[parameter(default = true, flags = "SESSION_INIT")]
+    streaming_push_filters_below_group_topn: bool,
+
     // planner/narrow-value-aggregates
     /// Separate consecutive `StreamHashJoin` by no-shuffle `StreamExchange`
     #[parameter(default = false)]
