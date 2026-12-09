@@ -263,16 +263,46 @@ static BATCH_FACTOR_UNION_JOIN: LazyLock<OptimizationStage> = LazyLock::new(|| {
 });
 
 // planner/union-scans-merge-and-share
+// `batch_merge_union_scans`: rule `UnionScanMergeRule`. Not `UnionScanShareRule`: a batch plan
+// has no shared sub-plan.
+static BATCH_MERGE_UNION_SCANS: LazyLock<OptimizationStage> = LazyLock::new(|| {
+    OptimizationStage::new(
+        "Merge Union Scans For Batch",
+        vec![UnionScanMergeRule::create_for_batch()],
+        ApplyOrder::BottomUp,
+    )
+});
+
 // planner/batch-inner-join-to-semi-join
 // planner/batch-join-keys-not-null
 // planner/batch-date-range-predicates
 // planner/batch-cost-based-join-ordering-and-cardinality-feedback
 // planner/union-scans-merge-and-share
+// Rule `UnionScanMergeRule` (`streaming_merge_union_scans`).
+static STREAM_MERGE_UNION_SCANS: LazyLock<OptimizationStage> = LazyLock::new(|| {
+    OptimizationStage::new(
+        "Merge Union Scans For Stream",
+        vec![UnionScanMergeRule::create()],
+        // Bottom-up: the branches of a union are reduced before the union is looked at.
+        ApplyOrder::BottomUp,
+    )
+});
+
 // planner/shared-subplans-and-stacked-aggregations
 // planner/lateral-table-functions-and-key-self-joins
 // planner/group-key-star-joins
 // planner/lateral-table-functions-and-key-self-joins
 // planner/union-scans-merge-and-share
+// Rule `UnionScanShareRule` (`streaming_share_union_scans`).
+static STREAM_SHARE_UNION_SCANS: LazyLock<OptimizationStage> = LazyLock::new(|| {
+    OptimizationStage::new(
+        "Share Union Scans For Stream",
+        vec![UnionScanShareRule::create()],
+        // Bottom-up: the scans of an inner union are shared before the outer union is looked at.
+        ApplyOrder::BottomUp,
+    )
+});
+
 // planner/status-ladder-case
 // planner/set-operation-to-count
 // planner/set-operation-filter-merge
@@ -1045,6 +1075,38 @@ impl LogicalOptimizer {
         // planner/group-key-star-joins
         // planner/status-ladder-case
         // planner/union-scans-merge-and-share
+        // Rule `UnionScanMergeRule`: read once the table that several branches of a union read,
+        // each with its own filter and projection. The filter that the single scan needs is then
+        // pushed into it, and the columns that no branch uses are pruned.
+        if ctx.session_ctx().config().streaming_merge_union_scans()
+            && !ctx.is_stream_prune_baseline()
+        {
+            let applied_before = ctx.total_rule_applied();
+            plan = plan.optimize_by_rules(&STREAM_MERGE_UNION_SCANS)?;
+            let applied = ctx.total_rule_applied() - applied_before;
+            if applied > 0 {
+                ctx.add_stream_prune_rule_applied(applied);
+                plan = Self::predicate_pushdown(plan, explain_trace, &ctx);
+                plan = Self::column_pruning(plan, explain_trace, &ctx);
+                plan = plan.optimize_by_rules(&PROJECT_REMOVE)?;
+            }
+        }
+        // Rule `UnionScanShareRule`: read once, in a shared scan, a table that several branches of
+        // a union still scan after the merge above. The filters of the branches are then pushed
+        // into the shared scan, and the columns that no branch uses are pruned.
+        if ctx.session_ctx().config().streaming_share_union_scans()
+            && !ctx.is_stream_prune_baseline()
+        {
+            let applied_before = ctx.total_rule_applied();
+            plan = plan.optimize_by_rules(&STREAM_SHARE_UNION_SCANS)?;
+            let applied = ctx.total_rule_applied() - applied_before;
+            if applied > 0 {
+                ctx.add_stream_prune_rule_applied(applied);
+                plan = Self::predicate_pushdown(plan, explain_trace, &ctx);
+                plan = Self::column_pruning(plan, explain_trace, &ctx);
+                plan = plan.optimize_by_rules(&PROJECT_REMOVE)?;
+            }
+        }
         // planner/aggregation-below-join
         // planner/shared-subplans-and-stacked-aggregations
             // planner/status-ladder-case
@@ -1140,6 +1202,8 @@ impl LogicalOptimizer {
         //   on the same columns is joined once above the union (`CommonJoinOverUnionRule`).
         // planner/lateral-table-functions-and-key-self-joins
         // planner/union-scans-merge-and-share
+        // - `batch_merge_union_scans`: the table that several branches of a `UNION ALL` read,
+        //   each with its own filter and projection, is read once (`UnionScanMergeRule`).
         // planner/group-key-star-joins
         // planner/lateral-table-functions-and-key-self-joins
         let batch_stages: &[(bool, &LazyLock<OptimizationStage>)] = &[
@@ -1150,6 +1214,10 @@ impl LogicalOptimizer {
             ),
             // planner/lateral-table-functions-and-key-self-joins
             // planner/union-scans-merge-and-share
+            (
+                ctx.session_ctx().config().batch_merge_union_scans(),
+                &BATCH_MERGE_UNION_SCANS,
+            ),
             // planner/group-key-star-joins
         ];
         for &(enabled, stage) in batch_stages {
