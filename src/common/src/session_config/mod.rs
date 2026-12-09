@@ -359,6 +359,14 @@ pub struct SessionConfig {
     batch_scan_adaptive_vnode_iterators: bool,
 
     // planner/batch-spool-identical-subplans
+    // Batch spool (`share_identical_batch_subplans`).
+    /// In a batch query, compute once per task the identical sub-plans of a stage that aggregate
+    /// or join, keep their rows in memory (spilled to disk when the memory of the query is
+    /// short), and read them again for each other copy. Only deterministic sub-plans that read
+    /// tables. Defaults to false.
+    #[parameter(default = false, flags = "SESSION_INIT")]
+    batch_share_identical_subplans: bool,
+
     // planner/batch-limit-pushdown
     // planner/batch-limit-over-distinct
     // planner/null-safe-equality-to-equality
