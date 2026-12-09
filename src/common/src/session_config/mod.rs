@@ -274,6 +274,31 @@ pub struct SessionConfig {
     #[parameter(default = false)]
     streaming_unsafe_allow_upsert_sink_pk_mismatch: bool,
 
+    // planner/column-facts-and-empty-relations
+    // planner/unique-key-simplifications
+    // planner/repeated-lookup-merge
+    // planner/lookups-under-dedup
+    // planner/union-join-factoring
+    // planner/subquery-unnesting
+    // planner/batch-column-facts-and-unique-keys
+    // planner/batch-lag-duplicate-detection
+    // planner/subquery-unnesting
+    // planner/lateral-table-functions-and-key-self-joins
+    // planner/group-key-star-joins
+    // planner/union-join-factoring
+    // planner/union-scans-merge-and-share
+    // planner/batch-cost-based-join-ordering-and-cardinality-feedback
+    // planner/union-scans-merge-and-share
+    // planner/shared-subplans-and-stacked-aggregations
+    // planner/lateral-table-functions-and-key-self-joins
+    // planner/group-key-star-joins
+    // planner/union-scans-merge-and-share
+    // planner/share-table-scans
+    // planner/status-ladder-case
+    // planner/batch-second-pass-and-window-topn
+    // planner/null-join-keys
+    // planner/narrow-value-aggregates
+    // planner/batch-distributed-union
     // Revocable memory of batch queries (`query_memory.rs`).
     /// In a distributed batch query, an operator that cannot spill to disk (top-n per group,
     /// lookup join, nested loop join...) and must wait for memory asks the spillable operators of
@@ -333,6 +358,43 @@ pub struct SessionConfig {
     #[parameter(default = true, flags = "SESSION_INIT")]
     batch_scan_adaptive_vnode_iterators: bool,
 
+    // planner/batch-spool-identical-subplans
+    // planner/batch-limit-pushdown
+    // planner/batch-limit-over-distinct
+    // planner/null-safe-equality-to-equality
+    // planner/exists-subquery-simplification
+    // planner/outer-join-reduction
+    // planner/covered-outer-joins
+    // planner/restrict-optional-join-side
+    // planner/inline-values-join
+    // planner/restrictions-from-or-conditions
+    // planner/or-join-to-union
+    // planner/transitive-predicates
+    // planner/subquery-agg-left-join
+    // planner/narrow-join-inputs
+    // planner/aggregation-below-join
+    // planner/set-operation-to-count
+    // planner/set-operation-filter-merge
+    // planner/reduce-group-keys
+    // planner/extended-unique-keys
+    // planner/expand-branch-keys
+    // planner/full-outer-join-keys
+    // planner/materialized-view-functional-dependencies
+    // planner/prune-null-union-branches
+    // planner/batch-inner-join-to-semi-join
+    // planner/batch-join-keys-not-null
+    // planner/batch-date-range-predicates
+    // planner/batch-cost-based-join-ordering-and-cardinality-feedback
+    // planner/streaming-distributed-union
+    // planner/streaming-distributed-union-widen-key
+    // planner/preserve-materialized-view-key
+    // planner/stream-key-reduction
+    // planner/join-stream-key-constant-side
+    // planner/materialized-view-distribution-guard
+    // planner/null-contradictions-and-in-lists
+    // planner/broadcast-small-join-side-and-cross-joins
+    // planner/sink-fragment-reduction
+    // planner/join-below-group-ops
     // Batch top-n per group (`group_top_n.rs`, `LogicalTopN::to_batch`).
     /// In a batch query, drop from the order of a top-n per group (`DISTINCT ON`, `row_number() <=
     /// n` per partition) the columns of its group key, which are equal within a group. A top-n per
@@ -369,6 +431,9 @@ pub struct SessionConfig {
     #[parameter(default = false, flags = "SESSION_INIT")]
     batch_admission_by_estimate: bool,
 
+    // planner/join-below-group-ops
+    // planner/push-filters-below-group-topn
+    // planner/narrow-value-aggregates
     /// Separate consecutive `StreamHashJoin` by no-shuffle `StreamExchange`
     #[parameter(default = false)]
     streaming_separate_consecutive_join: bool,
