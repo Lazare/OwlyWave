@@ -363,6 +363,20 @@ pub struct SessionConfig {
     // planner/batch-limit-over-distinct
     // planner/null-safe-equality-to-equality
     // planner/exists-subquery-simplification
+    // Rule `ExistsSubquerySimplifyRule`.
+    /// In the plan of a new streaming job, remove from a correlated `EXISTS` / `NOT EXISTS`
+    /// subquery what can not change whether it returns a row: a `LIMIT` of at least one row
+    /// without `OFFSET` (with its `ORDER BY`), a `DISTINCT` and a `GROUP BY` without aggregates
+    /// and without `HAVING`; from a correlated `IN` / `NOT IN` subquery, only the `DISTINCT` and
+    /// such a `GROUP BY`. The subquery is then decorrelated without the per-row top-n or
+    /// aggregation. Defaults to true.
+    #[parameter(default = true, flags = "SESSION_INIT")]
+    streaming_simplify_exists_subquery: bool,
+
+    /// The same as `streaming_simplify_exists_subquery`, for batch queries. Defaults to true.
+    #[parameter(default = true, flags = "SESSION_INIT")]
+    batch_simplify_exists_subquery: bool,
+
     // planner/outer-join-reduction
     // planner/covered-outer-joins
     // planner/restrict-optional-join-side
