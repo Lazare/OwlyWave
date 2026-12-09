@@ -369,6 +369,10 @@ pub struct SessionConfig {
     batch_fold_key_self_join: bool,
 
     // planner/group-key-star-joins
+    /// The same as `streaming_group_key_star_joins`, for batch queries. Defaults to false.
+    #[parameter(default = false, flags = "SESSION_INIT")]
+    batch_group_key_star_joins: bool,
+
     // planner/union-join-factoring
     // planner/union-scans-merge-and-share
     // planner/batch-cost-based-join-ordering-and-cardinality-feedback
@@ -416,6 +420,14 @@ pub struct SessionConfig {
     streaming_fold_key_self_join: bool,
 
     // planner/group-key-star-joins
+    /// In the plan of a new streaming job, join together on the key, with full outer joins, the
+    /// right sides of consecutive left outer joins on the same key column of the preserved side,
+    /// then join the preserved side once: its rows are kept in the state of one join instead of
+    /// one per join. Only when the preserved side is wider than the right sides. Defaults to
+    /// false.
+    #[parameter(default = false, flags = "SESSION_INIT")]
+    streaming_group_key_star_joins: bool,
+
     // planner/union-scans-merge-and-share
     // planner/share-table-scans
     // planner/status-ladder-case

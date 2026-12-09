@@ -395,6 +395,8 @@ pub(crate) fn gen_create_mv_graph(
             // Rule `SelfAggregateJoinRule`, extended form.
             || config.streaming_fold_key_self_join()
             // planner/group-key-star-joins
+            // Rule `KeyStarJoinRule`.
+            || config.streaming_group_key_star_joins()
             // planner/union-scans-merge-and-share
             // planner/status-ladder-case
             // planner/null-join-keys
