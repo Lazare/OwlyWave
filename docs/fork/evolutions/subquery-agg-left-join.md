@@ -28,8 +28,11 @@ FROM o CROSS JOIN jsonb_array_elements(o.arr) WITH ORDINALITY AS e(v, ord);
 
 ## Motivation
 
-On a real workload, the only job of this shape had three times the joins, aggregations, scans and
-exchanges of the same query written with the left join by hand.
+On a real workload, the job of this shape that motivated the rule printed three times the joins,
+aggregations, scans and exchanges of the same query written with the left join by hand. Most of
+that comes from a sub-plan shared by several readers and printed once per reader: counting each
+shared sub-plan once, the gain is one join and a few aggregations. With rc20, about 3 % of the
+streaming jobs of that workload change, half of them with fewer operators.
 
 ## Correctness and cost
 

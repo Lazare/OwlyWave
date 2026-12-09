@@ -81,8 +81,9 @@ On the motivating shape (eight `max` over a union of two branches grouped by an 
 identifier), the aggregation and its eight materialized-input state tables disappear when the
 aggregation is not the top operator of the view, or when `streaming_preserve_mv_key` is off.
 
-On a replay of a real workload of about 450 jobs (planner only, with the reference configuration),
-one aggregation in about 730 disappears: the top aggregations of the views are kept by
+On a replay of a real workload of several hundred streaming jobs (planner only, rc20 with the
+reference configuration), no streaming aggregation disappears (a few plans change), and a few batch
+data tests lose an aggregation: the top aggregations of the views are kept by
 `streaming_preserve_mv_key`, and other shapes are out of reach of these derivations:
 
 - a `UNION ALL` of two branches of the same scan that `streaming_merge_union_scans` turns into an

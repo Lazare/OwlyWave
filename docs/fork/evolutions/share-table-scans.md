@@ -41,7 +41,7 @@ Off. One backfill (one read of the snapshot, one backfill state, one stream of t
 table) instead of one per scan. But a share is a fragment boundary: the shared scan gets a
 fragment of its own, each reader reads it through a no-shuffle exchange, and the scan reads the
 union of the columns. On a planner replay of a workload of a few hundred streaming jobs, about a
-fifth of the jobs change: about one table scan in seven is removed, and the number of fragments
+sixth of the jobs change (rc20): about one table scan in six is removed, and the number of fragments
 grows by about 5 % (one per shared table in every job that changes; no job has fewer). Joins,
 aggregations and the other exchanges are unchanged. It is a trade of backfill work for fragments,
 not a gain in every case, the same trade for which `streaming_share_identical_subplans` leaves a

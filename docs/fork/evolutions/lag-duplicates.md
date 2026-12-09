@@ -55,9 +55,9 @@ Since rc5; present in rc8.
 
 Planner `batch_rewrite_lag_duplicates.yaml`; differential `e2e_test/batch/rewrite_lag_duplicates.slt`.
 
-On the validation set (planner-level counts), sorts and over windows drop by about 85% with all rc8
-rules; this rule and the [window top-n](batch-second-pass-and-window-topn.md) are the rules that
-remove sorts and windows, the split between them is not documented.
+On the validation set (planner-level counts), sorts and over windows drop by about 90% with all
+rc20 rules. Almost all of it comes from the [window top-n](batch-second-pass-and-window-topn.md):
+with every other rule on, this rule changes no plan of the validation set.
 
 ## Limits and risks
 

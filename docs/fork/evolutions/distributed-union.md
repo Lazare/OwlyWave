@@ -58,7 +58,8 @@ Planner `batch_distributed_union.yaml`; differential `e2e_test/batch/distributed
 queries, local and distributed query modes).
 
 Validation set (planner-level counts): gathers of a whole input into one task (`Exchange Single`)
-drop by about 44% from this rule alone (rc7 to rc8), about 63% with all rc8 rules.
+drop by about 29% from this rule alone (rc20, all other rules on, with and without this one), about
+48% with all rc20 rules.
 
 ## Limits and risks
 

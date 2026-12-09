@@ -143,9 +143,8 @@ On by default since rc19:
 
 On a planner replay of a real workload of about 450 streaming jobs, `streaming_allow_cross_join`
 changes no plan (its cross joins are written `ON 1 = 1`), and the transitive predicates change about
-2 % of the plans: a few jobs lose joins, aggregations, scans and exchanges (about 0.6 % of all plan
-nodes), the others only gain filters below their joins. No plan gets more joins, aggregations,
-scans or exchanges. In the planner tests, two batch lookup joins carry a redundant copy of their key
+2 % of the plans, which only gain filters below their joins (measured again with rc20). No plan
+loses or gains a join, aggregation, scan or exchange. In the planner tests, two batch lookup joins carry a redundant copy of their key
 predicate (one more comparison per row looked up).
 
 Examined for rc19 and left off:
@@ -309,18 +308,32 @@ The plan-reduction rules were validated on a validation set taken from a real pr
 - **batch**: about a thousand data quality tests (dbt data tests) over non-materialized views;
 - **streaming**: several hundred materialized views and sinks.
 
-The figures below compare the plans with every rc8 rule on against every rule off, rule by rule.
-They are **planner-level counts** (operators in the plans), not run times.
+The figures below compare the plans with every rc20 optimizer rule on against every rule off (the
+upstream planner), on the current state of the validation set. They are **planner-level counts**
+(operators in the plans), not run times. Six rules that trade one cost for another stay off in both
+modes (table scan sharing, stream key reduction through an exchange, the materialized view
+distribution guard, the two broadcast rules, the exact `NOT IN`). Cross joins are allowed in both
+modes, since the upstream planner refuses a few views otherwise; this changes no other plan.
 
 | Operators in the plans | Batch (data quality tests) | Streaming (materialized views and sinks) |
 |---|---|---|
-| All operators | -39% | -9% |
-| Joins | -51% | -11% |
-| Aggregations | -44% | -15% |
-| Scans | -40% | -10% |
-| Exchanges | -49% | -10% |
-| Gathers of a whole input into one task (`Exchange Single`) | -63% | - |
-| Sorts and over windows | about -85% | - |
+| All operators | -27% | -8% |
+| Joins | -49% | -15% |
+| Aggregations | -44% | -14% |
+| Scans | -29% | -12% |
+| Exchanges | -40% | -15% |
+| Gathers of a whole input into one task (`Exchange Single`) | -48% | 0% |
+| Sorts and over windows | -90% | -24% |
+
+A sub-plan shared by several readers in a streaming job is counted once per reader, as `EXPLAIN`
+prints it. Counting each shared sub-plan once, the streaming reductions are smaller: -2% of all
+operators, -8% of joins, -9% of aggregations, -12% of scans, -10% of exchanges. Batch plans have no
+shared sub-plans. The number of shared sub-plans grows with the rules (about +50%).
+
+The validation set changed since the previous measurement (made with rc8): data tests now read more
+materialized views directly, so their plans are smaller even without the rules. On the state of the
+validation set used for rc8, rc20 removes 39% of the batch operators (rc8: 39%) and 14% of the
+streaming operators (rc8: 9%).
 
 Rule-specific figures are in the files of the rules concerned
 ([narrow value aggregates](evolutions/narrow-value-aggregates.md),
