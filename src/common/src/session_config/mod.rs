@@ -876,6 +876,20 @@ pub struct SessionConfig {
     batch_expand_branch_keys: bool,
 
     // planner/full-outer-join-keys
+    // `full_outer_join_columns` (`*_full_outer_join_keys`).
+    /// For the rules that rely on unique keys and functional dependencies
+    /// (`streaming_simplify_on_unique_key`, `streaming_reduce_group_keys`...): a full outer join
+    /// whose two sides are unique on the columns that it compares is unique on these columns of
+    /// both sides (when one of them is never `NULL`), and on their `coalesce(l.k, r.k)` when the
+    /// condition holds nothing else and no compared pair can be `NULL` on both sides. Defaults to
+    /// true.
+    #[parameter(default = true, flags = "SESSION_INIT")]
+    streaming_full_outer_join_keys: bool,
+
+    /// The same as `streaming_full_outer_join_keys`, for batch queries. Defaults to true.
+    #[parameter(default = true, flags = "SESSION_INIT")]
+    batch_full_outer_join_keys: bool,
+
     // planner/materialized-view-functional-dependencies
     // planner/prune-null-union-branches
     // Rule `AggUnionNullBranchRule` (`*_prune_null_union_branches`).
