@@ -251,6 +251,9 @@ pub use identical_subplan_share::*;
 mod widened_subplan_share;
 pub use widened_subplan_share::*;
 // planner/status-ladder-case
+// Rule `StatusLadderCaseRule` (`streaming_status_ladder_case`, `batch_status_ladder_case`).
+mod status_ladder_case_rule;
+pub use status_ladder_case_rule::*;
 // planner/inline-values-join
 // planner/restrictions-from-or-conditions
 // planner/or-join-to-union
@@ -462,6 +465,7 @@ macro_rules! for_all_rules {
             // planner/shared-subplans-and-stacked-aggregations
             , { StackedAggOverUnionMergeRule }
             // planner/status-ladder-case
+            , { StatusLadderCaseRule }
             // planner/inline-values-join
             // planner/restrictions-from-or-conditions
             // planner/or-join-to-union
