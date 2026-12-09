@@ -69,6 +69,9 @@ pub struct OptimizerContext {
     // planner/narrow-value-aggregates
     // planner/push-filters-below-group-topn
     // planner/preserve-materialized-view-key
+    /// `streaming_preserve_mv_key`: the distribution key (names of visible columns) that the
+    /// materialized view would have without the plan reductions, kept if still valid.
+    preferred_mv_distribution: RefCell<Option<Vec<String>>>,
 
     /// Last assigned plan node ID.
     last_plan_node_id: Cell<i32>,
@@ -128,6 +131,7 @@ impl OptimizerContext {
             // planner/narrow-value-aggregates
             // planner/push-filters-below-group-topn
             // planner/preserve-materialized-view-key
+            preferred_mv_distribution: RefCell::new(None),
             // planner/stream-key-reduction
             // planner/extended-unique-keys
             // planner/materialized-view-functional-dependencies
@@ -162,6 +166,7 @@ impl OptimizerContext {
             // planner/narrow-value-aggregates
             // planner/push-filters-below-group-topn
             // planner/preserve-materialized-view-key
+            preferred_mv_distribution: RefCell::new(None),
             // planner/stream-key-reduction
             // planner/extended-unique-keys
             // planner/materialized-view-functional-dependencies
@@ -251,10 +256,37 @@ impl OptimizerContext {
     // planner/narrow-value-aggregates
     // planner/push-filters-below-group-topn
     // planner/preserve-materialized-view-key
+    /// A new context for the same statement, that plans the job again without the plan
+    /// reductions (`stream_prune_baseline`), e.g. to find the key it would have without them.
+    pub fn new_stream_prune_baseline(&self) -> Self {
+        let mut context = Self::new(
+            HandlerArgs {
+                session: self.session_ctx.clone(),
+                sql: self.sql.clone(),
+                normalized_sql: self.normalized_sql.clone(),
+                with_options: self.with_options.clone(),
+            },
+            ExplainOptions::default(),
+        );
+        // The options of the `WITH` clause that `new` would have extracted are already extracted.
+        context.overwrite_options = self.overwrite_options.clone();
+        context.set_stream_prune_baseline();
+        context
+    }
+
     // planner/extended-unique-keys
     // planner/materialized-view-functional-dependencies
     // planner/covered-outer-joins
     // planner/preserve-materialized-view-key
+    /// See `preferred_mv_distribution`.
+    pub fn set_preferred_mv_distribution(&self, columns: Vec<String>) {
+        *self.preferred_mv_distribution.borrow_mut() = Some(columns);
+    }
+
+    pub fn preferred_mv_distribution(&self) -> Option<Vec<String>> {
+        self.preferred_mv_distribution.borrow().clone()
+    }
+
     // planner/stream-key-reduction
     pub fn is_explain_verbose(&self) -> bool {
         self.explain_options.verbose

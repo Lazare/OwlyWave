@@ -255,6 +255,9 @@ pub use unique_key_simplify_rule::*;
 // planner/reduce-group-keys
 // planner/prune-null-union-branches
 // planner/preserve-materialized-view-key
+// The operator that gives a streaming job its key is kept (`streaming_preserve_mv_key`).
+mod key_operator_guard;
+pub use key_operator_guard::*;
 // planner/null-contradictions-and-in-lists
 // planner/broadcast-small-join-side-and-cross-joins
 // planner/join-below-group-ops
