@@ -743,6 +743,19 @@ pub struct SessionConfig {
     batch_transitive_predicates: bool,
 
     // planner/subquery-agg-left-join
+    /// In the plan of a new streaming job, turn a correlated subquery that aggregates the rows
+    /// whose expression equals an expression of the outer row (`(SELECT min(t.x) FROM t WHERE
+    /// t.k = o.doc ->> 'k')`) into a left join with the aggregation grouped by the inner
+    /// expression, the outer expression computed on the outer side, instead of re-reading the
+    /// outer side to build the set of its distinct values. Only when nothing moved can raise an
+    /// error. Defaults to true.
+    #[parameter(default = true, flags = "SESSION_INIT")]
+    streaming_subquery_agg_left_join: bool,
+
+    /// The same as `streaming_subquery_agg_left_join`, for batch queries. Defaults to false.
+    #[parameter(default = false, flags = "SESSION_INIT")]
+    batch_subquery_agg_left_join: bool,
+
     // planner/narrow-join-inputs
     // planner/aggregation-below-join
     // Rules `AggJoinTransposeRule` and `AggUnionTransposeRule`.
