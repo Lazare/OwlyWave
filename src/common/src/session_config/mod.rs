@@ -275,6 +275,12 @@ pub struct SessionConfig {
     streaming_unsafe_allow_upsert_sink_pk_mismatch: bool,
 
     // planner/column-facts-and-empty-relations
+    /// Remove from the plan of a new streaming job the sub-plans that are proven to never
+    /// produce a row, e.g. below a filter such as `x IS NULL AND x = 1` or `'b' = 'a'`, so that
+    /// their fragments, backfills and states are not created. Defaults to true.
+    #[parameter(default = true, flags = "SESSION_INIT")]
+    streaming_prune_empty_relation: bool,
+
     // planner/unique-key-simplifications
     // planner/repeated-lookup-merge
     // planner/lookups-under-dedup

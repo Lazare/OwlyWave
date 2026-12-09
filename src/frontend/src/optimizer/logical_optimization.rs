@@ -531,6 +531,24 @@ static BATCH_PRUNE_EMPTY_RELATION: LazyLock<OptimizationStage> = LazyLock::new(|
 });
 
 // planner/column-facts-and-empty-relations
+static STREAM_PRUNE_EMPTY_RELATION: LazyLock<OptimizationStage> = LazyLock::new(|| {
+    OptimizationStage::new(
+        "Prune Empty Relation For Stream",
+        vec![
+            // In this order: a predicate simplified with what is known about its columns may
+            // become never true, which may empty an input of the operator above. The streaming
+            // variants never empty a part of the plan that may carry a watermark.
+            ColumnFactsSimplifyRule::create_for_stream(),
+            NeverTruePredicateRule::create_for_stream(),
+            EmptyRelationPropagateRule::create_for_stream(),
+            EmptyInputSimplifyRule::create_for_stream(),
+            ConstantRowJoinRule::create_for_stream(),
+        ],
+        // Must be bottom-up so that an empty relation is propagated to the top in one pass.
+        ApplyOrder::BottomUp,
+    )
+});
+
 // planner/null-join-keys
 // planner/narrow-value-aggregates
 // planner/union-join-factoring
@@ -893,6 +911,24 @@ impl LogicalOptimizer {
 
         // planner/null-contradictions-and-in-lists
         // planner/column-facts-and-empty-relations
+        // After the final predicate pushdown, the conjuncts that contradict each other have been
+        // merged into the same filter, scan or join. Remove the sub-plans that are proven to be
+        // empty, so that their fragments, backfills and states are never created. On demand
+        // only: the plan of a streaming job is frozen when the job is created.
+        if ctx.session_ctx().config().streaming_prune_empty_relation()
+            && !ctx.is_stream_prune_baseline()
+        {
+            let applied_before = ctx.total_rule_applied();
+            plan = plan.optimize_by_rules(&STREAM_PRUNE_EMPTY_RELATION)?;
+            let applied = ctx.total_rule_applied() - applied_before;
+            ctx.add_stream_prune_rule_applied(applied);
+            if applied > 0 {
+                // A simplified filter or projection may not use a column any more: an aggregate
+                // call, or a whole side of a join, can then be pruned.
+                plan = Self::column_pruning(plan, explain_trace, &ctx);
+            }
+        }
+
         // planner/null-join-keys
         // planner/unique-key-simplifications
                 // planner/preserve-materialized-view-key
