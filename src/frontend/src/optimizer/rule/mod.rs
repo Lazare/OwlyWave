@@ -284,6 +284,11 @@ mod identical_subplan_share;
 pub use identical_subplan_share::*;
 // planner/share-table-scans
 // planner/lateral-table-functions-and-key-self-joins
+// Per-row evaluation of lateral set-returning functions (`streaming_unnest_lateral_functions`).
+mod lateral_table_function_rule;
+pub use lateral_table_function_rule::*;
+mod self_aggregate_join_rule;
+pub use self_aggregate_join_rule::*;
 // planner/group-key-star-joins
 // planner/shared-subplans-and-stacked-aggregations
 mod widened_subplan_share;
@@ -551,9 +556,12 @@ macro_rules! for_all_rules {
             // planner/shared-subplans-and-stacked-aggregations
             , { StackedAggMergeRule }
             // planner/lateral-table-functions-and-key-self-joins
+            , { LateralTableFunctionRule }
+            , { UnnestArrayOfTableFunctionRule }
             // planner/union-scans-merge-and-share
             , { UnionScanShareRule }
             // planner/lateral-table-functions-and-key-self-joins
+            , { SelfAggregateJoinRule }
             // planner/group-key-star-joins
             // planner/shared-subplans-and-stacked-aggregations
             , { StackedAggOverUnionMergeRule }
