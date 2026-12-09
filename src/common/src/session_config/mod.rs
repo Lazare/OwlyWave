@@ -597,6 +597,19 @@ pub struct SessionConfig {
 
     // planner/batch-limit-over-distinct
     // planner/null-safe-equality-to-equality
+    // Rule `NullSafeEqToEqRule`.
+    /// In the plan of a new streaming job, turn `a IS NOT DISTINCT FROM b` into `a = b` in a join
+    /// condition, a filter or a scan predicate (top-level conjuncts only) when `a` or `b` is never
+    /// `NULL` (a constant, a `NOT NULL` column, a column filtered with `IS NOT NULL`...):
+    /// both then reject the same rows. Subquery decorrelation writes such conditions, and a join
+    /// on `=` keeps no row whose key is `NULL`. Defaults to true.
+    #[parameter(default = true, flags = "SESSION_INIT")]
+    streaming_null_safe_eq_to_eq: bool,
+
+    /// The same as `streaming_null_safe_eq_to_eq`, for batch queries. Defaults to true.
+    #[parameter(default = true, flags = "SESSION_INIT")]
+    batch_null_safe_eq_to_eq: bool,
+
     // planner/exists-subquery-simplification
     // planner/outer-join-reduction
     // planner/covered-outer-joins

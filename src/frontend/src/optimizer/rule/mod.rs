@@ -224,6 +224,9 @@ pub use common_join_over_union_rule::*;
 mod apply_one_row_join_split_rule;
 pub use apply_one_row_join_split_rule::*;
 // planner/null-safe-equality-to-equality
+// Rule `NullSafeEqToEqRule` (`batch_null_safe_eq_to_eq`, `streaming_null_safe_eq_to_eq`).
+mod null_safe_eq_to_eq_rule;
+pub use null_safe_eq_to_eq_rule::*;
 // planner/exists-subquery-simplification
 // planner/outer-join-reduction
 // planner/covered-outer-joins
@@ -463,6 +466,7 @@ macro_rules! for_all_rules {
             // planner/subquery-unnesting
             , { ApplyOneRowJoinSplitRule }
             // planner/null-safe-equality-to-equality
+            , { NullSafeEqToEqRule }
             // planner/narrow-join-inputs
             // planner/exists-subquery-simplification
             // planner/outer-join-reduction

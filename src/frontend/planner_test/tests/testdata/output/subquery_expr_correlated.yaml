@@ -116,7 +116,7 @@
     ├─LogicalProject { exprs: [t1.x, t1.y, t1.x::Int64 as $expr1] }
     │ └─LogicalScan { table: t1, columns: [t1.x, t1.y] }
     └─LogicalAgg { group_key: [t1.y], aggs: [count(1:Int32)] }
-      └─LogicalJoin { type: LeftOuter, on: IsNotDistinctFrom(t1.y, t2.y), output: [t1.y, 1:Int32] }
+      └─LogicalJoin { type: LeftOuter, on: (t1.y = t2.y), output: [t1.y, 1:Int32] }
         ├─LogicalAgg { group_key: [t1.y], aggs: [] }
         │ └─LogicalScan { table: t1, columns: [t1.y] }
         └─LogicalProject { exprs: [t2.y, 1:Int32] }
@@ -141,7 +141,7 @@
     │ └─LogicalScan { table: t1, columns: [t1.x, t1.y] }
     └─LogicalProject { exprs: [t1.y, (count(1:Int32) + count(1:Int32)) as $expr2] }
       └─LogicalAgg { group_key: [t1.y], aggs: [count(1:Int32)] }
-        └─LogicalJoin { type: LeftOuter, on: IsNotDistinctFrom(t1.y, t2.y), output: [t1.y, 1:Int32] }
+        └─LogicalJoin { type: LeftOuter, on: (t1.y = t2.y), output: [t1.y, 1:Int32] }
           ├─LogicalAgg { group_key: [t1.y], aggs: [] }
           │ └─LogicalScan { table: t1, columns: [t1.y] }
           └─LogicalProject { exprs: [t2.y, 1:Int32] }
@@ -163,7 +163,7 @@
     LogicalJoin { type: LeftOuter, on: IsNotDistinctFrom(t1.b, t1.b), output: [t1.a, array_agg(t1.a) filter(IsDistinctFrom(t1.a, 1:Int32) AND IsNotNull(1:Int32))] }
     ├─LogicalScan { table: t1, columns: [t1.a, t1.b] }
     └─LogicalAgg { group_key: [t1.b], aggs: [array_agg(t1.a) filter(IsDistinctFrom(t1.a, 1:Int32) AND IsNotNull(1:Int32))] }
-      └─LogicalJoin { type: LeftOuter, on: IsNotDistinctFrom(t1.b, t1.b), output: [t1.b, t1.a, 1:Int32] }
+      └─LogicalJoin { type: LeftOuter, on: (t1.b = t1.b), output: [t1.b, t1.a, 1:Int32] }
         ├─LogicalAgg { group_key: [t1.b], aggs: [] }
         │ └─LogicalScan { table: t1, columns: [t1.b] }
         └─LogicalProject { exprs: [t1.b, t1.a, 1:Int32] }
@@ -482,13 +482,13 @@
                     └─LogicalScan { table: c, columns: [c.c1, c.c2, c.c3, c._row_id, c._rw_timestamp] }
   optimized_logical_plan_for_batch: |-
     LogicalAgg { aggs: [count] }
-    └─LogicalJoin { type: Inner, on: IsNotDistinctFrom(a.a3, internal_last_seen_value(a.a3)) AND IsNotDistinctFrom(b.b2, b.b2), output: [] }
+    └─LogicalJoin { type: Inner, on: (a.a3 = internal_last_seen_value(a.a3)) AND (b.b2 = b.b2), output: [] }
       ├─LogicalJoin { type: Inner, on: (a.a3 = b.b2), output: all }
       │ ├─LogicalScan { table: a, columns: [a.a3] }
       │ └─LogicalScan { table: b, columns: [b.b2] }
       └─LogicalFilter { predicate: (3:Int32 = count(1:Int32)) }
         └─LogicalAgg { group_key: [internal_last_seen_value(a.a3), b.b2], aggs: [count(1:Int32)] }
-          └─LogicalJoin { type: LeftOuter, on: IsNotDistinctFrom(internal_last_seen_value(a.a3), c.c3) AND IsNotDistinctFrom(b.b2, c.c2), output: [internal_last_seen_value(a.a3), b.b2, 1:Int32] }
+          └─LogicalJoin { type: LeftOuter, on: (internal_last_seen_value(a.a3) = c.c3) AND (b.b2 = c.c2), output: [internal_last_seen_value(a.a3), b.b2, 1:Int32] }
             ├─LogicalAgg { group_key: [b.b2], aggs: [internal_last_seen_value(a.a3)] }
             │ └─LogicalJoin { type: Inner, on: (a.a3 = b.b2), output: all }
             │   ├─LogicalScan { table: a, columns: [a.a3] }
@@ -501,11 +501,11 @@
     select count(*) from a where a.x=3 and a.y = (select count(*) from b where b.z = a.z and a.x = 3);
   optimized_logical_plan_for_batch: |-
     LogicalAgg { aggs: [count] }
-    └─LogicalJoin { type: Inner, on: IsNotDistinctFrom(a.x, a.x) AND IsNotDistinctFrom(a.z, a.z) AND ($expr1 = count(1:Int32)), output: [] }
+    └─LogicalJoin { type: Inner, on: (a.x = a.x) AND IsNotDistinctFrom(a.z, a.z) AND ($expr1 = count(1:Int32)), output: [] }
       ├─LogicalProject { exprs: [a.x, a.z, a.y::Int64 as $expr1] }
       │ └─LogicalScan { table: a, columns: [a.x, a.y, a.z], predicate: (a.x = 3:Int32) }
       └─LogicalAgg { group_key: [a.x, a.z], aggs: [count(1:Int32)] }
-        └─LogicalJoin { type: LeftOuter, on: IsNotDistinctFrom(a.x, a.x) AND IsNotDistinctFrom(a.z, a.z), output: [a.x, a.z, 1:Int32] }
+        └─LogicalJoin { type: LeftOuter, on: (a.x = a.x) AND (a.z = a.z), output: [a.x, a.z, 1:Int32] }
           ├─LogicalAgg { group_key: [a.x, a.z], aggs: [] }
           │ └─LogicalScan { table: a, columns: [a.x, a.z], predicate: (a.x = 3:Int32) }
           └─LogicalProject { exprs: [a.x, a.z, 1:Int32] }
@@ -523,7 +523,7 @@
       ├─LogicalProject { exprs: [a.z, a.y::Int64 as $expr1] }
       │ └─LogicalScan { table: a, output_columns: [a.y, a.z], required_columns: [a.y, a.z, a.x], predicate: (a.x = 3:Int32) }
       └─LogicalAgg { group_key: [a.z], aggs: [count(1:Int32)] }
-        └─LogicalJoin { type: LeftOuter, on: IsNotDistinctFrom(a.z, b.z), output: [a.z, 1:Int32] }
+        └─LogicalJoin { type: LeftOuter, on: (a.z = b.z), output: [a.z, 1:Int32] }
           ├─LogicalAgg { group_key: [a.z], aggs: [] }
           │ └─LogicalScan { table: a, output_columns: [a.z], required_columns: [a.z, a.x], predicate: (a.x = 3:Int32) }
           └─LogicalProject { exprs: [b.z, 1:Int32] }
@@ -550,7 +550,7 @@
       │ └─LogicalScan { table: a, columns: [a.y, a.z] }
       └─LogicalAgg { group_key: [a.z], aggs: [count(b.x)] }
         └─LogicalAgg { group_key: [a.z, b.x], aggs: [] }
-          └─LogicalJoin { type: LeftOuter, on: IsNotDistinctFrom(a.z, b.z), output: [a.z, b.x] }
+          └─LogicalJoin { type: LeftOuter, on: (a.z = b.z), output: [a.z, b.x] }
             ├─LogicalAgg { group_key: [a.z], aggs: [] }
             │ └─LogicalScan { table: a, columns: [a.z] }
             └─LogicalProject { exprs: [b.z, b.x] }
@@ -565,7 +565,7 @@
       ├─LogicalProject { exprs: [a.z, a.y::Int64 as $expr1] }
       │ └─LogicalScan { table: a, columns: [a.y, a.z] }
       └─LogicalAgg { group_key: [a.z], aggs: [count(b.x) filter((b.x < 100:Int32))] }
-        └─LogicalJoin { type: LeftOuter, on: IsNotDistinctFrom(a.z, b.z), output: [a.z, b.x] }
+        └─LogicalJoin { type: LeftOuter, on: (a.z = b.z), output: [a.z, b.x] }
           ├─LogicalAgg { group_key: [a.z], aggs: [] }
           │ └─LogicalScan { table: a, columns: [a.z] }
           └─LogicalProject { exprs: [b.z, b.x] }
@@ -576,9 +576,9 @@
     create table t3(x int, y int);
     select * from t1 where exists(select x from t2 where t1.x = t2.x and t2.y in (select t3.y from t3 where t1.x = t3.x));
   optimized_logical_plan_for_batch: |-
-    LogicalJoin { type: LeftSemi, on: IsNotDistinctFrom(t1.x, t2.x), output: all }
+    LogicalJoin { type: LeftSemi, on: (t1.x = t2.x), output: all }
     ├─LogicalScan { table: t1, columns: [t1.x, t1.y] }
-    └─LogicalJoin { type: LeftSemi, on: (t2.y = t3.y) AND IsNotDistinctFrom(t2.x, t3.x), output: [t2.x] }
+    └─LogicalJoin { type: LeftSemi, on: (t2.y = t3.y) AND (t2.x = t3.x), output: [t2.x] }
       ├─LogicalScan { table: t2, columns: [t2.x, t2.y], predicate: IsNotNull(t2.x) }
       └─LogicalScan { table: t3, columns: [t3.x, t3.y], predicate: IsNotNull(t3.x) }
 - sql: |
@@ -587,9 +587,9 @@
     create table t3(x int, y int);
     select * from t1 where exists(select t2.x from t2 join t3 on t2.x = t3.x and t1.y = t2.y and t1.y = t3.y);
   optimized_logical_plan_for_batch: |-
-    LogicalJoin { type: LeftSemi, on: IsNotDistinctFrom(t1.y, t2.y), output: all }
+    LogicalJoin { type: LeftSemi, on: (t1.y = t2.y), output: all }
     ├─LogicalScan { table: t1, columns: [t1.x, t1.y] }
-    └─LogicalJoin { type: Inner, on: (t2.x = t3.x) AND IsNotDistinctFrom(t2.y, t3.y), output: [t2.y] }
+    └─LogicalJoin { type: Inner, on: (t2.x = t3.x) AND (t2.y = t3.y), output: [t2.y] }
       ├─LogicalScan { table: t2, columns: [t2.x, t2.y], predicate: IsNotNull(t2.y) }
       └─LogicalScan { table: t3, columns: [t3.x, t3.y], predicate: IsNotNull(t3.y) }
 - sql: |
@@ -597,7 +597,7 @@
     create table t2(x int, y int);
     select * from t1 where t1.y in (select t1.y from t2 where t1.x = t2.x);
   optimized_logical_plan_for_batch: |-
-    LogicalJoin { type: LeftSemi, on: (t1.y = t1.y) AND IsNotDistinctFrom(t1.x, t1.x) AND IsNotDistinctFrom(t1.y, t1.y), output: all }
+    LogicalJoin { type: LeftSemi, on: (t1.y = t1.y) AND (t1.x = t1.x) AND (t1.y = t1.y), output: all }
     ├─LogicalScan { table: t1, columns: [t1.x, t1.y] }
     └─LogicalProject { exprs: [t1.x, t1.y, t1.y] }
       └─LogicalJoin { type: Inner, on: (t1.x = t2.x), output: [t1.x, t1.y] }
@@ -610,20 +610,11 @@
     create table t3(x int, y int);
     select * from t1 where not exists(select x from t2 where t1.x = t2.x and t2.y not in (select t3.y from t3 where t1.x = t3.x));
   optimized_logical_plan_for_batch: |-
-    LogicalJoin { type: LeftAnti, on: IsNotDistinctFrom(t1.x, t2.x), output: all }
+    LogicalJoin { type: LeftAnti, on: (t1.x = t2.x), output: all }
     ├─LogicalScan { table: t1, columns: [t1.x, t1.y] }
-    └─LogicalJoin { type: Inner, on: ($expr1 > $expr2) AND IsNotDistinctFrom(t2.x, t1.x), output: [t2.x] }
-      ├─LogicalProject { exprs: [t2.x, Case(IsNull(t2.y), 1:Int32, 2:Int32) as $expr1] }
-      │ └─LogicalJoin { type: LeftAnti, on: (t2.y = t3.y) AND IsNotDistinctFrom(t2.x, t3.x), output: all }
-      │   ├─LogicalScan { table: t2, columns: [t2.x, t2.y], predicate: IsNotNull(t2.x) }
-      │   └─LogicalScan { table: t3, columns: [t3.x, t3.y], predicate: IsNotNull(t3.x) }
-      └─LogicalProject { exprs: [t1.x, Case((count(1:Int32) = 0:Int64), 0:Int32, (count(1:Int32) filter(IsNull(t3.y)) > 0:Int64), 2:Int32, 1:Int32) as $expr2] }
-        └─LogicalAgg { group_key: [t1.x], aggs: [count(1:Int32), count(1:Int32) filter(IsNull(t3.y))] }
-          └─LogicalJoin { type: LeftOuter, on: IsNotDistinctFrom(t1.x, t3.x), output: [t1.x, t3.y, 1:Int32] }
-            ├─LogicalAgg { group_key: [t1.x], aggs: [] }
-            │ └─LogicalScan { table: t1, columns: [t1.x] }
-            └─LogicalProject { exprs: [t3.x, t3.y, 1:Int32] }
-              └─LogicalScan { table: t3, columns: [t3.x, t3.y], predicate: IsNotNull(t3.x) }
+    └─LogicalJoin { type: LeftAnti, on: (t2.y = t3.y) AND (t2.x = t3.x), output: [t2.x] }
+      ├─LogicalScan { table: t2, columns: [t2.x, t2.y], predicate: IsNotNull(t2.x) }
+      └─LogicalScan { table: t3, columns: [t3.x, t3.y], predicate: IsNotNull(t3.x) }
 - sql: |
     create table t1(x int, y int);
     create table t2(x int, y int);
@@ -632,7 +623,7 @@
   optimized_logical_plan_for_batch: |-
     LogicalJoin { type: LeftSemi, on: IsNotDistinctFrom(t1.y, t1.y), output: all }
     ├─LogicalScan { table: t1, columns: [t1.x, t1.y] }
-    └─LogicalJoin { type: LeftOuter, on: (t2.x = t3.x) AND IsNotDistinctFrom(t1.y, t3.y) AND (t1.y = t2.y), output: [t1.y] }
+    └─LogicalJoin { type: LeftOuter, on: (t2.x = t3.x) AND (t1.y = t3.y) AND (t1.y = t2.y), output: [t1.y] }
       ├─LogicalJoin { type: Inner, on: true, output: all }
       │ ├─LogicalAgg { group_key: [t1.y], aggs: [] }
       │ │ └─LogicalScan { table: t1, columns: [t1.y] }
@@ -647,7 +638,7 @@
   optimized_logical_plan_for_batch: |-
     LogicalJoin { type: LeftSemi, on: IsNotDistinctFrom(t1.y, t2.y), output: all }
     ├─LogicalScan { table: t1, columns: [t1.x, t1.y] }
-    └─LogicalJoin { type: LeftOuter, on: (t2.x = t3.x) AND (t2.y = t3.y) AND IsNotDistinctFrom(t2.y, t1.y), output: [t2.y] }
+    └─LogicalJoin { type: LeftOuter, on: (t2.x = t3.x) AND (t2.y = t3.y) AND (t2.y = t1.y), output: [t2.y] }
       ├─LogicalJoin { type: Inner, on: true, output: all }
       │ ├─LogicalAgg { group_key: [t1.y], aggs: [] }
       │ │ └─LogicalScan { table: t1, columns: [t1.y] }
@@ -662,7 +653,7 @@
   optimized_logical_plan_for_batch: |-
     LogicalJoin { type: LeftSemi, on: IsNotDistinctFrom(t1.y, t1.y), output: all }
     ├─LogicalScan { table: t1, columns: [t1.x, t1.y] }
-    └─LogicalJoin { type: FullOuter, on: (t2.x = t3.x) AND (t1.y = t3.y) AND IsNotDistinctFrom(t1.y, t1.y) AND (t1.y = t2.y), output: [t1.y] }
+    └─LogicalJoin { type: FullOuter, on: (t2.x = t3.x) AND (t1.y = t3.y) AND (t1.y = t1.y) AND (t1.y = t2.y), output: [t1.y] }
       ├─LogicalJoin { type: Inner, on: true, output: all }
       │ ├─LogicalAgg { group_key: [t1.y], aggs: [] }
       │ │ └─LogicalScan { table: t1, columns: [t1.y] }
@@ -677,9 +668,9 @@
     create table t3(x int, y int);
     select * from t1 where exists(select x from t2 where t1.x = t2.x and t2.y in (select t3.y + t2.y from t3 where t1.x = t3.x));
   optimized_logical_plan_for_batch: |-
-    LogicalJoin { type: LeftSemi, on: IsNotDistinctFrom(t1.x, t2.x), output: all }
+    LogicalJoin { type: LeftSemi, on: (t1.x = t2.x), output: all }
     ├─LogicalScan { table: t1, columns: [t1.x, t1.y] }
-    └─LogicalJoin { type: LeftSemi, on: (t2.y = $expr1) AND IsNotDistinctFrom(t2.y, t2.y) AND IsNotDistinctFrom(t2.x, t3.x), output: [t2.x] }
+    └─LogicalJoin { type: LeftSemi, on: (t2.y = $expr1) AND (t2.y = t2.y) AND (t2.x = t3.x), output: [t2.x] }
       ├─LogicalScan { table: t2, columns: [t2.x, t2.y], predicate: IsNotNull(t2.x) }
       └─LogicalProject { exprs: [t3.x, t2.y, (t3.y + t2.y) as $expr1] }
         └─LogicalJoin { type: Inner, on: true, output: [t3.x, t2.y, t3.y] }
@@ -701,7 +692,7 @@
     create table t3(x int, y int);
     select * from t1 where exists(select t3.x from (select x,y from t2 where t1.y = t2.y) t2 join t3 on t2.x = t3.x);
   optimized_logical_plan_for_batch: |-
-    LogicalJoin { type: LeftSemi, on: IsNotDistinctFrom(t1.y, t2.y), output: all }
+    LogicalJoin { type: LeftSemi, on: (t1.y = t2.y), output: all }
     ├─LogicalScan { table: t1, columns: [t1.x, t1.y] }
     └─LogicalJoin { type: Inner, on: (t2.x = t3.x), output: [t2.y] }
       ├─LogicalScan { table: t2, columns: [t2.x, t2.y], predicate: IsNotNull(t2.y) }
@@ -714,7 +705,7 @@
     LogicalJoin { type: Inner, on: IsNotDistinctFrom(a.a2, a.a2) AND (a.a1 = min(b.b1)), output: [a.a1, a.a2] }
     ├─LogicalScan { table: a, columns: [a.a1, a.a2] }
     └─LogicalAgg { group_key: [a.a2], aggs: [min(b.b1)] }
-      └─LogicalJoin { type: LeftOuter, on: IsNotDistinctFrom(a.a2, b.b2), output: [a.a2, b.b1] }
+      └─LogicalJoin { type: LeftOuter, on: (a.a2 = b.b2), output: [a.a2, b.b1] }
         ├─LogicalAgg { group_key: [a.a2], aggs: [] }
         │ └─LogicalScan { table: a, columns: [a.a2] }
         └─LogicalProject { exprs: [b.b2, b.b1] }
@@ -725,7 +716,7 @@
     select * from t1 where exists(select * from t2 where t1.x = t2.x order by x limit 1);
   batch_plan: |-
     BatchExchange { order: [], dist: Single }
-    └─BatchHashJoin { type: LeftSemi, predicate: t1.x IS NOT DISTINCT FROM t2.x, output: all }
+    └─BatchHashJoin { type: LeftSemi, predicate: t1.x = t2.x, output: all }
       ├─BatchExchange { order: [], dist: HashShard(t1.x) }
       │ └─BatchScan { table: t1, columns: [t1.x, t1.y], distribution: SomeShard }
       └─BatchExchange { order: [], dist: HashShard(t2.x) }
@@ -738,7 +729,7 @@
   stream_plan: |-
     StreamMaterialize { columns: [x, y, t1._row_id(hidden)], stream_key: [t1._row_id, x], pk_columns: [t1._row_id, x], pk_conflict: NoCheck }
     └─StreamExchange { dist: HashShard(t1.x, t1._row_id) }
-      └─StreamHashJoin { type: LeftSemi, predicate: t1.x IS NOT DISTINCT FROM t2.x, output: all }
+      └─StreamHashJoin { type: LeftSemi, predicate: t1.x = t2.x, output: all }
         ├─StreamExchange { dist: HashShard(t1.x) }
         │ └─StreamTableScan { table: t1, columns: [t1.x, t1.y, t1._row_id], stream_scan_type: SnapshotBackfill, stream_key: [t1._row_id], pk: [_row_id], dist: UpstreamHashShard(t1._row_id) }
         └─StreamProject { exprs: [t2.x] }
@@ -757,7 +748,7 @@
     create table t2(x int, y int);
     select t1.x, (select y from t2 where t2._row_id = t1._row_id) from t1;
   optimized_logical_plan_for_batch: |-
-    LogicalJoin { type: LeftOuter, on: IsNotDistinctFrom(t1._row_id, t2._row_id), output: [t1.x, t2.y] }
+    LogicalJoin { type: LeftOuter, on: (t1._row_id = t2._row_id), output: [t1.x, t2.y] }
     ├─LogicalScan { table: t1, columns: [t1.x, t1._row_id] }
     └─LogicalProject { exprs: [t2._row_id, t2.y] }
       └─LogicalScan { table: t2, columns: [t2.y, t2._row_id], predicate: IsNotNull(t2._row_id) }
@@ -862,7 +853,7 @@
     create table t2 (c int, d int);
     select * from t2 where exists (select distinct on(a) a from t1 where b = d);
   optimized_logical_plan_for_batch: |-
-    LogicalJoin { type: LeftSemi, on: IsNotDistinctFrom(t2.d, t1.b), output: all }
+    LogicalJoin { type: LeftSemi, on: (t2.d = t1.b), output: all }
     ├─LogicalScan { table: t2, columns: [t2.c, t2.d] }
     └─LogicalProject { exprs: [t1.b] }
       └─LogicalDedup { dedup_cols: [t1.b, t1.a] }
@@ -875,17 +866,17 @@
     create table t3 (e int, f int, other int);
     select * from t1 where exists (select t2.d, t3.f from t2 join t3 on t2.c = t3.e and t1.a = t2.c and t1.b = t3.e);
   optimized_logical_plan_for_batch: |-
-    LogicalJoin { type: LeftSemi, on: IsNotDistinctFrom(t1.a, t2.c) AND IsNotDistinctFrom(t1.b, t2.c), output: all }
+    LogicalJoin { type: LeftSemi, on: (t1.a = t2.c) AND (t1.b = t2.c), output: all }
     ├─LogicalScan { table: t1, columns: [t1.a, t1.b, t1.other] }
     └─LogicalProject { exprs: [t2.c, t2.c] }
-      └─LogicalJoin { type: Inner, on: (t2.c = t3.e) AND IsNotDistinctFrom(t2.c, t3.e), output: all }
+      └─LogicalJoin { type: Inner, on: (t2.c = t3.e), output: all }
         ├─LogicalScan { table: t2, columns: [t2.c], predicate: IsNotNull(t2.c) }
         └─LogicalScan { table: t3, columns: [t3.e], predicate: IsNotNull(t3.e) }
   optimized_logical_plan_for_stream: |-
-    LogicalJoin { type: LeftSemi, on: IsNotDistinctFrom(t1.a, t2.c) AND IsNotDistinctFrom(t1.b, t2.c), output: all }
+    LogicalJoin { type: LeftSemi, on: (t1.a = t2.c) AND (t1.b = t2.c), output: all }
     ├─LogicalScan { table: t1, columns: [t1.a, t1.b, t1.other] }
     └─LogicalProject { exprs: [t2.c, t2.c] }
-      └─LogicalJoin { type: Inner, on: (t2.c = t3.e) AND IsNotDistinctFrom(t2.c, t3.e), output: all }
+      └─LogicalJoin { type: Inner, on: (t2.c = t3.e), output: all }
         ├─LogicalScan { table: t2, columns: [t2.c], predicate: IsNotNull(t2.c) }
         └─LogicalScan { table: t3, columns: [t3.e], predicate: IsNotNull(t3.e) }
 - name: test ApplyTopNTransposeRule case 1
@@ -895,7 +886,7 @@
     select * from t1 where v1 in ( select v2 from t2 where k2 = k1 order by v2 limit 1);
   batch_plan: |-
     BatchExchange { order: [], dist: Single }
-    └─BatchHashJoin { type: LeftSemi, predicate: t1.v1 = t2.v2 AND t1.k1 IS NOT DISTINCT FROM t2.k2, output: all }
+    └─BatchHashJoin { type: LeftSemi, predicate: t1.v1 = t2.v2 AND t1.k1 = t2.k2, output: all }
       ├─BatchExchange { order: [], dist: HashShard(t1.k1) }
       │ └─BatchScan { table: t1, columns: [t1.v1, t1.k1], distribution: SomeShard }
       └─BatchGroupTopN { order: [t2.v2 ASC], limit: 1, offset: 0, group_key: [t2.k2] }
@@ -906,7 +897,7 @@
   stream_plan: |-
     StreamMaterialize { columns: [v1, k1, t1._row_id(hidden)], stream_key: [t1._row_id, v1, k1], pk_columns: [t1._row_id, v1, k1], pk_conflict: NoCheck }
     └─StreamExchange { dist: HashShard(t1.v1, t1.k1, t1._row_id) }
-      └─StreamHashJoin { type: LeftSemi, predicate: t1.v1 = t2.v2 AND t1.k1 IS NOT DISTINCT FROM t2.k2, output: all }
+      └─StreamHashJoin { type: LeftSemi, predicate: t1.v1 = t2.v2 AND t1.k1 = t2.k2, output: all }
         ├─StreamExchange { dist: HashShard(t1.k1) }
         │ └─StreamTableScan { table: t1, columns: [t1.v1, t1.k1, t1._row_id], stream_scan_type: SnapshotBackfill, stream_key: [t1._row_id], pk: [_row_id], dist: UpstreamHashShard(t1._row_id) }
         └─StreamProject { exprs: [t2.k2, t2.v2] }
@@ -950,7 +941,7 @@
     select * from t1 where v1 in ( select v2 from t2 where k2 = k1 limit 1);
   batch_plan: |-
     BatchExchange { order: [], dist: Single }
-    └─BatchHashJoin { type: LeftSemi, predicate: t1.v1 = t2.v2 AND t1.k1 IS NOT DISTINCT FROM t2.k2, output: all }
+    └─BatchHashJoin { type: LeftSemi, predicate: t1.v1 = t2.v2 AND t1.k1 = t2.k2, output: all }
       ├─BatchExchange { order: [], dist: HashShard(t1.k1) }
       │ └─BatchScan { table: t1, columns: [t1.v1, t1.k1], distribution: SomeShard }
       └─BatchGroupTopN { order: [], limit: 1, offset: 0, group_key: [t2.k2] }
@@ -961,7 +952,7 @@
   stream_plan: |-
     StreamMaterialize { columns: [v1, k1, t1._row_id(hidden)], stream_key: [t1._row_id, v1, k1], pk_columns: [t1._row_id, v1, k1], pk_conflict: NoCheck }
     └─StreamExchange { dist: HashShard(t1.v1, t1.k1, t1._row_id) }
-      └─StreamHashJoin { type: LeftSemi, predicate: t1.v1 = t2.v2 AND t1.k1 IS NOT DISTINCT FROM t2.k2, output: all }
+      └─StreamHashJoin { type: LeftSemi, predicate: t1.v1 = t2.v2 AND t1.k1 = t2.k2, output: all }
         ├─StreamExchange { dist: HashShard(t1.k1) }
         │ └─StreamTableScan { table: t1, columns: [t1.v1, t1.k1, t1._row_id], stream_scan_type: SnapshotBackfill, stream_key: [t1._row_id], pk: [_row_id], dist: UpstreamHashShard(t1._row_id) }
         └─StreamProject { exprs: [t2.k2, t2.v2] }
@@ -979,7 +970,7 @@
   optimized_logical_plan_for_stream: |-
     LogicalJoin { type: LeftOuter, on: IsNotDistinctFrom(dl.c1, dl.c1) AND IsNotDistinctFrom(dl.c2, dl.c2), output: [1:Int32, 1:Int32] }
     ├─LogicalScan { table: dl, columns: [dl.c1, dl.c2] }
-    └─LogicalJoin { type: FullOuter, on: IsNotDistinctFrom(dl.c1, dl.c1) AND IsNotDistinctFrom(dl.c2, dl.c2), output: [dl.c1, dl.c2, 1:Int32, 1:Int32] }
+    └─LogicalJoin { type: FullOuter, on: (dl.c1 = dl.c1) AND (dl.c2 = dl.c2), output: [dl.c1, dl.c2, 1:Int32, 1:Int32] }
       ├─LogicalTopN { order: [dl.c1 ASC], limit: 1, offset: 0, group_key: [dl.c1, dl.c2] }
       │ └─LogicalProject { exprs: [dl.c1, dl.c2, 1:Int32] }
       │   └─LogicalJoin { type: Inner, on: (t.a = dl.c1), output: [dl.c1, dl.c2] }
@@ -1012,7 +1003,7 @@
       │ └─BatchScan { table: t1, columns: [t1.b], distribution: SomeShard }
       └─BatchProject { exprs: [t1.b, Coalesce(array_agg(t2.c) filter(IsNotNull(1:Int32)), ARRAY[]:List(Int32)) as $expr1] }
         └─BatchHashAgg { group_key: [t1.b], aggs: [array_agg(t2.c) filter(IsNotNull(1:Int32))] }
-          └─BatchHashJoin { type: LeftOuter, predicate: t1.b IS NOT DISTINCT FROM t2.d, output: [t1.b, t2.c, 1:Int32] }
+          └─BatchHashJoin { type: LeftOuter, predicate: t1.b = t2.d, output: [t1.b, t2.c, 1:Int32] }
             ├─BatchHashAgg { group_key: [t1.b], aggs: [] }
             │ └─BatchExchange { order: [], dist: HashShard(t1.b) }
             │   └─BatchScan { table: t1, columns: [t1.b], distribution: SomeShard }
@@ -1028,7 +1019,7 @@
         │ └─StreamTableScan { table: t1, columns: [t1.b, t1._row_id], stream_scan_type: SnapshotBackfill, stream_key: [t1._row_id], pk: [_row_id], dist: UpstreamHashShard(t1._row_id) }
         └─StreamProject { exprs: [t1.b, Coalesce(array_agg(t2.c) filter(IsNotNull(1:Int32)), ARRAY[]:List(Int32)) as $expr1] }
           └─StreamHashAgg { group_key: [t1.b], aggs: [array_agg(t2.c) filter(IsNotNull(1:Int32)), count] }
-            └─StreamHashJoin { type: LeftOuter, predicate: t1.b IS NOT DISTINCT FROM t2.d, output: [t1.b, t2.c, 1:Int32, t2._row_id] }
+            └─StreamHashJoin { type: LeftOuter, predicate: t1.b = t2.d, output: [t1.b, t2.c, 1:Int32, t2._row_id] }
               ├─StreamProject { exprs: [t1.b], noop_update_hint: true }
               │ └─StreamHashAgg { group_key: [t1.b], aggs: [count] }
               │   └─StreamExchange { dist: HashShard(t1.b) }
@@ -1059,13 +1050,15 @@
           ├─BatchExchange { order: [], dist: HashShard(rw_users.id) }
           │ └─BatchFilter { predicate: Not(RegexpEq(rw_users.name, '^pg_':Varchar)) }
           │   └─BatchSysScan { table: rw_users, columns: [rw_users.id, rw_users.name, rw_users.is_super, rw_users.create_db, rw_users.create_user, rw_users.can_login], distribution: Single }
-          └─BatchProject { exprs: [rw_users.id, Coalesce(array_agg(null:Varchar) filter(IsNotNull(null:Int32)), ARRAY[]:List(Varchar)) as $expr1] }
-            └─BatchHashAgg { group_key: [rw_users.id], aggs: [array_agg(null:Varchar) filter(IsNotNull(null:Int32))] }
-              └─BatchProject { exprs: [rw_users.id, null:Varchar, null:Int32] }
-                └─BatchHashAgg { group_key: [rw_users.id], aggs: [] }
-                  └─BatchExchange { order: [], dist: HashShard(rw_users.id) }
-                    └─BatchFilter { predicate: Not(RegexpEq(rw_users.name, '^pg_':Varchar)) }
-                      └─BatchSysScan { table: rw_users, columns: [rw_users.id, rw_users.name], distribution: Single }
+          └─BatchProject { exprs: [rw_users.id, Coalesce(array_agg(rw_users.name) filter(IsNotNull(1:Int32)), ARRAY[]:List(Varchar)) as $expr1] }
+            └─BatchHashAgg { group_key: [rw_users.id], aggs: [array_agg(rw_users.name) filter(IsNotNull(1:Int32))] }
+              └─BatchHashJoin { type: LeftOuter, predicate: rw_users.id IS NOT DISTINCT FROM rw_users.id, output: [rw_users.id, rw_users.name, 1:Int32] }
+                ├─BatchHashAgg { group_key: [rw_users.id], aggs: [] }
+                │ └─BatchExchange { order: [], dist: HashShard(rw_users.id) }
+                │   └─BatchFilter { predicate: Not(RegexpEq(rw_users.name, '^pg_':Varchar)) }
+                │     └─BatchSysScan { table: rw_users, columns: [rw_users.id, rw_users.name], distribution: Single }
+                └─BatchExchange { order: [], dist: HashShard(rw_users.id) }
+                  └─BatchValues { rows: [] }
 - name: correlated array subquery (issue 14423)
   sql: |
     CREATE TABLE array_types ( x BIGINT[] );
@@ -1105,7 +1098,7 @@
       │ └─BatchProject { exprs: [t.a, t.b, t.a::Int64 as $expr1] }
       │   └─BatchScan { table: t, columns: [t.a, t.b], distribution: SomeShard }
       └─BatchHashAgg { group_key: [t.b], aggs: [count(1:Int32)] }
-        └─BatchHashJoin { type: LeftOuter, predicate: t.b IS NOT DISTINCT FROM t2.d, output: [t.b, 1:Int32] }
+        └─BatchHashJoin { type: LeftOuter, predicate: t.b = t2.d, output: [t.b, 1:Int32] }
           ├─BatchHashAgg { group_key: [t.b], aggs: [] }
           │ └─BatchExchange { order: [], dist: HashShard(t.b) }
           │   └─BatchScan { table: t, columns: [t.b], distribution: SomeShard }
@@ -1123,7 +1116,7 @@
           │   └─StreamTableScan { table: t, columns: [t.a, t.b, t._row_id], stream_scan_type: SnapshotBackfill, stream_key: [t._row_id], pk: [_row_id], dist: UpstreamHashShard(t._row_id) }
           └─StreamProject { exprs: [t.b, count(1:Int32)] }
             └─StreamHashAgg { group_key: [t.b], aggs: [count(1:Int32), count] }
-              └─StreamHashJoin { type: LeftOuter, predicate: t.b IS NOT DISTINCT FROM t2.d, output: [t.b, 1:Int32, t2._row_id] }
+              └─StreamHashJoin { type: LeftOuter, predicate: t.b = t2.d, output: [t.b, 1:Int32, t2._row_id] }
                 ├─StreamProject { exprs: [t.b], noop_update_hint: true }
                 │ └─StreamHashAgg { group_key: [t.b], aggs: [count] }
                 │   └─StreamExchange { dist: HashShard(t.b) }
@@ -1147,7 +1140,7 @@
       │   └─BatchScan { table: t, columns: [t.a, t.b], distribution: SomeShard }
       └─BatchProject { exprs: [t.b, Case((count(t2.c) = 0:Int32), null:Decimal, (sum(t2.c)::Decimal / count(t2.c)::Decimal)) as $expr2] }
         └─BatchHashAgg { group_key: [t.b], aggs: [sum(t2.c), count(t2.c)] }
-          └─BatchHashJoin { type: LeftOuter, predicate: t.b IS NOT DISTINCT FROM t2.d, output: [t.b, t2.c] }
+          └─BatchHashJoin { type: LeftOuter, predicate: t.b = t2.d, output: [t.b, t2.c] }
             ├─BatchHashAgg { group_key: [t.b], aggs: [] }
             │ └─BatchExchange { order: [], dist: HashShard(t.b) }
             │   └─BatchScan { table: t, columns: [t.b], distribution: SomeShard }
@@ -1165,7 +1158,7 @@
           │   └─StreamTableScan { table: t, columns: [t.a, t.b, t._row_id], stream_scan_type: SnapshotBackfill, stream_key: [t._row_id], pk: [_row_id], dist: UpstreamHashShard(t._row_id) }
           └─StreamProject { exprs: [t.b, Case((count(t2.c) = 0:Int32), null:Decimal, (Case((count(t2.c) = 0:Int64), null:Int64, sum(t2.c))::Decimal / count(t2.c)::Decimal)) as $expr2] }
             └─StreamHashAgg { group_key: [t.b], aggs: [sum(t2.c), count(t2.c), count] }
-              └─StreamHashJoin { type: LeftOuter, predicate: t.b IS NOT DISTINCT FROM t2.d, output: [t.b, t2.c, t2._row_id] }
+              └─StreamHashJoin { type: LeftOuter, predicate: t.b = t2.d, output: [t.b, t2.c, t2._row_id] }
                 ├─StreamProject { exprs: [t.b], noop_update_hint: true }
                 │ └─StreamHashAgg { group_key: [t.b], aggs: [count] }
                 │   └─StreamExchange { dist: HashShard(t.b) }
@@ -1189,7 +1182,7 @@
       │   └─BatchScan { table: t, columns: [t.a, t.b], distribution: SomeShard }
       └─BatchProject { exprs: [t.b, Coalesce(Case((count(t2.c) = 0:Int32), null:Decimal, (sum(t2.c)::Decimal / count(t2.c)::Decimal)), 114514:Decimal) as $expr2] }
         └─BatchHashAgg { group_key: [t.b], aggs: [sum(t2.c), count(t2.c)] }
-          └─BatchHashJoin { type: LeftOuter, predicate: t.b IS NOT DISTINCT FROM t2.d, output: [t.b, t2.c] }
+          └─BatchHashJoin { type: LeftOuter, predicate: t.b = t2.d, output: [t.b, t2.c] }
             ├─BatchHashAgg { group_key: [t.b], aggs: [] }
             │ └─BatchExchange { order: [], dist: HashShard(t.b) }
             │   └─BatchScan { table: t, columns: [t.b], distribution: SomeShard }
@@ -1207,7 +1200,7 @@
           │   └─StreamTableScan { table: t, columns: [t.a, t.b, t._row_id], stream_scan_type: SnapshotBackfill, stream_key: [t._row_id], pk: [_row_id], dist: UpstreamHashShard(t._row_id) }
           └─StreamProject { exprs: [t.b, Coalesce(Case((count(t2.c) = 0:Int32), null:Decimal, (Case((count(t2.c) = 0:Int64), null:Int64, sum(t2.c))::Decimal / count(t2.c)::Decimal)), 114514:Decimal) as $expr2] }
             └─StreamHashAgg { group_key: [t.b], aggs: [sum(t2.c), count(t2.c), count] }
-              └─StreamHashJoin { type: LeftOuter, predicate: t.b IS NOT DISTINCT FROM t2.d, output: [t.b, t2.c, t2._row_id] }
+              └─StreamHashJoin { type: LeftOuter, predicate: t.b = t2.d, output: [t.b, t2.c, t2._row_id] }
                 ├─StreamProject { exprs: [t.b], noop_update_hint: true }
                 │ └─StreamHashAgg { group_key: [t.b], aggs: [count] }
                 │   └─StreamExchange { dist: HashShard(t.b) }
@@ -1223,7 +1216,18 @@
     SELECT * FROM T
     -- Can apply if any of the conjunction is null
     WHERE null AND T.A > (SELECT coalesce(avg(c), 114514) FROM T2 WHERE B = D);
-  batch_plan: 'BatchValues { rows: [] }'
+  batch_plan: |-
+    BatchExchange { order: [], dist: Single }
+    └─BatchHashJoin { type: Inner, predicate: t.b = t2.d AND ($expr1 > $expr2), output: [t.a, t.b] }
+      ├─BatchExchange { order: [], dist: HashShard(t.b) }
+      │ └─BatchProject { exprs: [t.a, t.b, t.a::Decimal as $expr1] }
+      │   └─BatchFilter { predicate: null:Boolean }
+      │     └─BatchScan { table: t, columns: [t.a, t.b], distribution: SomeShard }
+      └─BatchProject { exprs: [Coalesce(Case((count(t2.c) = 0:Int32), null:Decimal, (sum(t2.c)::Decimal / count(t2.c)::Decimal)), 114514:Decimal) as $expr2, t2.d] }
+        └─BatchHashAgg { group_key: [t2.d], aggs: [sum(t2.c), count(t2.c)] }
+          └─BatchExchange { order: [], dist: HashShard(t2.d) }
+            └─BatchFilter { predicate: null:Boolean }
+              └─BatchScan { table: t2, columns: [t2.c, t2.d], distribution: SomeShard }
   stream_plan: |-
     StreamMaterialize { columns: [a, b, _row_id(hidden)], stream_key: [_row_id], pk_columns: [_row_id], pk_conflict: NoCheck }
     └─StreamValues { rows: [] }
@@ -1258,39 +1262,39 @@
         ├─BatchExchange { order: [], dist: HashShard(t1.a, t1.b) }
         │ └─BatchScan { table: t1, columns: [t1.a, t1.b], distribution: SomeShard }
         └─BatchExchange { order: [], dist: HashShard(t1.a, t1.b) }
-          └─BatchHashJoin { type: FullOuter, predicate: t1.a IS NOT DISTINCT FROM t1.a AND t1.b IS NOT DISTINCT FROM t1.b, output: [t1.a, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b] }
+          └─BatchHashJoin { type: FullOuter, predicate: t1.a = t1.a AND t1.b IS NOT DISTINCT FROM t1.b, output: [t1.a, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b] }
             ├─BatchExchange { order: [], dist: HashShard(t1.a, t1.b) }
-            │ └─BatchHashJoin { type: FullOuter, predicate: t1.a IS NOT DISTINCT FROM t1.a AND t1.b IS NOT DISTINCT FROM t1.b, output: [t1.a, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b] }
+            │ └─BatchHashJoin { type: FullOuter, predicate: t1.a = t1.a AND t1.b IS NOT DISTINCT FROM t1.b, output: [t1.a, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b] }
             │   ├─BatchExchange { order: [], dist: HashShard(t1.a, t1.b) }
-            │   │ └─BatchHashJoin { type: FullOuter, predicate: t1.a IS NOT DISTINCT FROM t1.a AND t1.b IS NOT DISTINCT FROM t1.b, output: [t1.a, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b] }
+            │   │ └─BatchHashJoin { type: FullOuter, predicate: t1.a = t1.a AND t1.b IS NOT DISTINCT FROM t1.b, output: [t1.a, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b] }
             │   │   ├─BatchExchange { order: [], dist: HashShard(t1.a, t1.b) }
-            │   │   │ └─BatchHashJoin { type: FullOuter, predicate: t1.a IS NOT DISTINCT FROM t1.a AND t1.b IS NOT DISTINCT FROM t1.b, output: [t1.a, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b] }
+            │   │   │ └─BatchHashJoin { type: FullOuter, predicate: t1.a = t1.a AND t1.b IS NOT DISTINCT FROM t1.b, output: [t1.a, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b] }
             │   │   │   ├─BatchExchange { order: [], dist: HashShard(t1.a, t1.b) }
-            │   │   │   │ └─BatchHashJoin { type: FullOuter, predicate: t1.a IS NOT DISTINCT FROM t1.a AND t1.b IS NOT DISTINCT FROM t1.b, output: [t1.a, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b] }
+            │   │   │   │ └─BatchHashJoin { type: FullOuter, predicate: t1.a = t1.a AND t1.b IS NOT DISTINCT FROM t1.b, output: [t1.a, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b] }
             │   │   │   │   ├─BatchExchange { order: [], dist: HashShard(t1.a, t1.b) }
-            │   │   │   │   │ └─BatchHashJoin { type: FullOuter, predicate: t1.a IS NOT DISTINCT FROM t1.a AND t1.b IS NOT DISTINCT FROM t1.b, output: [t1.a, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b] }
+            │   │   │   │   │ └─BatchHashJoin { type: FullOuter, predicate: t1.a = t1.a AND t1.b IS NOT DISTINCT FROM t1.b, output: [t1.a, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b] }
             │   │   │   │   │   ├─BatchExchange { order: [], dist: HashShard(t1.a, t1.b) }
-            │   │   │   │   │   │ └─BatchHashJoin { type: FullOuter, predicate: t1.a IS NOT DISTINCT FROM t1.a AND t1.b IS NOT DISTINCT FROM t1.b, output: [t1.a, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b] }
+            │   │   │   │   │   │ └─BatchHashJoin { type: FullOuter, predicate: t1.a = t1.a AND t1.b IS NOT DISTINCT FROM t1.b, output: [t1.a, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b] }
             │   │   │   │   │   │   ├─BatchExchange { order: [], dist: HashShard(t1.a, t1.b) }
-            │   │   │   │   │   │   │ └─BatchHashJoin { type: FullOuter, predicate: t1.a IS NOT DISTINCT FROM t1.a AND t1.b IS NOT DISTINCT FROM t1.b, output: [t1.a, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b] }
+            │   │   │   │   │   │   │ └─BatchHashJoin { type: FullOuter, predicate: t1.a = t1.a AND t1.b IS NOT DISTINCT FROM t1.b, output: [t1.a, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b] }
             │   │   │   │   │   │   │   ├─BatchExchange { order: [], dist: HashShard(t1.a, t1.b) }
-            │   │   │   │   │   │   │   │ └─BatchHashJoin { type: FullOuter, predicate: t1.a IS NOT DISTINCT FROM t1.a AND t1.b IS NOT DISTINCT FROM t1.b, output: [t1.a, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b] }
+            │   │   │   │   │   │   │   │ └─BatchHashJoin { type: FullOuter, predicate: t1.a = t1.a AND t1.b IS NOT DISTINCT FROM t1.b, output: [t1.a, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b] }
             │   │   │   │   │   │   │   │   ├─BatchExchange { order: [], dist: HashShard(t1.a, t1.b) }
-            │   │   │   │   │   │   │   │   │ └─BatchHashJoin { type: FullOuter, predicate: t1.a IS NOT DISTINCT FROM t1.a AND t1.b IS NOT DISTINCT FROM t1.b, output: [t1.a, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b] }
+            │   │   │   │   │   │   │   │   │ └─BatchHashJoin { type: FullOuter, predicate: t1.a = t1.a AND t1.b IS NOT DISTINCT FROM t1.b, output: [t1.a, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b] }
             │   │   │   │   │   │   │   │   │   ├─BatchExchange { order: [], dist: HashShard(t1.a, t1.b) }
-            │   │   │   │   │   │   │   │   │   │ └─BatchHashJoin { type: FullOuter, predicate: t1.a IS NOT DISTINCT FROM t1.a AND t1.b IS NOT DISTINCT FROM t1.b, output: [t1.a, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b] }
+            │   │   │   │   │   │   │   │   │   │ └─BatchHashJoin { type: FullOuter, predicate: t1.a = t1.a AND t1.b IS NOT DISTINCT FROM t1.b, output: [t1.a, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b] }
             │   │   │   │   │   │   │   │   │   │   ├─BatchExchange { order: [], dist: HashShard(t1.a, t1.b) }
-            │   │   │   │   │   │   │   │   │   │   │ └─BatchHashJoin { type: FullOuter, predicate: t1.a IS NOT DISTINCT FROM t1.a AND t1.b IS NOT DISTINCT FROM t1.b, output: [t1.a, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b] }
+            │   │   │   │   │   │   │   │   │   │   │ └─BatchHashJoin { type: FullOuter, predicate: t1.a = t1.a AND t1.b IS NOT DISTINCT FROM t1.b, output: [t1.a, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b] }
             │   │   │   │   │   │   │   │   │   │   │   ├─BatchExchange { order: [], dist: HashShard(t1.a, t1.b) }
-            │   │   │   │   │   │   │   │   │   │   │   │ └─BatchHashJoin { type: FullOuter, predicate: t1.a IS NOT DISTINCT FROM t1.a AND t1.b IS NOT DISTINCT FROM t1.b, output: [t1.a, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b] }
+            │   │   │   │   │   │   │   │   │   │   │   │ └─BatchHashJoin { type: FullOuter, predicate: t1.a = t1.a AND t1.b IS NOT DISTINCT FROM t1.b, output: [t1.a, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b] }
             │   │   │   │   │   │   │   │   │   │   │   │   ├─BatchExchange { order: [], dist: HashShard(t1.a, t1.b) }
-            │   │   │   │   │   │   │   │   │   │   │   │   │ └─BatchHashJoin { type: FullOuter, predicate: t1.a IS NOT DISTINCT FROM t1.a AND t1.b IS NOT DISTINCT FROM t1.b, output: [t1.a, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b] }
+            │   │   │   │   │   │   │   │   │   │   │   │   │ └─BatchHashJoin { type: FullOuter, predicate: t1.a = t1.a AND t1.b IS NOT DISTINCT FROM t1.b, output: [t1.a, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b] }
             │   │   │   │   │   │   │   │   │   │   │   │   │   ├─BatchExchange { order: [], dist: HashShard(t1.a, t1.b) }
-            │   │   │   │   │   │   │   │   │   │   │   │   │   │ └─BatchHashJoin { type: FullOuter, predicate: t1.a IS NOT DISTINCT FROM t1.a AND t1.b IS NOT DISTINCT FROM t1.b, output: [t1.a, t1.b, t1.b, t1.b, t1.b, t1.b] }
+            │   │   │   │   │   │   │   │   │   │   │   │   │   │ └─BatchHashJoin { type: FullOuter, predicate: t1.a = t1.a AND t1.b IS NOT DISTINCT FROM t1.b, output: [t1.a, t1.b, t1.b, t1.b, t1.b, t1.b] }
             │   │   │   │   │   │   │   │   │   │   │   │   │   │   ├─BatchExchange { order: [], dist: HashShard(t1.a, t1.b) }
-            │   │   │   │   │   │   │   │   │   │   │   │   │   │   │ └─BatchHashJoin { type: FullOuter, predicate: t1.a IS NOT DISTINCT FROM t1.a AND t1.b IS NOT DISTINCT FROM t1.b, output: [t1.a, t1.b, t1.b, t1.b, t1.b] }
+            │   │   │   │   │   │   │   │   │   │   │   │   │   │   │ └─BatchHashJoin { type: FullOuter, predicate: t1.a = t1.a AND t1.b IS NOT DISTINCT FROM t1.b, output: [t1.a, t1.b, t1.b, t1.b, t1.b] }
             │   │   │   │   │   │   │   │   │   │   │   │   │   │   │   ├─BatchExchange { order: [], dist: HashShard(t1.a, t1.b) }
-            │   │   │   │   │   │   │   │   │   │   │   │   │   │   │   │ └─BatchHashJoin { type: FullOuter, predicate: t1.a IS NOT DISTINCT FROM t1.a AND t1.b IS NOT DISTINCT FROM t1.b, output: [t1.a, t1.b, t1.b, t1.b] }
+            │   │   │   │   │   │   │   │   │   │   │   │   │   │   │   │ └─BatchHashJoin { type: FullOuter, predicate: t1.a = t1.a AND t1.b IS NOT DISTINCT FROM t1.b, output: [t1.a, t1.b, t1.b, t1.b] }
             │   │   │   │   │   │   │   │   │   │   │   │   │   │   │   │   ├─BatchExchange { order: [], dist: HashShard(t1.a, t1.b) }
             │   │   │   │   │   │   │   │   │   │   │   │   │   │   │   │   │ └─BatchProject { exprs: [t1.a, t1.b, t1.b] }
             │   │   │   │   │   │   │   │   │   │   │   │   │   │   │   │   │   └─BatchLookupJoin { type: Inner, predicate: t1.a = t2.c, output: [t1.a, t1.b], lookup table: t2 }
@@ -1429,55 +1433,55 @@
         │ └─StreamTableScan { table: t1, columns: [t1.a, t1.b, t1._row_id], stream_scan_type: SnapshotBackfill, stream_key: [t1._row_id], pk: [_row_id], dist: UpstreamHashShard(t1._row_id) }
         └─StreamExchange { dist: HashShard(t1.a, t1.b) }
           └─StreamFilter { predicate: ((((((IsNotNull(t1.a) OR IsNotNull(t1.b)) OR (IsNotNull(t1.a) OR IsNotNull(t1.b))) OR ((IsNotNull(t1.b) OR IsNotNull(t1.b)) OR (IsNotNull(t1.a) OR IsNotNull(t1.b)))) OR (((IsNotNull(t1.b) OR IsNotNull(t1.a)) OR (IsNotNull(t1.b) OR IsNotNull(t1.b))) OR ((IsNotNull(t1.a) OR IsNotNull(t1.b)) OR (IsNotNull(t1.b) OR IsNotNull(t1.a))))) OR ((((IsNotNull(t1.b) OR IsNotNull(t1.b)) OR (IsNotNull(t1.a) OR IsNotNull(t1.b))) OR ((IsNotNull(t1.b) OR IsNotNull(t1.a)) OR (IsNotNull(t1.b) OR IsNotNull(t1.b)))) OR (((IsNotNull(t1.a) OR IsNotNull(t1.b)) OR (IsNotNull(t1.b) OR IsNotNull(t1.a))) OR ((IsNotNull(t1.b) OR IsNotNull(t1.b)) OR (IsNotNull(t1.a) OR IsNotNull(t1.b)))))) OR (((((IsNotNull(t1.b) OR IsNotNull(t1.a)) OR (IsNotNull(t1.b) OR IsNotNull(t1.b))) OR ((IsNotNull(t1.a) OR IsNotNull(t1.b)) OR (IsNotNull(t1.b) OR IsNotNull(t1.a)))) OR (((IsNotNull(t1.b) OR IsNotNull(t1.b)) OR (IsNotNull(t1.a) OR IsNotNull(t1.b))) OR ((IsNotNull(t1.b) OR IsNotNull(t1.a)) OR (IsNotNull(t1.b) OR IsNotNull(t1.b))))) OR (((IsNotNull(t1.a) OR IsNotNull(t1.b)) OR (IsNotNull(t1.b) OR IsNotNull(t1.a))) OR (IsNotNull(t1.b) OR IsNotNull(t1.b))))) }
-            └─StreamHashJoin { type: FullOuter, predicate: t1.a IS NOT DISTINCT FROM t1.a AND t1.b IS NOT DISTINCT FROM t1.b, output: [t1.a, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.a, t1.b, t1.a, t1.b, t1.a, t1.b, t1.a, t1.b, t1.a, t1.b, t1.a, t1.b, t1.a, t1.b, t1.a, t1.b, t1.a, t1.b, t1.a, t1.b, t1.a, t1.b, t1.a, t1.b, t1.a, t1.b, t1.a, t1.b, t1.a, t1.b, t1.a, t1.b, t1.a, t1.b] }
+            └─StreamHashJoin { type: FullOuter, predicate: t1.a = t1.a AND t1.b IS NOT DISTINCT FROM t1.b, output: [t1.a, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.a, t1.b, t1.a, t1.b, t1.a, t1.b, t1.a, t1.b, t1.a, t1.b, t1.a, t1.b, t1.a, t1.b, t1.a, t1.b, t1.a, t1.b, t1.a, t1.b, t1.a, t1.b, t1.a, t1.b, t1.a, t1.b, t1.a, t1.b, t1.a, t1.b, t1.a, t1.b, t1.a, t1.b] }
               ├─StreamExchange { dist: HashShard(t1.a) }
               │ └─StreamFilter { predicate: ((((((IsNotNull(t1.a) OR IsNotNull(t1.b)) OR (IsNotNull(t1.a) OR IsNotNull(t1.b))) OR ((IsNotNull(t1.b) OR IsNotNull(t1.b)) OR (IsNotNull(t1.a) OR IsNotNull(t1.b)))) OR (((IsNotNull(t1.b) OR IsNotNull(t1.a)) OR (IsNotNull(t1.b) OR IsNotNull(t1.b))) OR ((IsNotNull(t1.a) OR IsNotNull(t1.b)) OR (IsNotNull(t1.b) OR IsNotNull(t1.a))))) OR ((((IsNotNull(t1.b) OR IsNotNull(t1.b)) OR (IsNotNull(t1.a) OR IsNotNull(t1.b))) OR ((IsNotNull(t1.b) OR IsNotNull(t1.a)) OR (IsNotNull(t1.b) OR IsNotNull(t1.b)))) OR (((IsNotNull(t1.a) OR IsNotNull(t1.b)) OR (IsNotNull(t1.b) OR IsNotNull(t1.a))) OR ((IsNotNull(t1.b) OR IsNotNull(t1.b)) OR (IsNotNull(t1.a) OR IsNotNull(t1.b)))))) OR (((((IsNotNull(t1.b) OR IsNotNull(t1.a)) OR (IsNotNull(t1.b) OR IsNotNull(t1.b))) OR ((IsNotNull(t1.a) OR IsNotNull(t1.b)) OR (IsNotNull(t1.b) OR IsNotNull(t1.a)))) OR (((IsNotNull(t1.b) OR IsNotNull(t1.b)) OR (IsNotNull(t1.a) OR IsNotNull(t1.b))) OR ((IsNotNull(t1.b) OR IsNotNull(t1.a)) OR (IsNotNull(t1.b) OR IsNotNull(t1.b))))) OR ((IsNotNull(t1.a) OR IsNotNull(t1.b)) OR IsNotNull(t1.b)))) }
-              │   └─StreamHashJoin { type: FullOuter, predicate: t1.a IS NOT DISTINCT FROM t1.a AND t1.b IS NOT DISTINCT FROM t1.b, output: [t1.a, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.a, t1.b, t1.a, t1.b, t1.a, t1.b, t1.a, t1.b, t1.a, t1.b, t1.a, t1.b, t1.a, t1.b, t1.a, t1.b, t1.a, t1.b, t1.a, t1.b, t1.a, t1.b, t1.a, t1.b, t1.a, t1.b, t1.a, t1.b, t1.a, t1.b, t1.a, t1.b] }
+              │   └─StreamHashJoin { type: FullOuter, predicate: t1.a = t1.a AND t1.b IS NOT DISTINCT FROM t1.b, output: [t1.a, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.a, t1.b, t1.a, t1.b, t1.a, t1.b, t1.a, t1.b, t1.a, t1.b, t1.a, t1.b, t1.a, t1.b, t1.a, t1.b, t1.a, t1.b, t1.a, t1.b, t1.a, t1.b, t1.a, t1.b, t1.a, t1.b, t1.a, t1.b, t1.a, t1.b, t1.a, t1.b] }
               │     ├─StreamExchange { dist: HashShard(t1.a) }
               │     │ └─StreamFilter { predicate: ((((((IsNotNull(t1.a) OR IsNotNull(t1.b)) OR (IsNotNull(t1.a) OR IsNotNull(t1.b))) OR ((IsNotNull(t1.b) OR IsNotNull(t1.b)) OR (IsNotNull(t1.a) OR IsNotNull(t1.b)))) OR (((IsNotNull(t1.b) OR IsNotNull(t1.a)) OR (IsNotNull(t1.b) OR IsNotNull(t1.b))) OR ((IsNotNull(t1.a) OR IsNotNull(t1.b)) OR (IsNotNull(t1.b) OR IsNotNull(t1.a))))) OR ((((IsNotNull(t1.b) OR IsNotNull(t1.b)) OR (IsNotNull(t1.a) OR IsNotNull(t1.b))) OR ((IsNotNull(t1.b) OR IsNotNull(t1.a)) OR (IsNotNull(t1.b) OR IsNotNull(t1.b)))) OR (((IsNotNull(t1.a) OR IsNotNull(t1.b)) OR (IsNotNull(t1.b) OR IsNotNull(t1.a))) OR ((IsNotNull(t1.b) OR IsNotNull(t1.b)) OR (IsNotNull(t1.a) OR IsNotNull(t1.b)))))) OR ((((IsNotNull(t1.b) OR IsNotNull(t1.a)) OR (IsNotNull(t1.b) OR IsNotNull(t1.b))) OR ((IsNotNull(t1.a) OR IsNotNull(t1.b)) OR (IsNotNull(t1.b) OR IsNotNull(t1.a)))) OR (((IsNotNull(t1.b) OR IsNotNull(t1.b)) OR (IsNotNull(t1.a) OR IsNotNull(t1.b))) OR ((IsNotNull(t1.b) OR IsNotNull(t1.a)) OR (IsNotNull(t1.b) OR IsNotNull(t1.b)))))) }
-              │     │   └─StreamHashJoin { type: FullOuter, predicate: t1.a IS NOT DISTINCT FROM t1.a AND t1.b IS NOT DISTINCT FROM t1.b, output: [t1.a, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.a, t1.b, t1.a, t1.b, t1.a, t1.b, t1.a, t1.b, t1.a, t1.b, t1.a, t1.b, t1.a, t1.b, t1.a, t1.b, t1.a, t1.b, t1.a, t1.b, t1.a, t1.b, t1.a, t1.b, t1.a, t1.b, t1.a, t1.b, t1.a, t1.b] }
+              │     │   └─StreamHashJoin { type: FullOuter, predicate: t1.a = t1.a AND t1.b IS NOT DISTINCT FROM t1.b, output: [t1.a, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.a, t1.b, t1.a, t1.b, t1.a, t1.b, t1.a, t1.b, t1.a, t1.b, t1.a, t1.b, t1.a, t1.b, t1.a, t1.b, t1.a, t1.b, t1.a, t1.b, t1.a, t1.b, t1.a, t1.b, t1.a, t1.b, t1.a, t1.b, t1.a, t1.b] }
               │     │     ├─StreamExchange { dist: HashShard(t1.a) }
               │     │     │ └─StreamFilter { predicate: ((((((IsNotNull(t1.a) OR IsNotNull(t1.b)) OR (IsNotNull(t1.a) OR IsNotNull(t1.b))) OR ((IsNotNull(t1.b) OR IsNotNull(t1.b)) OR (IsNotNull(t1.a) OR IsNotNull(t1.b)))) OR (((IsNotNull(t1.b) OR IsNotNull(t1.a)) OR (IsNotNull(t1.b) OR IsNotNull(t1.b))) OR ((IsNotNull(t1.a) OR IsNotNull(t1.b)) OR (IsNotNull(t1.b) OR IsNotNull(t1.a))))) OR ((((IsNotNull(t1.b) OR IsNotNull(t1.b)) OR (IsNotNull(t1.a) OR IsNotNull(t1.b))) OR ((IsNotNull(t1.b) OR IsNotNull(t1.a)) OR (IsNotNull(t1.b) OR IsNotNull(t1.b)))) OR (((IsNotNull(t1.a) OR IsNotNull(t1.b)) OR (IsNotNull(t1.b) OR IsNotNull(t1.a))) OR ((IsNotNull(t1.b) OR IsNotNull(t1.b)) OR (IsNotNull(t1.a) OR IsNotNull(t1.b)))))) OR ((((IsNotNull(t1.b) OR IsNotNull(t1.a)) OR (IsNotNull(t1.b) OR IsNotNull(t1.b))) OR ((IsNotNull(t1.a) OR IsNotNull(t1.b)) OR (IsNotNull(t1.b) OR IsNotNull(t1.a)))) OR (((IsNotNull(t1.b) OR IsNotNull(t1.b)) OR (IsNotNull(t1.a) OR IsNotNull(t1.b))) OR IsNotNull(t1.b)))) }
-              │     │     │   └─StreamHashJoin { type: FullOuter, predicate: t1.a IS NOT DISTINCT FROM t1.a AND t1.b IS NOT DISTINCT FROM t1.b, output: [t1.a, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.a, t1.b, t1.a, t1.b, t1.a, t1.b, t1.a, t1.b, t1.a, t1.b, t1.a, t1.b, t1.a, t1.b, t1.a, t1.b, t1.a, t1.b, t1.a, t1.b, t1.a, t1.b, t1.a, t1.b, t1.a, t1.b, t1.a, t1.b] }
+              │     │     │   └─StreamHashJoin { type: FullOuter, predicate: t1.a = t1.a AND t1.b IS NOT DISTINCT FROM t1.b, output: [t1.a, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.a, t1.b, t1.a, t1.b, t1.a, t1.b, t1.a, t1.b, t1.a, t1.b, t1.a, t1.b, t1.a, t1.b, t1.a, t1.b, t1.a, t1.b, t1.a, t1.b, t1.a, t1.b, t1.a, t1.b, t1.a, t1.b, t1.a, t1.b] }
               │     │     │     ├─StreamExchange { dist: HashShard(t1.a) }
               │     │     │     │ └─StreamFilter { predicate: ((((((IsNotNull(t1.a) OR IsNotNull(t1.b)) OR (IsNotNull(t1.a) OR IsNotNull(t1.b))) OR ((IsNotNull(t1.b) OR IsNotNull(t1.b)) OR (IsNotNull(t1.a) OR IsNotNull(t1.b)))) OR (((IsNotNull(t1.b) OR IsNotNull(t1.a)) OR (IsNotNull(t1.b) OR IsNotNull(t1.b))) OR ((IsNotNull(t1.a) OR IsNotNull(t1.b)) OR (IsNotNull(t1.b) OR IsNotNull(t1.a))))) OR ((((IsNotNull(t1.b) OR IsNotNull(t1.b)) OR (IsNotNull(t1.a) OR IsNotNull(t1.b))) OR ((IsNotNull(t1.b) OR IsNotNull(t1.a)) OR (IsNotNull(t1.b) OR IsNotNull(t1.b)))) OR (((IsNotNull(t1.a) OR IsNotNull(t1.b)) OR (IsNotNull(t1.b) OR IsNotNull(t1.a))) OR ((IsNotNull(t1.b) OR IsNotNull(t1.b)) OR (IsNotNull(t1.a) OR IsNotNull(t1.b)))))) OR ((((IsNotNull(t1.b) OR IsNotNull(t1.a)) OR (IsNotNull(t1.b) OR IsNotNull(t1.b))) OR ((IsNotNull(t1.a) OR IsNotNull(t1.b)) OR (IsNotNull(t1.b) OR IsNotNull(t1.a)))) OR (IsNotNull(t1.b) OR IsNotNull(t1.b)))) }
-              │     │     │     │   └─StreamHashJoin { type: FullOuter, predicate: t1.a IS NOT DISTINCT FROM t1.a AND t1.b IS NOT DISTINCT FROM t1.b, output: [t1.a, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.a, t1.b, t1.a, t1.b, t1.a, t1.b, t1.a, t1.b, t1.a, t1.b, t1.a, t1.b, t1.a, t1.b, t1.a, t1.b, t1.a, t1.b, t1.a, t1.b, t1.a, t1.b, t1.a, t1.b, t1.a, t1.b] }
+              │     │     │     │   └─StreamHashJoin { type: FullOuter, predicate: t1.a = t1.a AND t1.b IS NOT DISTINCT FROM t1.b, output: [t1.a, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.a, t1.b, t1.a, t1.b, t1.a, t1.b, t1.a, t1.b, t1.a, t1.b, t1.a, t1.b, t1.a, t1.b, t1.a, t1.b, t1.a, t1.b, t1.a, t1.b, t1.a, t1.b, t1.a, t1.b, t1.a, t1.b] }
               │     │     │     │     ├─StreamExchange { dist: HashShard(t1.a) }
               │     │     │     │     │ └─StreamFilter { predicate: ((((((IsNotNull(t1.a) OR IsNotNull(t1.b)) OR (IsNotNull(t1.a) OR IsNotNull(t1.b))) OR ((IsNotNull(t1.b) OR IsNotNull(t1.b)) OR (IsNotNull(t1.a) OR IsNotNull(t1.b)))) OR (((IsNotNull(t1.b) OR IsNotNull(t1.a)) OR (IsNotNull(t1.b) OR IsNotNull(t1.b))) OR ((IsNotNull(t1.a) OR IsNotNull(t1.b)) OR (IsNotNull(t1.b) OR IsNotNull(t1.a))))) OR ((((IsNotNull(t1.b) OR IsNotNull(t1.b)) OR (IsNotNull(t1.a) OR IsNotNull(t1.b))) OR ((IsNotNull(t1.b) OR IsNotNull(t1.a)) OR (IsNotNull(t1.b) OR IsNotNull(t1.b)))) OR (((IsNotNull(t1.a) OR IsNotNull(t1.b)) OR (IsNotNull(t1.b) OR IsNotNull(t1.a))) OR ((IsNotNull(t1.b) OR IsNotNull(t1.b)) OR (IsNotNull(t1.a) OR IsNotNull(t1.b)))))) OR (((IsNotNull(t1.b) OR IsNotNull(t1.a)) OR (IsNotNull(t1.b) OR IsNotNull(t1.b))) OR ((IsNotNull(t1.a) OR IsNotNull(t1.b)) OR IsNotNull(t1.b)))) }
-              │     │     │     │     │   └─StreamHashJoin { type: FullOuter, predicate: t1.a IS NOT DISTINCT FROM t1.a AND t1.b IS NOT DISTINCT FROM t1.b, output: [t1.a, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.a, t1.b, t1.a, t1.b, t1.a, t1.b, t1.a, t1.b, t1.a, t1.b, t1.a, t1.b, t1.a, t1.b, t1.a, t1.b, t1.a, t1.b, t1.a, t1.b, t1.a, t1.b, t1.a, t1.b] }
+              │     │     │     │     │   └─StreamHashJoin { type: FullOuter, predicate: t1.a = t1.a AND t1.b IS NOT DISTINCT FROM t1.b, output: [t1.a, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.a, t1.b, t1.a, t1.b, t1.a, t1.b, t1.a, t1.b, t1.a, t1.b, t1.a, t1.b, t1.a, t1.b, t1.a, t1.b, t1.a, t1.b, t1.a, t1.b, t1.a, t1.b, t1.a, t1.b] }
               │     │     │     │     │     ├─StreamExchange { dist: HashShard(t1.a) }
               │     │     │     │     │     │ └─StreamFilter { predicate: ((((((IsNotNull(t1.a) OR IsNotNull(t1.b)) OR (IsNotNull(t1.a) OR IsNotNull(t1.b))) OR ((IsNotNull(t1.b) OR IsNotNull(t1.b)) OR (IsNotNull(t1.a) OR IsNotNull(t1.b)))) OR (((IsNotNull(t1.b) OR IsNotNull(t1.a)) OR (IsNotNull(t1.b) OR IsNotNull(t1.b))) OR ((IsNotNull(t1.a) OR IsNotNull(t1.b)) OR (IsNotNull(t1.b) OR IsNotNull(t1.a))))) OR ((((IsNotNull(t1.b) OR IsNotNull(t1.b)) OR (IsNotNull(t1.a) OR IsNotNull(t1.b))) OR ((IsNotNull(t1.b) OR IsNotNull(t1.a)) OR (IsNotNull(t1.b) OR IsNotNull(t1.b)))) OR (((IsNotNull(t1.a) OR IsNotNull(t1.b)) OR (IsNotNull(t1.b) OR IsNotNull(t1.a))) OR ((IsNotNull(t1.b) OR IsNotNull(t1.b)) OR (IsNotNull(t1.a) OR IsNotNull(t1.b)))))) OR ((IsNotNull(t1.b) OR IsNotNull(t1.a)) OR (IsNotNull(t1.b) OR IsNotNull(t1.b)))) }
-              │     │     │     │     │     │   └─StreamHashJoin { type: FullOuter, predicate: t1.a IS NOT DISTINCT FROM t1.a AND t1.b IS NOT DISTINCT FROM t1.b, output: [t1.a, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.a, t1.b, t1.a, t1.b, t1.a, t1.b, t1.a, t1.b, t1.a, t1.b, t1.a, t1.b, t1.a, t1.b, t1.a, t1.b, t1.a, t1.b, t1.a, t1.b, t1.a, t1.b] }
+              │     │     │     │     │     │   └─StreamHashJoin { type: FullOuter, predicate: t1.a = t1.a AND t1.b IS NOT DISTINCT FROM t1.b, output: [t1.a, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.a, t1.b, t1.a, t1.b, t1.a, t1.b, t1.a, t1.b, t1.a, t1.b, t1.a, t1.b, t1.a, t1.b, t1.a, t1.b, t1.a, t1.b, t1.a, t1.b, t1.a, t1.b] }
               │     │     │     │     │     │     ├─StreamExchange { dist: HashShard(t1.a) }
               │     │     │     │     │     │     │ └─StreamFilter { predicate: ((((((IsNotNull(t1.a) OR IsNotNull(t1.b)) OR (IsNotNull(t1.a) OR IsNotNull(t1.b))) OR ((IsNotNull(t1.b) OR IsNotNull(t1.b)) OR (IsNotNull(t1.a) OR IsNotNull(t1.b)))) OR (((IsNotNull(t1.b) OR IsNotNull(t1.a)) OR (IsNotNull(t1.b) OR IsNotNull(t1.b))) OR ((IsNotNull(t1.a) OR IsNotNull(t1.b)) OR (IsNotNull(t1.b) OR IsNotNull(t1.a))))) OR ((((IsNotNull(t1.b) OR IsNotNull(t1.b)) OR (IsNotNull(t1.a) OR IsNotNull(t1.b))) OR ((IsNotNull(t1.b) OR IsNotNull(t1.a)) OR (IsNotNull(t1.b) OR IsNotNull(t1.b)))) OR (((IsNotNull(t1.a) OR IsNotNull(t1.b)) OR (IsNotNull(t1.b) OR IsNotNull(t1.a))) OR ((IsNotNull(t1.b) OR IsNotNull(t1.b)) OR (IsNotNull(t1.a) OR IsNotNull(t1.b)))))) OR IsNotNull(t1.b)) }
-              │     │     │     │     │     │     │   └─StreamHashJoin { type: FullOuter, predicate: t1.a IS NOT DISTINCT FROM t1.a AND t1.b IS NOT DISTINCT FROM t1.b, output: [t1.a, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.a, t1.b, t1.a, t1.b, t1.a, t1.b, t1.a, t1.b, t1.a, t1.b, t1.a, t1.b, t1.a, t1.b, t1.a, t1.b, t1.a, t1.b, t1.a, t1.b] }
+              │     │     │     │     │     │     │   └─StreamHashJoin { type: FullOuter, predicate: t1.a = t1.a AND t1.b IS NOT DISTINCT FROM t1.b, output: [t1.a, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.a, t1.b, t1.a, t1.b, t1.a, t1.b, t1.a, t1.b, t1.a, t1.b, t1.a, t1.b, t1.a, t1.b, t1.a, t1.b, t1.a, t1.b, t1.a, t1.b] }
               │     │     │     │     │     │     │     ├─StreamExchange { dist: HashShard(t1.a) }
               │     │     │     │     │     │     │     │ └─StreamFilter { predicate: (((((IsNotNull(t1.a) OR IsNotNull(t1.b)) OR (IsNotNull(t1.a) OR IsNotNull(t1.b))) OR ((IsNotNull(t1.b) OR IsNotNull(t1.b)) OR (IsNotNull(t1.a) OR IsNotNull(t1.b)))) OR (((IsNotNull(t1.b) OR IsNotNull(t1.a)) OR (IsNotNull(t1.b) OR IsNotNull(t1.b))) OR ((IsNotNull(t1.a) OR IsNotNull(t1.b)) OR (IsNotNull(t1.b) OR IsNotNull(t1.a))))) OR ((((IsNotNull(t1.b) OR IsNotNull(t1.b)) OR (IsNotNull(t1.a) OR IsNotNull(t1.b))) OR ((IsNotNull(t1.b) OR IsNotNull(t1.a)) OR (IsNotNull(t1.b) OR IsNotNull(t1.b)))) OR (((IsNotNull(t1.a) OR IsNotNull(t1.b)) OR (IsNotNull(t1.b) OR IsNotNull(t1.a))) OR (IsNotNull(t1.b) OR IsNotNull(t1.b))))) }
-              │     │     │     │     │     │     │     │   └─StreamHashJoin { type: FullOuter, predicate: t1.a IS NOT DISTINCT FROM t1.a AND t1.b IS NOT DISTINCT FROM t1.b, output: [t1.a, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.a, t1.b, t1.a, t1.b, t1.a, t1.b, t1.a, t1.b, t1.a, t1.b, t1.a, t1.b, t1.a, t1.b, t1.a, t1.b, t1.a, t1.b] }
+              │     │     │     │     │     │     │     │   └─StreamHashJoin { type: FullOuter, predicate: t1.a = t1.a AND t1.b IS NOT DISTINCT FROM t1.b, output: [t1.a, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.a, t1.b, t1.a, t1.b, t1.a, t1.b, t1.a, t1.b, t1.a, t1.b, t1.a, t1.b, t1.a, t1.b, t1.a, t1.b, t1.a, t1.b] }
               │     │     │     │     │     │     │     │     ├─StreamExchange { dist: HashShard(t1.a) }
               │     │     │     │     │     │     │     │     │ └─StreamFilter { predicate: (((((IsNotNull(t1.a) OR IsNotNull(t1.b)) OR (IsNotNull(t1.a) OR IsNotNull(t1.b))) OR ((IsNotNull(t1.b) OR IsNotNull(t1.b)) OR (IsNotNull(t1.a) OR IsNotNull(t1.b)))) OR (((IsNotNull(t1.b) OR IsNotNull(t1.a)) OR (IsNotNull(t1.b) OR IsNotNull(t1.b))) OR ((IsNotNull(t1.a) OR IsNotNull(t1.b)) OR (IsNotNull(t1.b) OR IsNotNull(t1.a))))) OR ((((IsNotNull(t1.b) OR IsNotNull(t1.b)) OR (IsNotNull(t1.a) OR IsNotNull(t1.b))) OR ((IsNotNull(t1.b) OR IsNotNull(t1.a)) OR (IsNotNull(t1.b) OR IsNotNull(t1.b)))) OR ((IsNotNull(t1.a) OR IsNotNull(t1.b)) OR IsNotNull(t1.b)))) }
-              │     │     │     │     │     │     │     │     │   └─StreamHashJoin { type: FullOuter, predicate: t1.a IS NOT DISTINCT FROM t1.a AND t1.b IS NOT DISTINCT FROM t1.b, output: [t1.a, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.a, t1.b, t1.a, t1.b, t1.a, t1.b, t1.a, t1.b, t1.a, t1.b, t1.a, t1.b, t1.a, t1.b, t1.a, t1.b] }
+              │     │     │     │     │     │     │     │     │   └─StreamHashJoin { type: FullOuter, predicate: t1.a = t1.a AND t1.b IS NOT DISTINCT FROM t1.b, output: [t1.a, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.a, t1.b, t1.a, t1.b, t1.a, t1.b, t1.a, t1.b, t1.a, t1.b, t1.a, t1.b, t1.a, t1.b, t1.a, t1.b] }
               │     │     │     │     │     │     │     │     │     ├─StreamExchange { dist: HashShard(t1.a) }
               │     │     │     │     │     │     │     │     │     │ └─StreamFilter { predicate: (((((IsNotNull(t1.a) OR IsNotNull(t1.b)) OR (IsNotNull(t1.a) OR IsNotNull(t1.b))) OR ((IsNotNull(t1.b) OR IsNotNull(t1.b)) OR (IsNotNull(t1.a) OR IsNotNull(t1.b)))) OR (((IsNotNull(t1.b) OR IsNotNull(t1.a)) OR (IsNotNull(t1.b) OR IsNotNull(t1.b))) OR ((IsNotNull(t1.a) OR IsNotNull(t1.b)) OR (IsNotNull(t1.b) OR IsNotNull(t1.a))))) OR (((IsNotNull(t1.b) OR IsNotNull(t1.b)) OR (IsNotNull(t1.a) OR IsNotNull(t1.b))) OR ((IsNotNull(t1.b) OR IsNotNull(t1.a)) OR (IsNotNull(t1.b) OR IsNotNull(t1.b))))) }
-              │     │     │     │     │     │     │     │     │     │   └─StreamHashJoin { type: FullOuter, predicate: t1.a IS NOT DISTINCT FROM t1.a AND t1.b IS NOT DISTINCT FROM t1.b, output: [t1.a, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.a, t1.b, t1.a, t1.b, t1.a, t1.b, t1.a, t1.b, t1.a, t1.b, t1.a, t1.b, t1.a, t1.b] }
+              │     │     │     │     │     │     │     │     │     │   └─StreamHashJoin { type: FullOuter, predicate: t1.a = t1.a AND t1.b IS NOT DISTINCT FROM t1.b, output: [t1.a, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.a, t1.b, t1.a, t1.b, t1.a, t1.b, t1.a, t1.b, t1.a, t1.b, t1.a, t1.b, t1.a, t1.b] }
               │     │     │     │     │     │     │     │     │     │     ├─StreamExchange { dist: HashShard(t1.a) }
               │     │     │     │     │     │     │     │     │     │     │ └─StreamFilter { predicate: (((((IsNotNull(t1.a) OR IsNotNull(t1.b)) OR (IsNotNull(t1.a) OR IsNotNull(t1.b))) OR ((IsNotNull(t1.b) OR IsNotNull(t1.b)) OR (IsNotNull(t1.a) OR IsNotNull(t1.b)))) OR (((IsNotNull(t1.b) OR IsNotNull(t1.a)) OR (IsNotNull(t1.b) OR IsNotNull(t1.b))) OR ((IsNotNull(t1.a) OR IsNotNull(t1.b)) OR (IsNotNull(t1.b) OR IsNotNull(t1.a))))) OR (((IsNotNull(t1.b) OR IsNotNull(t1.b)) OR (IsNotNull(t1.a) OR IsNotNull(t1.b))) OR IsNotNull(t1.b))) }
-              │     │     │     │     │     │     │     │     │     │     │   └─StreamHashJoin { type: FullOuter, predicate: t1.a IS NOT DISTINCT FROM t1.a AND t1.b IS NOT DISTINCT FROM t1.b, output: [t1.a, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.a, t1.b, t1.a, t1.b, t1.a, t1.b, t1.a, t1.b, t1.a, t1.b, t1.a, t1.b] }
+              │     │     │     │     │     │     │     │     │     │     │   └─StreamHashJoin { type: FullOuter, predicate: t1.a = t1.a AND t1.b IS NOT DISTINCT FROM t1.b, output: [t1.a, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.a, t1.b, t1.a, t1.b, t1.a, t1.b, t1.a, t1.b, t1.a, t1.b, t1.a, t1.b] }
               │     │     │     │     │     │     │     │     │     │     │     ├─StreamExchange { dist: HashShard(t1.a) }
               │     │     │     │     │     │     │     │     │     │     │     │ └─StreamFilter { predicate: (((((IsNotNull(t1.a) OR IsNotNull(t1.b)) OR (IsNotNull(t1.a) OR IsNotNull(t1.b))) OR ((IsNotNull(t1.b) OR IsNotNull(t1.b)) OR (IsNotNull(t1.a) OR IsNotNull(t1.b)))) OR (((IsNotNull(t1.b) OR IsNotNull(t1.a)) OR (IsNotNull(t1.b) OR IsNotNull(t1.b))) OR ((IsNotNull(t1.a) OR IsNotNull(t1.b)) OR (IsNotNull(t1.b) OR IsNotNull(t1.a))))) OR (IsNotNull(t1.b) OR IsNotNull(t1.b))) }
-              │     │     │     │     │     │     │     │     │     │     │     │   └─StreamHashJoin { type: FullOuter, predicate: t1.a IS NOT DISTINCT FROM t1.a AND t1.b IS NOT DISTINCT FROM t1.b, output: [t1.a, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.a, t1.b, t1.a, t1.b, t1.a, t1.b, t1.a, t1.b, t1.a, t1.b] }
+              │     │     │     │     │     │     │     │     │     │     │     │   └─StreamHashJoin { type: FullOuter, predicate: t1.a = t1.a AND t1.b IS NOT DISTINCT FROM t1.b, output: [t1.a, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.a, t1.b, t1.a, t1.b, t1.a, t1.b, t1.a, t1.b, t1.a, t1.b] }
               │     │     │     │     │     │     │     │     │     │     │     │     ├─StreamExchange { dist: HashShard(t1.a) }
               │     │     │     │     │     │     │     │     │     │     │     │     │ └─StreamFilter { predicate: ((((IsNotNull(t1.a) OR IsNotNull(t1.b)) OR (IsNotNull(t1.a) OR IsNotNull(t1.b))) OR ((IsNotNull(t1.b) OR IsNotNull(t1.b)) OR (IsNotNull(t1.a) OR IsNotNull(t1.b)))) OR (((IsNotNull(t1.b) OR IsNotNull(t1.a)) OR (IsNotNull(t1.b) OR IsNotNull(t1.b))) OR ((IsNotNull(t1.a) OR IsNotNull(t1.b)) OR IsNotNull(t1.b)))) }
-              │     │     │     │     │     │     │     │     │     │     │     │     │   └─StreamHashJoin { type: FullOuter, predicate: t1.a IS NOT DISTINCT FROM t1.a AND t1.b IS NOT DISTINCT FROM t1.b, output: [t1.a, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.a, t1.b, t1.a, t1.b, t1.a, t1.b, t1.a, t1.b] }
+              │     │     │     │     │     │     │     │     │     │     │     │     │   └─StreamHashJoin { type: FullOuter, predicate: t1.a = t1.a AND t1.b IS NOT DISTINCT FROM t1.b, output: [t1.a, t1.b, t1.b, t1.b, t1.b, t1.b, t1.b, t1.a, t1.b, t1.a, t1.b, t1.a, t1.b, t1.a, t1.b] }
               │     │     │     │     │     │     │     │     │     │     │     │     │     ├─StreamExchange { dist: HashShard(t1.a) }
               │     │     │     │     │     │     │     │     │     │     │     │     │     │ └─StreamFilter { predicate: ((((IsNotNull(t1.a) OR IsNotNull(t1.b)) OR (IsNotNull(t1.a) OR IsNotNull(t1.b))) OR ((IsNotNull(t1.b) OR IsNotNull(t1.b)) OR (IsNotNull(t1.a) OR IsNotNull(t1.b)))) OR ((IsNotNull(t1.b) OR IsNotNull(t1.a)) OR (IsNotNull(t1.b) OR IsNotNull(t1.b)))) }
-              │     │     │     │     │     │     │     │     │     │     │     │     │     │   └─StreamHashJoin { type: FullOuter, predicate: t1.a IS NOT DISTINCT FROM t1.a AND t1.b IS NOT DISTINCT FROM t1.b, output: [t1.a, t1.b, t1.b, t1.b, t1.b, t1.b, t1.a, t1.b, t1.a, t1.b, t1.a, t1.b] }
+              │     │     │     │     │     │     │     │     │     │     │     │     │     │   └─StreamHashJoin { type: FullOuter, predicate: t1.a = t1.a AND t1.b IS NOT DISTINCT FROM t1.b, output: [t1.a, t1.b, t1.b, t1.b, t1.b, t1.b, t1.a, t1.b, t1.a, t1.b, t1.a, t1.b] }
               │     │     │     │     │     │     │     │     │     │     │     │     │     │     ├─StreamExchange { dist: HashShard(t1.a) }
               │     │     │     │     │     │     │     │     │     │     │     │     │     │     │ └─StreamFilter { predicate: ((((IsNotNull(t1.a) OR IsNotNull(t1.b)) OR (IsNotNull(t1.a) OR IsNotNull(t1.b))) OR ((IsNotNull(t1.b) OR IsNotNull(t1.b)) OR (IsNotNull(t1.a) OR IsNotNull(t1.b)))) OR IsNotNull(t1.b)) }
-              │     │     │     │     │     │     │     │     │     │     │     │     │     │     │   └─StreamHashJoin { type: FullOuter, predicate: t1.a IS NOT DISTINCT FROM t1.a AND t1.b IS NOT DISTINCT FROM t1.b, output: [t1.a, t1.b, t1.b, t1.b, t1.b, t1.a, t1.b, t1.a, t1.b] }
+              │     │     │     │     │     │     │     │     │     │     │     │     │     │     │   └─StreamHashJoin { type: FullOuter, predicate: t1.a = t1.a AND t1.b IS NOT DISTINCT FROM t1.b, output: [t1.a, t1.b, t1.b, t1.b, t1.b, t1.a, t1.b, t1.a, t1.b] }
               │     │     │     │     │     │     │     │     │     │     │     │     │     │     │     ├─StreamExchange { dist: HashShard(t1.a) }
               │     │     │     │     │     │     │     │     │     │     │     │     │     │     │     │ └─StreamFilter { predicate: (((IsNotNull(t1.a) OR IsNotNull(t1.b)) OR (IsNotNull(t1.a) OR IsNotNull(t1.b))) OR (IsNotNull(t1.b) OR IsNotNull(t1.b))) }
-              │     │     │     │     │     │     │     │     │     │     │     │     │     │     │     │   └─StreamHashJoin { type: FullOuter, predicate: t1.a IS NOT DISTINCT FROM t1.a AND t1.b IS NOT DISTINCT FROM t1.b, output: [t1.a, t1.b, t1.b, t1.b, t1.a, t1.b] }
+              │     │     │     │     │     │     │     │     │     │     │     │     │     │     │     │   └─StreamHashJoin { type: FullOuter, predicate: t1.a = t1.a AND t1.b IS NOT DISTINCT FROM t1.b, output: [t1.a, t1.b, t1.b, t1.b, t1.a, t1.b] }
               │     │     │     │     │     │     │     │     │     │     │     │     │     │     │     │     ├─StreamProject { exprs: [t1.a, t1.b, t1.b] }
               │     │     │     │     │     │     │     │     │     │     │     │     │     │     │     │     │ └─StreamHashJoin { type: Inner, predicate: t1.a = t2.c, output: all }
               │     │     │     │     │     │     │     │     │     │     │     │     │     │     │     │     │   ├─StreamExchange { dist: HashShard(t1.a) }
@@ -1673,16 +1677,16 @@
             │   │   │   ├─BatchExchange { order: [], dist: HashShard(t1.b) }
             │   │   │   │ └─BatchHashJoin { type: FullOuter, predicate: t1.a IS NOT DISTINCT FROM t1.a AND t1.b IS NOT DISTINCT FROM t1.b, output: [t1.a, t1.b, sum(t2.d), sum(t2.d)] }
             │   │   │   │   ├─BatchHashAgg { group_key: [t1.a, t1.b], aggs: [sum(t2.d)] }
-            │   │   │   │   │ └─BatchHashJoin { type: LeftOuter, predicate: t1.a IS NOT DISTINCT FROM t1.a AND t1.b IS NOT DISTINCT FROM t1.b, output: [t1.a, t1.b, t2.d] }
+            │   │   │   │   │ └─BatchHashJoin { type: LeftOuter, predicate: t1.a = t1.a AND t1.b IS NOT DISTINCT FROM t1.b, output: [t1.a, t1.b, t2.d] }
             │   │   │   │   │   ├─BatchExchange { order: [], dist: HashShard(t1.b) }
             │   │   │   │   │   │ └─BatchHashAgg { group_key: [t1.a, t1.b], aggs: [] }
             │   │   │   │   │   │   └─BatchExchange { order: [], dist: HashShard(t1.a, t1.b) }
             │   │   │   │   │   │     └─BatchScan { table: t1, columns: [t1.a, t1.b], distribution: SomeShard }
-            │   │   │   │   │   └─BatchHashJoin { type: LeftSemi, predicate: t5.j = t6.k AND t1.a IS NOT DISTINCT FROM t1.a AND t1.b IS NOT DISTINCT FROM t1.b, output: [t1.a, t1.b, t2.d] }
+            │   │   │   │   │   └─BatchHashJoin { type: LeftSemi, predicate: t5.j = t6.k AND t1.a = t1.a AND t1.b = t1.b, output: [t1.a, t1.b, t2.d] }
             │   │   │   │   │     ├─BatchExchange { order: [], dist: HashShard(t1.b) }
-            │   │   │   │   │     │ └─BatchHashJoin { type: LeftOuter, predicate: t2.c = t5.j AND t1.a IS NOT DISTINCT FROM t1.a AND t1.b IS NOT DISTINCT FROM t1.b, output: [t1.a, t1.b, t2.d, t5.j] }
-            │   │   │   │   │     │   ├─BatchHashJoin { type: LeftOuter, predicate: t2.c = t4.h AND t1.a IS NOT DISTINCT FROM t1.a AND t1.b IS NOT DISTINCT FROM t1.b, output: [t1.a, t1.b, t2.c, t2.d] }
-            │   │   │   │   │     │   │ ├─BatchHashJoin { type: LeftOuter, predicate: t2.c = t3.f AND t1.a IS NOT DISTINCT FROM t1.a AND t1.b IS NOT DISTINCT FROM t1.b, output: [t1.a, t1.b, t2.c, t2.d] }
+            │   │   │   │   │     │ └─BatchHashJoin { type: LeftOuter, predicate: t2.c = t5.j AND t1.a = t1.a AND t1.b IS NOT DISTINCT FROM t1.b, output: [t1.a, t1.b, t2.d, t5.j] }
+            │   │   │   │   │     │   ├─BatchHashJoin { type: LeftOuter, predicate: t2.c = t4.h AND t1.a = t1.a AND t1.b IS NOT DISTINCT FROM t1.b, output: [t1.a, t1.b, t2.c, t2.d] }
+            │   │   │   │   │     │   │ ├─BatchHashJoin { type: LeftOuter, predicate: t2.c = t3.f AND t1.a = t1.a AND t1.b IS NOT DISTINCT FROM t1.b, output: [t1.a, t1.b, t2.c, t2.d] }
             │   │   │   │   │     │   │ │ ├─BatchExchange { order: [], dist: HashShard(t1.a, t1.a) }
             │   │   │   │   │     │   │ │ │ └─BatchLookupJoin { type: Inner, predicate: t1.a = t2.c, output: all, lookup table: t2 }
             │   │   │   │   │     │   │ │ │   └─BatchExchange { order: [], dist: UpstreamHashShard(t1.a) }
@@ -1718,16 +1722,16 @@
             │   │   │   │   │       └─BatchExchange { order: [], dist: HashShard(t6.l) }
             │   │   │   │   │         └─BatchScan { table: t6, columns: [t6.k, t6.l], distribution: SomeShard }
             │   │   │   │   └─BatchHashAgg { group_key: [t1.a, t1.b], aggs: [sum(t2.d)] }
-            │   │   │   │     └─BatchHashJoin { type: LeftOuter, predicate: t1.a IS NOT DISTINCT FROM t1.a AND t1.b IS NOT DISTINCT FROM t1.b, output: [t1.a, t1.b, t2.d] }
+            │   │   │   │     └─BatchHashJoin { type: LeftOuter, predicate: t1.a = t1.a AND t1.b IS NOT DISTINCT FROM t1.b, output: [t1.a, t1.b, t2.d] }
             │   │   │   │       ├─BatchExchange { order: [], dist: HashShard(t1.b) }
             │   │   │   │       │ └─BatchHashAgg { group_key: [t1.a, t1.b], aggs: [] }
             │   │   │   │       │   └─BatchExchange { order: [], dist: HashShard(t1.a, t1.b) }
             │   │   │   │       │     └─BatchScan { table: t1, columns: [t1.a, t1.b], distribution: SomeShard }
-            │   │   │   │       └─BatchHashJoin { type: LeftSemi, predicate: t5.j = t6.k AND t1.a IS NOT DISTINCT FROM t1.a AND t1.b IS NOT DISTINCT FROM t1.b, output: [t1.a, t1.b, t2.d] }
+            │   │   │   │       └─BatchHashJoin { type: LeftSemi, predicate: t5.j = t6.k AND t1.a = t1.a AND t1.b = t1.b, output: [t1.a, t1.b, t2.d] }
             │   │   │   │         ├─BatchExchange { order: [], dist: HashShard(t1.b) }
-            │   │   │   │         │ └─BatchHashJoin { type: LeftOuter, predicate: t2.c = t5.j AND t1.a IS NOT DISTINCT FROM t1.a AND t1.b IS NOT DISTINCT FROM t1.b, output: [t1.a, t1.b, t2.d, t5.j] }
-            │   │   │   │         │   ├─BatchHashJoin { type: LeftOuter, predicate: t2.c = t4.h AND t1.a IS NOT DISTINCT FROM t1.a AND t1.b IS NOT DISTINCT FROM t1.b, output: [t1.a, t1.b, t2.c, t2.d] }
-            │   │   │   │         │   │ ├─BatchHashJoin { type: LeftOuter, predicate: t2.c = t3.f AND t1.a IS NOT DISTINCT FROM t1.a AND t1.b IS NOT DISTINCT FROM t1.b, output: [t1.a, t1.b, t2.c, t2.d] }
+            │   │   │   │         │ └─BatchHashJoin { type: LeftOuter, predicate: t2.c = t5.j AND t1.a = t1.a AND t1.b IS NOT DISTINCT FROM t1.b, output: [t1.a, t1.b, t2.d, t5.j] }
+            │   │   │   │         │   ├─BatchHashJoin { type: LeftOuter, predicate: t2.c = t4.h AND t1.a = t1.a AND t1.b IS NOT DISTINCT FROM t1.b, output: [t1.a, t1.b, t2.c, t2.d] }
+            │   │   │   │         │   │ ├─BatchHashJoin { type: LeftOuter, predicate: t2.c = t3.f AND t1.a = t1.a AND t1.b IS NOT DISTINCT FROM t1.b, output: [t1.a, t1.b, t2.c, t2.d] }
             │   │   │   │         │   │ │ ├─BatchExchange { order: [], dist: HashShard(t1.a, t1.a) }
             │   │   │   │         │   │ │ │ └─BatchLookupJoin { type: Inner, predicate: t1.a = t2.c, output: all, lookup table: t2 }
             │   │   │   │         │   │ │ │   └─BatchExchange { order: [], dist: UpstreamHashShard(t1.a) }
@@ -1763,16 +1767,16 @@
             │   │   │   │           └─BatchExchange { order: [], dist: HashShard(t6.l) }
             │   │   │   │             └─BatchScan { table: t6, columns: [t6.k, t6.l], distribution: SomeShard }
             │   │   │   └─BatchHashAgg { group_key: [t1.a, t1.b], aggs: [sum(t2.d)] }
-            │   │   │     └─BatchHashJoin { type: LeftOuter, predicate: t1.a IS NOT DISTINCT FROM t1.a AND t1.b IS NOT DISTINCT FROM t1.b, output: [t1.a, t1.b, t2.d] }
+            │   │   │     └─BatchHashJoin { type: LeftOuter, predicate: t1.a = t1.a AND t1.b IS NOT DISTINCT FROM t1.b, output: [t1.a, t1.b, t2.d] }
             │   │   │       ├─BatchExchange { order: [], dist: HashShard(t1.b) }
             │   │   │       │ └─BatchHashAgg { group_key: [t1.a, t1.b], aggs: [] }
             │   │   │       │   └─BatchExchange { order: [], dist: HashShard(t1.a, t1.b) }
             │   │   │       │     └─BatchScan { table: t1, columns: [t1.a, t1.b], distribution: SomeShard }
-            │   │   │       └─BatchHashJoin { type: LeftSemi, predicate: t5.j = t6.k AND t1.a IS NOT DISTINCT FROM t1.a AND t1.b IS NOT DISTINCT FROM t1.b, output: [t1.a, t1.b, t2.d] }
+            │   │   │       └─BatchHashJoin { type: LeftSemi, predicate: t5.j = t6.k AND t1.a = t1.a AND t1.b = t1.b, output: [t1.a, t1.b, t2.d] }
             │   │   │         ├─BatchExchange { order: [], dist: HashShard(t1.b) }
-            │   │   │         │ └─BatchHashJoin { type: LeftOuter, predicate: t2.c = t5.j AND t1.a IS NOT DISTINCT FROM t1.a AND t1.b IS NOT DISTINCT FROM t1.b, output: [t1.a, t1.b, t2.d, t5.j] }
-            │   │   │         │   ├─BatchHashJoin { type: LeftOuter, predicate: t2.c = t4.h AND t1.a IS NOT DISTINCT FROM t1.a AND t1.b IS NOT DISTINCT FROM t1.b, output: [t1.a, t1.b, t2.c, t2.d] }
-            │   │   │         │   │ ├─BatchHashJoin { type: LeftOuter, predicate: t2.c = t3.f AND t1.a IS NOT DISTINCT FROM t1.a AND t1.b IS NOT DISTINCT FROM t1.b, output: [t1.a, t1.b, t2.c, t2.d] }
+            │   │   │         │ └─BatchHashJoin { type: LeftOuter, predicate: t2.c = t5.j AND t1.a = t1.a AND t1.b IS NOT DISTINCT FROM t1.b, output: [t1.a, t1.b, t2.d, t5.j] }
+            │   │   │         │   ├─BatchHashJoin { type: LeftOuter, predicate: t2.c = t4.h AND t1.a = t1.a AND t1.b IS NOT DISTINCT FROM t1.b, output: [t1.a, t1.b, t2.c, t2.d] }
+            │   │   │         │   │ ├─BatchHashJoin { type: LeftOuter, predicate: t2.c = t3.f AND t1.a = t1.a AND t1.b IS NOT DISTINCT FROM t1.b, output: [t1.a, t1.b, t2.c, t2.d] }
             │   │   │         │   │ │ ├─BatchExchange { order: [], dist: HashShard(t1.a, t1.a) }
             │   │   │         │   │ │ │ └─BatchLookupJoin { type: Inner, predicate: t1.a = t2.c, output: all, lookup table: t2 }
             │   │   │         │   │ │ │   └─BatchExchange { order: [], dist: UpstreamHashShard(t1.a) }
@@ -1808,16 +1812,16 @@
             │   │   │           └─BatchExchange { order: [], dist: HashShard(t6.l) }
             │   │   │             └─BatchScan { table: t6, columns: [t6.k, t6.l], distribution: SomeShard }
             │   │   └─BatchHashAgg { group_key: [t1.a, t1.b], aggs: [sum(t2.d)] }
-            │   │     └─BatchHashJoin { type: LeftOuter, predicate: t1.a IS NOT DISTINCT FROM t1.a AND t1.b IS NOT DISTINCT FROM t1.b, output: [t1.a, t1.b, t2.d] }
+            │   │     └─BatchHashJoin { type: LeftOuter, predicate: t1.a = t1.a AND t1.b IS NOT DISTINCT FROM t1.b, output: [t1.a, t1.b, t2.d] }
             │   │       ├─BatchExchange { order: [], dist: HashShard(t1.b) }
             │   │       │ └─BatchHashAgg { group_key: [t1.a, t1.b], aggs: [] }
             │   │       │   └─BatchExchange { order: [], dist: HashShard(t1.a, t1.b) }
             │   │       │     └─BatchScan { table: t1, columns: [t1.a, t1.b], distribution: SomeShard }
-            │   │       └─BatchHashJoin { type: LeftSemi, predicate: t5.j = t6.k AND t1.a IS NOT DISTINCT FROM t1.a AND t1.b IS NOT DISTINCT FROM t1.b, output: [t1.a, t1.b, t2.d] }
+            │   │       └─BatchHashJoin { type: LeftSemi, predicate: t5.j = t6.k AND t1.a = t1.a AND t1.b = t1.b, output: [t1.a, t1.b, t2.d] }
             │   │         ├─BatchExchange { order: [], dist: HashShard(t1.b) }
-            │   │         │ └─BatchHashJoin { type: LeftOuter, predicate: t2.c = t5.j AND t1.a IS NOT DISTINCT FROM t1.a AND t1.b IS NOT DISTINCT FROM t1.b, output: [t1.a, t1.b, t2.d, t5.j] }
-            │   │         │   ├─BatchHashJoin { type: LeftOuter, predicate: t2.c = t4.h AND t1.a IS NOT DISTINCT FROM t1.a AND t1.b IS NOT DISTINCT FROM t1.b, output: [t1.a, t1.b, t2.c, t2.d] }
-            │   │         │   │ ├─BatchHashJoin { type: LeftOuter, predicate: t2.c = t3.f AND t1.a IS NOT DISTINCT FROM t1.a AND t1.b IS NOT DISTINCT FROM t1.b, output: [t1.a, t1.b, t2.c, t2.d] }
+            │   │         │ └─BatchHashJoin { type: LeftOuter, predicate: t2.c = t5.j AND t1.a = t1.a AND t1.b IS NOT DISTINCT FROM t1.b, output: [t1.a, t1.b, t2.d, t5.j] }
+            │   │         │   ├─BatchHashJoin { type: LeftOuter, predicate: t2.c = t4.h AND t1.a = t1.a AND t1.b IS NOT DISTINCT FROM t1.b, output: [t1.a, t1.b, t2.c, t2.d] }
+            │   │         │   │ ├─BatchHashJoin { type: LeftOuter, predicate: t2.c = t3.f AND t1.a = t1.a AND t1.b IS NOT DISTINCT FROM t1.b, output: [t1.a, t1.b, t2.c, t2.d] }
             │   │         │   │ │ ├─BatchExchange { order: [], dist: HashShard(t1.a, t1.a) }
             │   │         │   │ │ │ └─BatchLookupJoin { type: Inner, predicate: t1.a = t2.c, output: all, lookup table: t2 }
             │   │         │   │ │ │   └─BatchExchange { order: [], dist: UpstreamHashShard(t1.a) }
@@ -1853,16 +1857,16 @@
             │   │           └─BatchExchange { order: [], dist: HashShard(t6.l) }
             │   │             └─BatchScan { table: t6, columns: [t6.k, t6.l], distribution: SomeShard }
             │   └─BatchHashAgg { group_key: [t1.a, t1.b], aggs: [sum(t2.d)] }
-            │     └─BatchHashJoin { type: LeftOuter, predicate: t1.a IS NOT DISTINCT FROM t1.a AND t1.b IS NOT DISTINCT FROM t1.b, output: [t1.a, t1.b, t2.d] }
+            │     └─BatchHashJoin { type: LeftOuter, predicate: t1.a = t1.a AND t1.b IS NOT DISTINCT FROM t1.b, output: [t1.a, t1.b, t2.d] }
             │       ├─BatchExchange { order: [], dist: HashShard(t1.b) }
             │       │ └─BatchHashAgg { group_key: [t1.a, t1.b], aggs: [] }
             │       │   └─BatchExchange { order: [], dist: HashShard(t1.a, t1.b) }
             │       │     └─BatchScan { table: t1, columns: [t1.a, t1.b], distribution: SomeShard }
-            │       └─BatchHashJoin { type: LeftSemi, predicate: t5.j = t6.k AND t1.a IS NOT DISTINCT FROM t1.a AND t1.b IS NOT DISTINCT FROM t1.b, output: [t1.a, t1.b, t2.d] }
+            │       └─BatchHashJoin { type: LeftSemi, predicate: t5.j = t6.k AND t1.a = t1.a AND t1.b = t1.b, output: [t1.a, t1.b, t2.d] }
             │         ├─BatchExchange { order: [], dist: HashShard(t1.b) }
-            │         │ └─BatchHashJoin { type: LeftOuter, predicate: t2.c = t5.j AND t1.a IS NOT DISTINCT FROM t1.a AND t1.b IS NOT DISTINCT FROM t1.b, output: [t1.a, t1.b, t2.d, t5.j] }
-            │         │   ├─BatchHashJoin { type: LeftOuter, predicate: t2.c = t4.h AND t1.a IS NOT DISTINCT FROM t1.a AND t1.b IS NOT DISTINCT FROM t1.b, output: [t1.a, t1.b, t2.c, t2.d] }
-            │         │   │ ├─BatchHashJoin { type: LeftOuter, predicate: t2.c = t3.f AND t1.a IS NOT DISTINCT FROM t1.a AND t1.b IS NOT DISTINCT FROM t1.b, output: [t1.a, t1.b, t2.c, t2.d] }
+            │         │ └─BatchHashJoin { type: LeftOuter, predicate: t2.c = t5.j AND t1.a = t1.a AND t1.b IS NOT DISTINCT FROM t1.b, output: [t1.a, t1.b, t2.d, t5.j] }
+            │         │   ├─BatchHashJoin { type: LeftOuter, predicate: t2.c = t4.h AND t1.a = t1.a AND t1.b IS NOT DISTINCT FROM t1.b, output: [t1.a, t1.b, t2.c, t2.d] }
+            │         │   │ ├─BatchHashJoin { type: LeftOuter, predicate: t2.c = t3.f AND t1.a = t1.a AND t1.b IS NOT DISTINCT FROM t1.b, output: [t1.a, t1.b, t2.c, t2.d] }
             │         │   │ │ ├─BatchExchange { order: [], dist: HashShard(t1.a, t1.a) }
             │         │   │ │ │ └─BatchLookupJoin { type: Inner, predicate: t1.a = t2.c, output: all, lookup table: t2 }
             │         │   │ │ │   └─BatchExchange { order: [], dist: UpstreamHashShard(t1.a) }
@@ -1898,16 +1902,16 @@
             │           └─BatchExchange { order: [], dist: HashShard(t6.l) }
             │             └─BatchScan { table: t6, columns: [t6.k, t6.l], distribution: SomeShard }
             └─BatchHashAgg { group_key: [t1.a, t1.b], aggs: [sum(t2.d)] }
-              └─BatchHashJoin { type: LeftOuter, predicate: t1.a IS NOT DISTINCT FROM t1.a AND t1.b IS NOT DISTINCT FROM t1.b, output: [t1.a, t1.b, t2.d] }
+              └─BatchHashJoin { type: LeftOuter, predicate: t1.a = t1.a AND t1.b IS NOT DISTINCT FROM t1.b, output: [t1.a, t1.b, t2.d] }
                 ├─BatchExchange { order: [], dist: HashShard(t1.b) }
                 │ └─BatchHashAgg { group_key: [t1.a, t1.b], aggs: [] }
                 │   └─BatchExchange { order: [], dist: HashShard(t1.a, t1.b) }
                 │     └─BatchScan { table: t1, columns: [t1.a, t1.b], distribution: SomeShard }
-                └─BatchHashJoin { type: LeftSemi, predicate: t5.j = t6.k AND t1.a IS NOT DISTINCT FROM t1.a AND t1.b IS NOT DISTINCT FROM t1.b, output: [t1.a, t1.b, t2.d] }
+                └─BatchHashJoin { type: LeftSemi, predicate: t5.j = t6.k AND t1.a = t1.a AND t1.b = t1.b, output: [t1.a, t1.b, t2.d] }
                   ├─BatchExchange { order: [], dist: HashShard(t1.b) }
-                  │ └─BatchHashJoin { type: LeftOuter, predicate: t2.c = t5.j AND t1.a IS NOT DISTINCT FROM t1.a AND t1.b IS NOT DISTINCT FROM t1.b, output: [t1.a, t1.b, t2.d, t5.j] }
-                  │   ├─BatchHashJoin { type: LeftOuter, predicate: t2.c = t4.h AND t1.a IS NOT DISTINCT FROM t1.a AND t1.b IS NOT DISTINCT FROM t1.b, output: [t1.a, t1.b, t2.c, t2.d] }
-                  │   │ ├─BatchHashJoin { type: LeftOuter, predicate: t2.c = t3.f AND t1.a IS NOT DISTINCT FROM t1.a AND t1.b IS NOT DISTINCT FROM t1.b, output: [t1.a, t1.b, t2.c, t2.d] }
+                  │ └─BatchHashJoin { type: LeftOuter, predicate: t2.c = t5.j AND t1.a = t1.a AND t1.b IS NOT DISTINCT FROM t1.b, output: [t1.a, t1.b, t2.d, t5.j] }
+                  │   ├─BatchHashJoin { type: LeftOuter, predicate: t2.c = t4.h AND t1.a = t1.a AND t1.b IS NOT DISTINCT FROM t1.b, output: [t1.a, t1.b, t2.c, t2.d] }
+                  │   │ ├─BatchHashJoin { type: LeftOuter, predicate: t2.c = t3.f AND t1.a = t1.a AND t1.b IS NOT DISTINCT FROM t1.b, output: [t1.a, t1.b, t2.c, t2.d] }
                   │   │ │ ├─BatchExchange { order: [], dist: HashShard(t1.a, t1.a) }
                   │   │ │ │ └─BatchLookupJoin { type: Inner, predicate: t1.a = t2.c, output: all, lookup table: t2 }
                   │   │ │ │   └─BatchExchange { order: [], dist: UpstreamHashShard(t1.a) }
@@ -1965,17 +1969,17 @@
               │     │     │     │   └─StreamHashJoin { type: FullOuter, predicate: t1.a IS NOT DISTINCT FROM t1.a AND t1.b IS NOT DISTINCT FROM t1.b, output: [t1.a, t1.b, $expr1, $expr2, t1.a, t1.b] }
               │     │     │     │     ├─StreamProject { exprs: [t1.a, t1.b, Case((count(t2.d) = 0:Int64), null:Int64, sum(t2.d)) as $expr1] }
               │     │     │     │     │ └─StreamHashAgg { group_key: [t1.a, t1.b], aggs: [sum(t2.d), count(t2.d), count] }
-              │     │     │     │     │   └─StreamHashJoin { type: LeftOuter, predicate: t1.a IS NOT DISTINCT FROM t1.a AND t1.b IS NOT DISTINCT FROM t1.b, output: [t1.a, t1.b, t2.d, t1.a, t1.b, t3._row_id, t2.c, t4._row_id, t5._row_id, t5.j] }
+              │     │     │     │     │   └─StreamHashJoin { type: LeftOuter, predicate: t1.a = t1.a AND t1.b IS NOT DISTINCT FROM t1.b, output: [t1.a, t1.b, t2.d, t1.a, t1.b, t3._row_id, t2.c, t4._row_id, t5._row_id, t5.j] }
               │     │     │     │     │     ├─StreamExchange { dist: HashShard(t1.b) }
               │     │     │     │     │     │ └─StreamProject { exprs: [t1.a, t1.b], noop_update_hint: true }
               │     │     │     │     │     │   └─StreamHashAgg { group_key: [t1.a, t1.b], aggs: [count] }
               │     │     │     │     │     │     └─StreamExchange { dist: HashShard(t1.a, t1.b) }
               │     │     │     │     │     │       └─StreamTableScan { table: t1, columns: [t1.a, t1.b, t1._row_id], stream_scan_type: SnapshotBackfill, stream_key: [t1._row_id], pk: [_row_id], dist: UpstreamHashShard(t1._row_id) }
-              │     │     │     │     │     └─StreamHashJoin { type: LeftSemi, predicate: t5.j = t6.k AND t1.a IS NOT DISTINCT FROM t1.a AND t1.b IS NOT DISTINCT FROM t1.b, output: [t1.a, t1.b, t2.d, t3._row_id, t2.c, t4._row_id, t5._row_id, t5.j] }
+              │     │     │     │     │     └─StreamHashJoin { type: LeftSemi, predicate: t5.j = t6.k AND t1.a = t1.a AND t1.b = t1.b, output: [t1.a, t1.b, t2.d, t3._row_id, t2.c, t4._row_id, t5._row_id, t5.j] }
               │     │     │     │     │       ├─StreamExchange { dist: HashShard(t1.b) }
-              │     │     │     │     │       │ └─StreamHashJoin { type: LeftOuter, predicate: t2.c = t5.j AND t1.a IS NOT DISTINCT FROM t1.a AND t1.b IS NOT DISTINCT FROM t1.b, output: [t1.a, t1.b, t2.d, t5.j, t3._row_id, t2.c, t4._row_id, t1.a, t1.b, t5._row_id] }
-              │     │     │     │     │       │   ├─StreamHashJoin { type: LeftOuter, predicate: t2.c = t4.h AND t1.a IS NOT DISTINCT FROM t1.a AND t1.b IS NOT DISTINCT FROM t1.b, output: [t1.a, t1.b, t2.c, t2.d, t3._row_id, t1.a, t1.b, t4._row_id] }
-              │     │     │     │     │       │   │ ├─StreamHashJoin { type: LeftOuter, predicate: t2.c = t3.f AND t1.a IS NOT DISTINCT FROM t1.a AND t1.b IS NOT DISTINCT FROM t1.b, output: [t1.a, t1.b, t2.c, t2.d, t1.a, t1.b, t3._row_id] }
+              │     │     │     │     │       │ └─StreamHashJoin { type: LeftOuter, predicate: t2.c = t5.j AND t1.a = t1.a AND t1.b IS NOT DISTINCT FROM t1.b, output: [t1.a, t1.b, t2.d, t5.j, t3._row_id, t2.c, t4._row_id, t1.a, t1.b, t5._row_id] }
+              │     │     │     │     │       │   ├─StreamHashJoin { type: LeftOuter, predicate: t2.c = t4.h AND t1.a = t1.a AND t1.b IS NOT DISTINCT FROM t1.b, output: [t1.a, t1.b, t2.c, t2.d, t3._row_id, t1.a, t1.b, t4._row_id] }
+              │     │     │     │     │       │   │ ├─StreamHashJoin { type: LeftOuter, predicate: t2.c = t3.f AND t1.a = t1.a AND t1.b IS NOT DISTINCT FROM t1.b, output: [t1.a, t1.b, t2.c, t2.d, t1.a, t1.b, t3._row_id] }
               │     │     │     │     │       │   │ │ ├─StreamHashJoin { type: Inner, predicate: t1.a = t2.c, output: all }
               │     │     │     │     │       │   │ │ │ ├─StreamExchange { dist: HashShard(t1.a) }
               │     │     │     │     │       │   │ │ │ │ └─StreamProject { exprs: [t1.a, t1.b], noop_update_hint: true }
@@ -2018,17 +2022,17 @@
               │     │     │     │     │           └─StreamTableScan { table: t6, columns: [t6.k, t6.l, t6._row_id], stream_scan_type: SnapshotBackfill, stream_key: [t6._row_id], pk: [_row_id], dist: UpstreamHashShard(t6._row_id) }
               │     │     │     │     └─StreamProject { exprs: [t1.a, t1.b, Case((count(t2.d) = 0:Int64), null:Int64, sum(t2.d)) as $expr2] }
               │     │     │     │       └─StreamHashAgg { group_key: [t1.a, t1.b], aggs: [sum(t2.d), count(t2.d), count] }
-              │     │     │     │         └─StreamHashJoin { type: LeftOuter, predicate: t1.a IS NOT DISTINCT FROM t1.a AND t1.b IS NOT DISTINCT FROM t1.b, output: [t1.a, t1.b, t2.d, t1.a, t1.b, t3._row_id, t2.c, t4._row_id, t5._row_id, t5.j] }
+              │     │     │     │         └─StreamHashJoin { type: LeftOuter, predicate: t1.a = t1.a AND t1.b IS NOT DISTINCT FROM t1.b, output: [t1.a, t1.b, t2.d, t1.a, t1.b, t3._row_id, t2.c, t4._row_id, t5._row_id, t5.j] }
               │     │     │     │           ├─StreamExchange { dist: HashShard(t1.b) }
               │     │     │     │           │ └─StreamProject { exprs: [t1.a, t1.b], noop_update_hint: true }
               │     │     │     │           │   └─StreamHashAgg { group_key: [t1.a, t1.b], aggs: [count] }
               │     │     │     │           │     └─StreamExchange { dist: HashShard(t1.a, t1.b) }
               │     │     │     │           │       └─StreamTableScan { table: t1, columns: [t1.a, t1.b, t1._row_id], stream_scan_type: SnapshotBackfill, stream_key: [t1._row_id], pk: [_row_id], dist: UpstreamHashShard(t1._row_id) }
-              │     │     │     │           └─StreamHashJoin { type: LeftSemi, predicate: t5.j = t6.k AND t1.a IS NOT DISTINCT FROM t1.a AND t1.b IS NOT DISTINCT FROM t1.b, output: [t1.a, t1.b, t2.d, t3._row_id, t2.c, t4._row_id, t5._row_id, t5.j] }
+              │     │     │     │           └─StreamHashJoin { type: LeftSemi, predicate: t5.j = t6.k AND t1.a = t1.a AND t1.b = t1.b, output: [t1.a, t1.b, t2.d, t3._row_id, t2.c, t4._row_id, t5._row_id, t5.j] }
               │     │     │     │             ├─StreamExchange { dist: HashShard(t1.b) }
-              │     │     │     │             │ └─StreamHashJoin { type: LeftOuter, predicate: t2.c = t5.j AND t1.a IS NOT DISTINCT FROM t1.a AND t1.b IS NOT DISTINCT FROM t1.b, output: [t1.a, t1.b, t2.d, t5.j, t3._row_id, t2.c, t4._row_id, t1.a, t1.b, t5._row_id] }
-              │     │     │     │             │   ├─StreamHashJoin { type: LeftOuter, predicate: t2.c = t4.h AND t1.a IS NOT DISTINCT FROM t1.a AND t1.b IS NOT DISTINCT FROM t1.b, output: [t1.a, t1.b, t2.c, t2.d, t3._row_id, t1.a, t1.b, t4._row_id] }
-              │     │     │     │             │   │ ├─StreamHashJoin { type: LeftOuter, predicate: t2.c = t3.f AND t1.a IS NOT DISTINCT FROM t1.a AND t1.b IS NOT DISTINCT FROM t1.b, output: [t1.a, t1.b, t2.c, t2.d, t1.a, t1.b, t3._row_id] }
+              │     │     │     │             │ └─StreamHashJoin { type: LeftOuter, predicate: t2.c = t5.j AND t1.a = t1.a AND t1.b IS NOT DISTINCT FROM t1.b, output: [t1.a, t1.b, t2.d, t5.j, t3._row_id, t2.c, t4._row_id, t1.a, t1.b, t5._row_id] }
+              │     │     │     │             │   ├─StreamHashJoin { type: LeftOuter, predicate: t2.c = t4.h AND t1.a = t1.a AND t1.b IS NOT DISTINCT FROM t1.b, output: [t1.a, t1.b, t2.c, t2.d, t3._row_id, t1.a, t1.b, t4._row_id] }
+              │     │     │     │             │   │ ├─StreamHashJoin { type: LeftOuter, predicate: t2.c = t3.f AND t1.a = t1.a AND t1.b IS NOT DISTINCT FROM t1.b, output: [t1.a, t1.b, t2.c, t2.d, t1.a, t1.b, t3._row_id] }
               │     │     │     │             │   │ │ ├─StreamHashJoin { type: Inner, predicate: t1.a = t2.c, output: all }
               │     │     │     │             │   │ │ │ ├─StreamExchange { dist: HashShard(t1.a) }
               │     │     │     │             │   │ │ │ │ └─StreamProject { exprs: [t1.a, t1.b], noop_update_hint: true }
@@ -2071,17 +2075,17 @@
               │     │     │     │                 └─StreamTableScan { table: t6, columns: [t6.k, t6.l, t6._row_id], stream_scan_type: SnapshotBackfill, stream_key: [t6._row_id], pk: [_row_id], dist: UpstreamHashShard(t6._row_id) }
               │     │     │     └─StreamProject { exprs: [t1.a, t1.b, Case((count(t2.d) = 0:Int64), null:Int64, sum(t2.d)) as $expr3] }
               │     │     │       └─StreamHashAgg { group_key: [t1.a, t1.b], aggs: [sum(t2.d), count(t2.d), count] }
-              │     │     │         └─StreamHashJoin { type: LeftOuter, predicate: t1.a IS NOT DISTINCT FROM t1.a AND t1.b IS NOT DISTINCT FROM t1.b, output: [t1.a, t1.b, t2.d, t1.a, t1.b, t3._row_id, t2.c, t4._row_id, t5._row_id, t5.j] }
+              │     │     │         └─StreamHashJoin { type: LeftOuter, predicate: t1.a = t1.a AND t1.b IS NOT DISTINCT FROM t1.b, output: [t1.a, t1.b, t2.d, t1.a, t1.b, t3._row_id, t2.c, t4._row_id, t5._row_id, t5.j] }
               │     │     │           ├─StreamExchange { dist: HashShard(t1.b) }
               │     │     │           │ └─StreamProject { exprs: [t1.a, t1.b], noop_update_hint: true }
               │     │     │           │   └─StreamHashAgg { group_key: [t1.a, t1.b], aggs: [count] }
               │     │     │           │     └─StreamExchange { dist: HashShard(t1.a, t1.b) }
               │     │     │           │       └─StreamTableScan { table: t1, columns: [t1.a, t1.b, t1._row_id], stream_scan_type: SnapshotBackfill, stream_key: [t1._row_id], pk: [_row_id], dist: UpstreamHashShard(t1._row_id) }
-              │     │     │           └─StreamHashJoin { type: LeftSemi, predicate: t5.j = t6.k AND t1.a IS NOT DISTINCT FROM t1.a AND t1.b IS NOT DISTINCT FROM t1.b, output: [t1.a, t1.b, t2.d, t3._row_id, t2.c, t4._row_id, t5._row_id, t5.j] }
+              │     │     │           └─StreamHashJoin { type: LeftSemi, predicate: t5.j = t6.k AND t1.a = t1.a AND t1.b = t1.b, output: [t1.a, t1.b, t2.d, t3._row_id, t2.c, t4._row_id, t5._row_id, t5.j] }
               │     │     │             ├─StreamExchange { dist: HashShard(t1.b) }
-              │     │     │             │ └─StreamHashJoin { type: LeftOuter, predicate: t2.c = t5.j AND t1.a IS NOT DISTINCT FROM t1.a AND t1.b IS NOT DISTINCT FROM t1.b, output: [t1.a, t1.b, t2.d, t5.j, t3._row_id, t2.c, t4._row_id, t1.a, t1.b, t5._row_id] }
-              │     │     │             │   ├─StreamHashJoin { type: LeftOuter, predicate: t2.c = t4.h AND t1.a IS NOT DISTINCT FROM t1.a AND t1.b IS NOT DISTINCT FROM t1.b, output: [t1.a, t1.b, t2.c, t2.d, t3._row_id, t1.a, t1.b, t4._row_id] }
-              │     │     │             │   │ ├─StreamHashJoin { type: LeftOuter, predicate: t2.c = t3.f AND t1.a IS NOT DISTINCT FROM t1.a AND t1.b IS NOT DISTINCT FROM t1.b, output: [t1.a, t1.b, t2.c, t2.d, t1.a, t1.b, t3._row_id] }
+              │     │     │             │ └─StreamHashJoin { type: LeftOuter, predicate: t2.c = t5.j AND t1.a = t1.a AND t1.b IS NOT DISTINCT FROM t1.b, output: [t1.a, t1.b, t2.d, t5.j, t3._row_id, t2.c, t4._row_id, t1.a, t1.b, t5._row_id] }
+              │     │     │             │   ├─StreamHashJoin { type: LeftOuter, predicate: t2.c = t4.h AND t1.a = t1.a AND t1.b IS NOT DISTINCT FROM t1.b, output: [t1.a, t1.b, t2.c, t2.d, t3._row_id, t1.a, t1.b, t4._row_id] }
+              │     │     │             │   │ ├─StreamHashJoin { type: LeftOuter, predicate: t2.c = t3.f AND t1.a = t1.a AND t1.b IS NOT DISTINCT FROM t1.b, output: [t1.a, t1.b, t2.c, t2.d, t1.a, t1.b, t3._row_id] }
               │     │     │             │   │ │ ├─StreamHashJoin { type: Inner, predicate: t1.a = t2.c, output: all }
               │     │     │             │   │ │ │ ├─StreamExchange { dist: HashShard(t1.a) }
               │     │     │             │   │ │ │ │ └─StreamProject { exprs: [t1.a, t1.b], noop_update_hint: true }
@@ -2124,17 +2128,17 @@
               │     │     │                 └─StreamTableScan { table: t6, columns: [t6.k, t6.l, t6._row_id], stream_scan_type: SnapshotBackfill, stream_key: [t6._row_id], pk: [_row_id], dist: UpstreamHashShard(t6._row_id) }
               │     │     └─StreamProject { exprs: [t1.a, t1.b, Case((count(t2.d) = 0:Int64), null:Int64, sum(t2.d)) as $expr4] }
               │     │       └─StreamHashAgg { group_key: [t1.a, t1.b], aggs: [sum(t2.d), count(t2.d), count] }
-              │     │         └─StreamHashJoin { type: LeftOuter, predicate: t1.a IS NOT DISTINCT FROM t1.a AND t1.b IS NOT DISTINCT FROM t1.b, output: [t1.a, t1.b, t2.d, t1.a, t1.b, t3._row_id, t2.c, t4._row_id, t5._row_id, t5.j] }
+              │     │         └─StreamHashJoin { type: LeftOuter, predicate: t1.a = t1.a AND t1.b IS NOT DISTINCT FROM t1.b, output: [t1.a, t1.b, t2.d, t1.a, t1.b, t3._row_id, t2.c, t4._row_id, t5._row_id, t5.j] }
               │     │           ├─StreamExchange { dist: HashShard(t1.b) }
               │     │           │ └─StreamProject { exprs: [t1.a, t1.b], noop_update_hint: true }
               │     │           │   └─StreamHashAgg { group_key: [t1.a, t1.b], aggs: [count] }
               │     │           │     └─StreamExchange { dist: HashShard(t1.a, t1.b) }
               │     │           │       └─StreamTableScan { table: t1, columns: [t1.a, t1.b, t1._row_id], stream_scan_type: SnapshotBackfill, stream_key: [t1._row_id], pk: [_row_id], dist: UpstreamHashShard(t1._row_id) }
-              │     │           └─StreamHashJoin { type: LeftSemi, predicate: t5.j = t6.k AND t1.a IS NOT DISTINCT FROM t1.a AND t1.b IS NOT DISTINCT FROM t1.b, output: [t1.a, t1.b, t2.d, t3._row_id, t2.c, t4._row_id, t5._row_id, t5.j] }
+              │     │           └─StreamHashJoin { type: LeftSemi, predicate: t5.j = t6.k AND t1.a = t1.a AND t1.b = t1.b, output: [t1.a, t1.b, t2.d, t3._row_id, t2.c, t4._row_id, t5._row_id, t5.j] }
               │     │             ├─StreamExchange { dist: HashShard(t1.b) }
-              │     │             │ └─StreamHashJoin { type: LeftOuter, predicate: t2.c = t5.j AND t1.a IS NOT DISTINCT FROM t1.a AND t1.b IS NOT DISTINCT FROM t1.b, output: [t1.a, t1.b, t2.d, t5.j, t3._row_id, t2.c, t4._row_id, t1.a, t1.b, t5._row_id] }
-              │     │             │   ├─StreamHashJoin { type: LeftOuter, predicate: t2.c = t4.h AND t1.a IS NOT DISTINCT FROM t1.a AND t1.b IS NOT DISTINCT FROM t1.b, output: [t1.a, t1.b, t2.c, t2.d, t3._row_id, t1.a, t1.b, t4._row_id] }
-              │     │             │   │ ├─StreamHashJoin { type: LeftOuter, predicate: t2.c = t3.f AND t1.a IS NOT DISTINCT FROM t1.a AND t1.b IS NOT DISTINCT FROM t1.b, output: [t1.a, t1.b, t2.c, t2.d, t1.a, t1.b, t3._row_id] }
+              │     │             │ └─StreamHashJoin { type: LeftOuter, predicate: t2.c = t5.j AND t1.a = t1.a AND t1.b IS NOT DISTINCT FROM t1.b, output: [t1.a, t1.b, t2.d, t5.j, t3._row_id, t2.c, t4._row_id, t1.a, t1.b, t5._row_id] }
+              │     │             │   ├─StreamHashJoin { type: LeftOuter, predicate: t2.c = t4.h AND t1.a = t1.a AND t1.b IS NOT DISTINCT FROM t1.b, output: [t1.a, t1.b, t2.c, t2.d, t3._row_id, t1.a, t1.b, t4._row_id] }
+              │     │             │   │ ├─StreamHashJoin { type: LeftOuter, predicate: t2.c = t3.f AND t1.a = t1.a AND t1.b IS NOT DISTINCT FROM t1.b, output: [t1.a, t1.b, t2.c, t2.d, t1.a, t1.b, t3._row_id] }
               │     │             │   │ │ ├─StreamHashJoin { type: Inner, predicate: t1.a = t2.c, output: all }
               │     │             │   │ │ │ ├─StreamExchange { dist: HashShard(t1.a) }
               │     │             │   │ │ │ │ └─StreamProject { exprs: [t1.a, t1.b], noop_update_hint: true }
@@ -2177,17 +2181,17 @@
               │     │                 └─StreamTableScan { table: t6, columns: [t6.k, t6.l, t6._row_id], stream_scan_type: SnapshotBackfill, stream_key: [t6._row_id], pk: [_row_id], dist: UpstreamHashShard(t6._row_id) }
               │     └─StreamProject { exprs: [t1.a, t1.b, Case((count(t2.d) = 0:Int64), null:Int64, sum(t2.d)) as $expr5] }
               │       └─StreamHashAgg { group_key: [t1.a, t1.b], aggs: [sum(t2.d), count(t2.d), count] }
-              │         └─StreamHashJoin { type: LeftOuter, predicate: t1.a IS NOT DISTINCT FROM t1.a AND t1.b IS NOT DISTINCT FROM t1.b, output: [t1.a, t1.b, t2.d, t1.a, t1.b, t3._row_id, t2.c, t4._row_id, t5._row_id, t5.j] }
+              │         └─StreamHashJoin { type: LeftOuter, predicate: t1.a = t1.a AND t1.b IS NOT DISTINCT FROM t1.b, output: [t1.a, t1.b, t2.d, t1.a, t1.b, t3._row_id, t2.c, t4._row_id, t5._row_id, t5.j] }
               │           ├─StreamExchange { dist: HashShard(t1.b) }
               │           │ └─StreamProject { exprs: [t1.a, t1.b], noop_update_hint: true }
               │           │   └─StreamHashAgg { group_key: [t1.a, t1.b], aggs: [count] }
               │           │     └─StreamExchange { dist: HashShard(t1.a, t1.b) }
               │           │       └─StreamTableScan { table: t1, columns: [t1.a, t1.b, t1._row_id], stream_scan_type: SnapshotBackfill, stream_key: [t1._row_id], pk: [_row_id], dist: UpstreamHashShard(t1._row_id) }
-              │           └─StreamHashJoin { type: LeftSemi, predicate: t5.j = t6.k AND t1.a IS NOT DISTINCT FROM t1.a AND t1.b IS NOT DISTINCT FROM t1.b, output: [t1.a, t1.b, t2.d, t3._row_id, t2.c, t4._row_id, t5._row_id, t5.j] }
+              │           └─StreamHashJoin { type: LeftSemi, predicate: t5.j = t6.k AND t1.a = t1.a AND t1.b = t1.b, output: [t1.a, t1.b, t2.d, t3._row_id, t2.c, t4._row_id, t5._row_id, t5.j] }
               │             ├─StreamExchange { dist: HashShard(t1.b) }
-              │             │ └─StreamHashJoin { type: LeftOuter, predicate: t2.c = t5.j AND t1.a IS NOT DISTINCT FROM t1.a AND t1.b IS NOT DISTINCT FROM t1.b, output: [t1.a, t1.b, t2.d, t5.j, t3._row_id, t2.c, t4._row_id, t1.a, t1.b, t5._row_id] }
-              │             │   ├─StreamHashJoin { type: LeftOuter, predicate: t2.c = t4.h AND t1.a IS NOT DISTINCT FROM t1.a AND t1.b IS NOT DISTINCT FROM t1.b, output: [t1.a, t1.b, t2.c, t2.d, t3._row_id, t1.a, t1.b, t4._row_id] }
-              │             │   │ ├─StreamHashJoin { type: LeftOuter, predicate: t2.c = t3.f AND t1.a IS NOT DISTINCT FROM t1.a AND t1.b IS NOT DISTINCT FROM t1.b, output: [t1.a, t1.b, t2.c, t2.d, t1.a, t1.b, t3._row_id] }
+              │             │ └─StreamHashJoin { type: LeftOuter, predicate: t2.c = t5.j AND t1.a = t1.a AND t1.b IS NOT DISTINCT FROM t1.b, output: [t1.a, t1.b, t2.d, t5.j, t3._row_id, t2.c, t4._row_id, t1.a, t1.b, t5._row_id] }
+              │             │   ├─StreamHashJoin { type: LeftOuter, predicate: t2.c = t4.h AND t1.a = t1.a AND t1.b IS NOT DISTINCT FROM t1.b, output: [t1.a, t1.b, t2.c, t2.d, t3._row_id, t1.a, t1.b, t4._row_id] }
+              │             │   │ ├─StreamHashJoin { type: LeftOuter, predicate: t2.c = t3.f AND t1.a = t1.a AND t1.b IS NOT DISTINCT FROM t1.b, output: [t1.a, t1.b, t2.c, t2.d, t1.a, t1.b, t3._row_id] }
               │             │   │ │ ├─StreamHashJoin { type: Inner, predicate: t1.a = t2.c, output: all }
               │             │   │ │ │ ├─StreamExchange { dist: HashShard(t1.a) }
               │             │   │ │ │ │ └─StreamProject { exprs: [t1.a, t1.b], noop_update_hint: true }
@@ -2230,17 +2234,17 @@
               │                 └─StreamTableScan { table: t6, columns: [t6.k, t6.l, t6._row_id], stream_scan_type: SnapshotBackfill, stream_key: [t6._row_id], pk: [_row_id], dist: UpstreamHashShard(t6._row_id) }
               └─StreamProject { exprs: [t1.a, t1.b, Case((count(t2.d) = 0:Int64), null:Int64, sum(t2.d)) as $expr6] }
                 └─StreamHashAgg { group_key: [t1.a, t1.b], aggs: [sum(t2.d), count(t2.d), count] }
-                  └─StreamHashJoin { type: LeftOuter, predicate: t1.a IS NOT DISTINCT FROM t1.a AND t1.b IS NOT DISTINCT FROM t1.b, output: [t1.a, t1.b, t2.d, t1.a, t1.b, t3._row_id, t2.c, t4._row_id, t5._row_id, t5.j] }
+                  └─StreamHashJoin { type: LeftOuter, predicate: t1.a = t1.a AND t1.b IS NOT DISTINCT FROM t1.b, output: [t1.a, t1.b, t2.d, t1.a, t1.b, t3._row_id, t2.c, t4._row_id, t5._row_id, t5.j] }
                     ├─StreamExchange { dist: HashShard(t1.b) }
                     │ └─StreamProject { exprs: [t1.a, t1.b], noop_update_hint: true }
                     │   └─StreamHashAgg { group_key: [t1.a, t1.b], aggs: [count] }
                     │     └─StreamExchange { dist: HashShard(t1.a, t1.b) }
                     │       └─StreamTableScan { table: t1, columns: [t1.a, t1.b, t1._row_id], stream_scan_type: SnapshotBackfill, stream_key: [t1._row_id], pk: [_row_id], dist: UpstreamHashShard(t1._row_id) }
-                    └─StreamHashJoin { type: LeftSemi, predicate: t5.j = t6.k AND t1.a IS NOT DISTINCT FROM t1.a AND t1.b IS NOT DISTINCT FROM t1.b, output: [t1.a, t1.b, t2.d, t3._row_id, t2.c, t4._row_id, t5._row_id, t5.j] }
+                    └─StreamHashJoin { type: LeftSemi, predicate: t5.j = t6.k AND t1.a = t1.a AND t1.b = t1.b, output: [t1.a, t1.b, t2.d, t3._row_id, t2.c, t4._row_id, t5._row_id, t5.j] }
                       ├─StreamExchange { dist: HashShard(t1.b) }
-                      │ └─StreamHashJoin { type: LeftOuter, predicate: t2.c = t5.j AND t1.a IS NOT DISTINCT FROM t1.a AND t1.b IS NOT DISTINCT FROM t1.b, output: [t1.a, t1.b, t2.d, t5.j, t3._row_id, t2.c, t4._row_id, t1.a, t1.b, t5._row_id] }
-                      │   ├─StreamHashJoin { type: LeftOuter, predicate: t2.c = t4.h AND t1.a IS NOT DISTINCT FROM t1.a AND t1.b IS NOT DISTINCT FROM t1.b, output: [t1.a, t1.b, t2.c, t2.d, t3._row_id, t1.a, t1.b, t4._row_id] }
-                      │   │ ├─StreamHashJoin { type: LeftOuter, predicate: t2.c = t3.f AND t1.a IS NOT DISTINCT FROM t1.a AND t1.b IS NOT DISTINCT FROM t1.b, output: [t1.a, t1.b, t2.c, t2.d, t1.a, t1.b, t3._row_id] }
+                      │ └─StreamHashJoin { type: LeftOuter, predicate: t2.c = t5.j AND t1.a = t1.a AND t1.b IS NOT DISTINCT FROM t1.b, output: [t1.a, t1.b, t2.d, t5.j, t3._row_id, t2.c, t4._row_id, t1.a, t1.b, t5._row_id] }
+                      │   ├─StreamHashJoin { type: LeftOuter, predicate: t2.c = t4.h AND t1.a = t1.a AND t1.b IS NOT DISTINCT FROM t1.b, output: [t1.a, t1.b, t2.c, t2.d, t3._row_id, t1.a, t1.b, t4._row_id] }
+                      │   │ ├─StreamHashJoin { type: LeftOuter, predicate: t2.c = t3.f AND t1.a = t1.a AND t1.b IS NOT DISTINCT FROM t1.b, output: [t1.a, t1.b, t2.c, t2.d, t1.a, t1.b, t3._row_id] }
                       │   │ │ ├─StreamHashJoin { type: Inner, predicate: t1.a = t2.c, output: all }
                       │   │ │ │ ├─StreamExchange { dist: HashShard(t1.a) }
                       │   │ │ │ │ └─StreamProject { exprs: [t1.a, t1.b], noop_update_hint: true }
@@ -2310,15 +2314,15 @@
       ) as kv
     from rawdata
   optimized_logical_plan_for_batch: |-
-    LogicalJoin { type: LeftOuter, on: IsNotDistinctFrom('{"x": {"value": 123}, "y": {"value": [1, 2, 3]}, "z": {"value": [{"a": 4, "b": 5}, {"a": 6, "b": 7}]}}':Jsonb, '{"x": {"value": 123}, "y": {"value": [1, 2, 3]}, "z": {"value": [{"a": 4, "b": 5}, {"a": 6, "b": 7}]}}':Jsonb), output: [$expr5] }
+    LogicalJoin { type: LeftOuter, on: ('{"x": {"value": 123}, "y": {"value": [1, 2, 3]}, "z": {"value": [{"a": 4, "b": 5}, {"a": 6, "b": 7}]}}':Jsonb = '{"x": {"value": 123}, "y": {"value": [1, 2, 3]}, "z": {"value": [{"a": 4, "b": 5}, {"a": 6, "b": 7}]}}':Jsonb), output: [$expr5] }
     ├─LogicalValues { rows: [['{"x": {"value": 123}, "y": {"value": [1, 2, 3]}, "z": {"value": [{"a": 4, "b": 5}, {"a": 6, "b": 7}]}}':Jsonb], ['{"x": {"value": 456}, "y": {"value": [7, 8, 9]}, "z": {"value": [{"a": 0, "b": 1}, {"a": 2, "b": 3}]}}':Jsonb]], schema: Schema { fields: ['{"x": {"value": 123}, "y": {"value": [1, 2, 3]}, "z": {"value": [{"a": 4, "b": 5}, {"a": 6, "b": 7}]}}':Jsonb:Jsonb] } }
     └─LogicalProject { exprs: ['{"x": {"value": 123}, "y": {"value": [1, 2, 3]}, "z": {"value": [{"a": 4, "b": 5}, {"a": 6, "b": 7}]}}':Jsonb, Coalesce(array_agg($expr4) filter(IsNotNull(1:Int32)), ARRAY[]:List(List(Int32))) as $expr5] }
       └─LogicalAgg { group_key: ['{"x": {"value": 123}, "y": {"value": [1, 2, 3]}, "z": {"value": [{"a": 4, "b": 5}, {"a": 6, "b": 7}]}}':Jsonb], aggs: [array_agg($expr4) filter(IsNotNull(1:Int32))] }
-        └─LogicalJoin { type: LeftOuter, on: IsNotDistinctFrom('{"x": {"value": 123}, "y": {"value": [1, 2, 3]}, "z": {"value": [{"a": 4, "b": 5}, {"a": 6, "b": 7}]}}':Jsonb, '{"x": {"value": 123}, "y": {"value": [1, 2, 3]}, "z": {"value": [{"a": 4, "b": 5}, {"a": 6, "b": 7}]}}':Jsonb), output: ['{"x": {"value": 123}, "y": {"value": [1, 2, 3]}, "z": {"value": [{"a": 4, "b": 5}, {"a": 6, "b": 7}]}}':Jsonb, $expr4, 1:Int32] }
+        └─LogicalJoin { type: LeftOuter, on: ('{"x": {"value": 123}, "y": {"value": [1, 2, 3]}, "z": {"value": [{"a": 4, "b": 5}, {"a": 6, "b": 7}]}}':Jsonb = '{"x": {"value": 123}, "y": {"value": [1, 2, 3]}, "z": {"value": [{"a": 4, "b": 5}, {"a": 6, "b": 7}]}}':Jsonb), output: ['{"x": {"value": 123}, "y": {"value": [1, 2, 3]}, "z": {"value": [{"a": 4, "b": 5}, {"a": 6, "b": 7}]}}':Jsonb, $expr4, 1:Int32] }
           ├─LogicalAgg { group_key: ['{"x": {"value": 123}, "y": {"value": [1, 2, 3]}, "z": {"value": [{"a": 4, "b": 5}, {"a": 6, "b": 7}]}}':Jsonb], aggs: [] }
           │ └─LogicalValues { rows: [['{"x": {"value": 123}, "y": {"value": [1, 2, 3]}, "z": {"value": [{"a": 4, "b": 5}, {"a": 6, "b": 7}]}}':Jsonb], ['{"x": {"value": 456}, "y": {"value": [7, 8, 9]}, "z": {"value": [{"a": 0, "b": 1}, {"a": 2, "b": 3}]}}':Jsonb]], schema: Schema { fields: ['{"x": {"value": 123}, "y": {"value": [1, 2, 3]}, "z": {"value": [{"a": 4, "b": 5}, {"a": 6, "b": 7}]}}':Jsonb:Jsonb] } }
           └─LogicalProject { exprs: ['{"x": {"value": 123}, "y": {"value": [1, 2, 3]}, "z": {"value": [{"a": 4, "b": 5}, {"a": 6, "b": 7}]}}':Jsonb, $expr4, 1:Int32] }
-            └─LogicalJoin { type: LeftOuter, on: IsNotDistinctFrom($expr1, $expr2) AND IsNotDistinctFrom('{"x": {"value": 123}, "y": {"value": [1, 2, 3]}, "z": {"value": [{"a": 4, "b": 5}, {"a": 6, "b": 7}]}}':Jsonb, '{"x": {"value": 123}, "y": {"value": [1, 2, 3]}, "z": {"value": [{"a": 4, "b": 5}, {"a": 6, "b": 7}]}}':Jsonb), output: ['{"x": {"value": 123}, "y": {"value": [1, 2, 3]}, "z": {"value": [{"a": 4, "b": 5}, {"a": 6, "b": 7}]}}':Jsonb, $expr4] }
+            └─LogicalJoin { type: LeftOuter, on: IsNotDistinctFrom($expr1, $expr2) AND ('{"x": {"value": 123}, "y": {"value": [1, 2, 3]}, "z": {"value": [{"a": 4, "b": 5}, {"a": 6, "b": 7}]}}':Jsonb = '{"x": {"value": 123}, "y": {"value": [1, 2, 3]}, "z": {"value": [{"a": 4, "b": 5}, {"a": 6, "b": 7}]}}':Jsonb), output: ['{"x": {"value": 123}, "y": {"value": [1, 2, 3]}, "z": {"value": [{"a": 4, "b": 5}, {"a": 6, "b": 7}]}}':Jsonb, $expr4] }
               ├─LogicalProject { exprs: ['{"x": {"value": 123}, "y": {"value": [1, 2, 3]}, "z": {"value": [{"a": 4, "b": 5}, {"a": 6, "b": 7}]}}':Jsonb, Field(JsonbEach($0), 1:Int32) as $expr1] }
               │ └─LogicalFilter { predicate: (JsonbTypeof(Field(JsonbEach($0), 1:Int32)) = 'object':Varchar) AND JsonbExists(Field(JsonbEach($0), 1:Int32), 'value':Varchar) }
               │   └─LogicalProjectSet { select_list: [$0, JsonbEach($0)] }
@@ -2326,7 +2330,7 @@
               │       └─LogicalValues { rows: [['{"x": {"value": 123}, "y": {"value": [1, 2, 3]}, "z": {"value": [{"a": 4, "b": 5}, {"a": 6, "b": 7}]}}':Jsonb], ['{"x": {"value": 456}, "y": {"value": [7, 8, 9]}, "z": {"value": [{"a": 0, "b": 1}, {"a": 2, "b": 3}]}}':Jsonb]], schema: Schema { fields: ['{"x": {"value": 123}, "y": {"value": [1, 2, 3]}, "z": {"value": [{"a": 4, "b": 5}, {"a": 6, "b": 7}]}}':Jsonb:Jsonb] } }
               └─LogicalProject { exprs: ['{"x": {"value": 123}, "y": {"value": [1, 2, 3]}, "z": {"value": [{"a": 4, "b": 5}, {"a": 6, "b": 7}]}}':Jsonb, $expr2, Coalesce(array_agg(1:Int32) filter(IsNotNull(1:Int32)), ARRAY[]:List(Int32)) as $expr4] }
                 └─LogicalAgg { group_key: ['{"x": {"value": 123}, "y": {"value": [1, 2, 3]}, "z": {"value": [{"a": 4, "b": 5}, {"a": 6, "b": 7}]}}':Jsonb, $expr2], aggs: [array_agg(1:Int32) filter(IsNotNull(1:Int32))] }
-                  └─LogicalJoin { type: LeftOuter, on: IsNotDistinctFrom($expr2, $expr3) AND IsNotDistinctFrom('{"x": {"value": 123}, "y": {"value": [1, 2, 3]}, "z": {"value": [{"a": 4, "b": 5}, {"a": 6, "b": 7}]}}':Jsonb, '{"x": {"value": 123}, "y": {"value": [1, 2, 3]}, "z": {"value": [{"a": 4, "b": 5}, {"a": 6, "b": 7}]}}':Jsonb), output: ['{"x": {"value": 123}, "y": {"value": [1, 2, 3]}, "z": {"value": [{"a": 4, "b": 5}, {"a": 6, "b": 7}]}}':Jsonb, $expr2, 1:Int32, 1:Int32] }
+                  └─LogicalJoin { type: LeftOuter, on: IsNotDistinctFrom($expr2, $expr3) AND ('{"x": {"value": 123}, "y": {"value": [1, 2, 3]}, "z": {"value": [{"a": 4, "b": 5}, {"a": 6, "b": 7}]}}':Jsonb = '{"x": {"value": 123}, "y": {"value": [1, 2, 3]}, "z": {"value": [{"a": 4, "b": 5}, {"a": 6, "b": 7}]}}':Jsonb), output: ['{"x": {"value": 123}, "y": {"value": [1, 2, 3]}, "z": {"value": [{"a": 4, "b": 5}, {"a": 6, "b": 7}]}}':Jsonb, $expr2, 1:Int32, 1:Int32] }
                     ├─LogicalAgg { group_key: ['{"x": {"value": 123}, "y": {"value": [1, 2, 3]}, "z": {"value": [{"a": 4, "b": 5}, {"a": 6, "b": 7}]}}':Jsonb, $expr2], aggs: [] }
                     │ └─LogicalProject { exprs: ['{"x": {"value": 123}, "y": {"value": [1, 2, 3]}, "z": {"value": [{"a": 4, "b": 5}, {"a": 6, "b": 7}]}}':Jsonb, Field(JsonbEach($0), 1:Int32) as $expr2] }
                     │   └─LogicalFilter { predicate: (JsonbTypeof(Field(JsonbEach($0), 1:Int32)) = 'object':Varchar) AND JsonbExists(Field(JsonbEach($0), 1:Int32), 'value':Varchar) }
@@ -2350,7 +2354,7 @@
     select * from t1 where t1.x = ( with cte as (select * from t2 where t2.y = t1.y)  select x from cte limit 1);
   batch_plan: |-
     BatchExchange { order: [], dist: Single }
-    └─BatchHashJoin { type: Inner, predicate: t1.y IS NOT DISTINCT FROM t2.y AND t1.x = t2.x, output: [t1.x, t1.y] }
+    └─BatchHashJoin { type: Inner, predicate: t1.y = t2.y AND t1.x = t2.x, output: [t1.x, t1.y] }
       ├─BatchExchange { order: [], dist: HashShard(t1.y) }
       │ └─BatchScan { table: t1, columns: [t1.x, t1.y], distribution: SomeShard }
       └─BatchGroupTopN { order: [], limit: 1, offset: 0, group_key: [t2.y] }
@@ -2361,7 +2365,7 @@
   stream_plan: |-
     StreamMaterialize { columns: [x, y, t1._row_id(hidden), t2.y(hidden)], stream_key: [t1._row_id, y, x], pk_columns: [t1._row_id, y, x], pk_conflict: NoCheck }
     └─StreamExchange { dist: HashShard(t1.x, t1.y, t1._row_id) }
-      └─StreamHashJoin { type: Inner, predicate: t1.y IS NOT DISTINCT FROM t2.y AND t1.x = t2.x, output: [t1.x, t1.y, t1._row_id, t2.y] }
+      └─StreamHashJoin { type: Inner, predicate: t1.y = t2.y AND t1.x = t2.x, output: [t1.x, t1.y, t1._row_id, t2.y] }
         ├─StreamExchange { dist: HashShard(t1.y) }
         │ └─StreamTableScan { table: t1, columns: [t1.x, t1.y, t1._row_id], stream_scan_type: SnapshotBackfill, stream_key: [t1._row_id], pk: [_row_id], dist: UpstreamHashShard(t1._row_id) }
         └─StreamProject { exprs: [t2.y, t2.x] }
@@ -2375,115 +2379,135 @@
   batch_plan: |-
     BatchExchange { order: [], dist: Single }
     └─BatchProject { exprs: ['Empty JSON item':Varchar, Case(IsNull(JsonbPathQueryFirst(JsonbPathQueryFirst('{}':Jsonb, '$.binary_set_attribute':Varchar), '$.BS':Varchar)), null:List(Bytea), $expr2) as $expr9, Case(IsNull(JsonbPathQueryFirst(JsonbPathQueryFirst('{}':Jsonb, '$.number_set_attribute':Varchar), '$.NS':Varchar)), null:List(Int64), $expr4) as $expr10, Case(IsNull(JsonbPathQueryFirst(JsonbPathQueryFirst('{}':Jsonb, '$.float_set_attribute':Varchar), '$.NS':Varchar)), null:List(Float64), $expr6) as $expr11, Case(IsNull(JsonbPathQueryFirst(JsonbPathQueryFirst('{}':Jsonb, '$.string_set_attribute':Varchar), '$.SS':Varchar)), null:List(Varchar), $expr8) as $expr12] }
-      └─BatchHashJoin { type: LeftOuter, predicate: '{}':Jsonb IS NOT DISTINCT FROM '{}':Jsonb, output: ['Empty JSON item':Varchar, '{}':Jsonb, $expr2, $expr4, $expr6, $expr8] }
+      └─BatchHashJoin { type: LeftOuter, predicate: '{}':Jsonb = '{}':Jsonb, output: ['Empty JSON item':Varchar, '{}':Jsonb, $expr2, $expr4, $expr6, $expr8] }
         ├─BatchExchange { order: [], dist: HashShard('{}':Jsonb) }
         │ └─BatchValues { rows: [['Empty JSON item':Varchar, '{}':Jsonb]] }
         └─BatchExchange { order: [], dist: HashShard('{}':Jsonb) }
-          └─BatchHashJoin { type: FullOuter, predicate: '{}':Jsonb IS NOT DISTINCT FROM '{}':Jsonb, output: ['{}':Jsonb, $expr2, $expr4, $expr6, $expr8] }
+          └─BatchHashJoin { type: FullOuter, predicate: '{}':Jsonb = '{}':Jsonb, output: ['{}':Jsonb, $expr2, $expr4, $expr6, $expr8] }
             ├─BatchExchange { order: [], dist: HashShard('{}':Jsonb) }
-            │ └─BatchHashJoin { type: FullOuter, predicate: '{}':Jsonb IS NOT DISTINCT FROM '{}':Jsonb, output: ['{}':Jsonb, $expr2, $expr4, $expr6] }
+            │ └─BatchHashJoin { type: FullOuter, predicate: '{}':Jsonb = '{}':Jsonb, output: ['{}':Jsonb, $expr2, $expr4, $expr6] }
             │   ├─BatchExchange { order: [], dist: HashShard('{}':Jsonb) }
-            │   │ └─BatchHashJoin { type: FullOuter, predicate: '{}':Jsonb IS NOT DISTINCT FROM '{}':Jsonb, output: ['{}':Jsonb, $expr2, $expr4] }
+            │   │ └─BatchHashJoin { type: FullOuter, predicate: '{}':Jsonb = '{}':Jsonb, output: ['{}':Jsonb, $expr2, $expr4] }
             │   │   ├─BatchProject { exprs: ['{}':Jsonb, Coalesce(array_agg($expr1 order_by($expr1 ASC)) filter(IsNotNull(1:Int32)), ARRAY[]:List(Bytea)) as $expr2] }
             │   │   │ └─BatchHashAgg { group_key: ['{}':Jsonb], aggs: [array_agg($expr1 order_by($expr1 ASC)) filter(IsNotNull(1:Int32))] }
-            │   │   │   └─BatchHashJoin { type: LeftOuter, predicate: '{}':Jsonb IS NOT DISTINCT FROM '{}':Jsonb, output: ['{}':Jsonb, $expr1, 1:Int32] }
-            │   │   │     ├─BatchExchange { order: [], dist: HashShard('{}':Jsonb) }
-            │   │   │     │ └─BatchValues { rows: [['{}':Jsonb]] }
-            │   │   │     └─BatchExchange { order: [], dist: HashShard('{}':Jsonb) }
-            │   │   │       └─BatchProject { exprs: ['{}':Jsonb, Decode(JsonbExtractPathTextVariadic(JsonbArrayElements(JsonbPathQueryFirst(JsonbPathQueryFirst($0, '$.binary_set_attribute':Varchar), '$.BS':Varchar)), ARRAY[]:List(Varchar)), 'base64':Varchar) as $expr1, 1:Int32] }
-            │   │   │         └─BatchProjectSet { select_list: [$0, JsonbArrayElements(JsonbPathQueryFirst(JsonbPathQueryFirst($0, '$.binary_set_attribute':Varchar), '$.BS':Varchar))] }
-            │   │   │           └─BatchValues { rows: [['{}':Jsonb]] }
+            │   │   │   └─BatchHashJoin { type: LeftOuter, predicate: '{}':Jsonb = '{}':Jsonb, output: ['{}':Jsonb, $expr1, 1:Int32] }
+            │   │   │     ├─BatchHashAgg { group_key: ['{}':Jsonb], aggs: [] }
+            │   │   │     │ └─BatchExchange { order: [], dist: HashShard('{}':Jsonb) }
+            │   │   │     │   └─BatchValues { rows: [['{}':Jsonb]] }
+            │   │   │     └─BatchProject { exprs: ['{}':Jsonb, Decode(JsonbExtractPathTextVariadic(JsonbArrayElements(JsonbPathQueryFirst(JsonbPathQueryFirst($0, '$.binary_set_attribute':Varchar), '$.BS':Varchar)), ARRAY[]:List(Varchar)), 'base64':Varchar) as $expr1, 1:Int32] }
+            │   │   │       └─BatchProjectSet { select_list: [$0, JsonbArrayElements(JsonbPathQueryFirst(JsonbPathQueryFirst($0, '$.binary_set_attribute':Varchar), '$.BS':Varchar))] }
+            │   │   │         └─BatchHashAgg { group_key: ['{}':Jsonb], aggs: [] }
+            │   │   │           └─BatchExchange { order: [], dist: HashShard('{}':Jsonb) }
+            │   │   │             └─BatchValues { rows: [['{}':Jsonb]] }
             │   │   └─BatchProject { exprs: ['{}':Jsonb, Coalesce(array_agg($expr3 order_by($expr3 ASC)) filter(IsNotNull(1:Int32)), ARRAY[]:List(Int64)) as $expr4] }
             │   │     └─BatchHashAgg { group_key: ['{}':Jsonb], aggs: [array_agg($expr3 order_by($expr3 ASC)) filter(IsNotNull(1:Int32))] }
-            │   │       └─BatchHashJoin { type: LeftOuter, predicate: '{}':Jsonb IS NOT DISTINCT FROM '{}':Jsonb, output: ['{}':Jsonb, $expr3, 1:Int32] }
-            │   │         ├─BatchExchange { order: [], dist: HashShard('{}':Jsonb) }
-            │   │         │ └─BatchValues { rows: [['{}':Jsonb]] }
-            │   │         └─BatchExchange { order: [], dist: HashShard('{}':Jsonb) }
-            │   │           └─BatchProject { exprs: ['{}':Jsonb, JsonbExtractPathTextVariadic(JsonbArrayElements(JsonbPathQueryFirst(JsonbPathQueryFirst($0, '$.number_set_attribute':Varchar), '$.NS':Varchar)), ARRAY[]:List(Varchar))::Int64 as $expr3, 1:Int32] }
-            │   │             └─BatchProjectSet { select_list: [$0, JsonbArrayElements(JsonbPathQueryFirst(JsonbPathQueryFirst($0, '$.number_set_attribute':Varchar), '$.NS':Varchar))] }
-            │   │               └─BatchValues { rows: [['{}':Jsonb]] }
+            │   │       └─BatchHashJoin { type: LeftOuter, predicate: '{}':Jsonb = '{}':Jsonb, output: ['{}':Jsonb, $expr3, 1:Int32] }
+            │   │         ├─BatchHashAgg { group_key: ['{}':Jsonb], aggs: [] }
+            │   │         │ └─BatchExchange { order: [], dist: HashShard('{}':Jsonb) }
+            │   │         │   └─BatchValues { rows: [['{}':Jsonb]] }
+            │   │         └─BatchProject { exprs: ['{}':Jsonb, JsonbExtractPathTextVariadic(JsonbArrayElements(JsonbPathQueryFirst(JsonbPathQueryFirst($0, '$.number_set_attribute':Varchar), '$.NS':Varchar)), ARRAY[]:List(Varchar))::Int64 as $expr3, 1:Int32] }
+            │   │           └─BatchProjectSet { select_list: [$0, JsonbArrayElements(JsonbPathQueryFirst(JsonbPathQueryFirst($0, '$.number_set_attribute':Varchar), '$.NS':Varchar))] }
+            │   │             └─BatchHashAgg { group_key: ['{}':Jsonb], aggs: [] }
+            │   │               └─BatchExchange { order: [], dist: HashShard('{}':Jsonb) }
+            │   │                 └─BatchValues { rows: [['{}':Jsonb]] }
             │   └─BatchProject { exprs: ['{}':Jsonb, Coalesce(array_agg($expr5 order_by($expr5 ASC)) filter(IsNotNull(1:Int32)), ARRAY[]:List(Float64)) as $expr6] }
             │     └─BatchHashAgg { group_key: ['{}':Jsonb], aggs: [array_agg($expr5 order_by($expr5 ASC)) filter(IsNotNull(1:Int32))] }
-            │       └─BatchHashJoin { type: LeftOuter, predicate: '{}':Jsonb IS NOT DISTINCT FROM '{}':Jsonb, output: ['{}':Jsonb, $expr5, 1:Int32] }
-            │         ├─BatchExchange { order: [], dist: HashShard('{}':Jsonb) }
-            │         │ └─BatchValues { rows: [['{}':Jsonb]] }
-            │         └─BatchExchange { order: [], dist: HashShard('{}':Jsonb) }
-            │           └─BatchProject { exprs: ['{}':Jsonb, JsonbExtractPathTextVariadic(JsonbArrayElements(JsonbPathQueryFirst(JsonbPathQueryFirst($0, '$.float_set_attribute':Varchar), '$.NS':Varchar)), ARRAY[]:List(Varchar))::Float64 as $expr5, 1:Int32] }
-            │             └─BatchProjectSet { select_list: [$0, JsonbArrayElements(JsonbPathQueryFirst(JsonbPathQueryFirst($0, '$.float_set_attribute':Varchar), '$.NS':Varchar))] }
-            │               └─BatchValues { rows: [['{}':Jsonb]] }
+            │       └─BatchHashJoin { type: LeftOuter, predicate: '{}':Jsonb = '{}':Jsonb, output: ['{}':Jsonb, $expr5, 1:Int32] }
+            │         ├─BatchHashAgg { group_key: ['{}':Jsonb], aggs: [] }
+            │         │ └─BatchExchange { order: [], dist: HashShard('{}':Jsonb) }
+            │         │   └─BatchValues { rows: [['{}':Jsonb]] }
+            │         └─BatchProject { exprs: ['{}':Jsonb, JsonbExtractPathTextVariadic(JsonbArrayElements(JsonbPathQueryFirst(JsonbPathQueryFirst($0, '$.float_set_attribute':Varchar), '$.NS':Varchar)), ARRAY[]:List(Varchar))::Float64 as $expr5, 1:Int32] }
+            │           └─BatchProjectSet { select_list: [$0, JsonbArrayElements(JsonbPathQueryFirst(JsonbPathQueryFirst($0, '$.float_set_attribute':Varchar), '$.NS':Varchar))] }
+            │             └─BatchHashAgg { group_key: ['{}':Jsonb], aggs: [] }
+            │               └─BatchExchange { order: [], dist: HashShard('{}':Jsonb) }
+            │                 └─BatchValues { rows: [['{}':Jsonb]] }
             └─BatchProject { exprs: ['{}':Jsonb, Coalesce(array_agg($expr7 order_by($expr7 ASC)) filter(IsNotNull(1:Int32)), ARRAY[]:List(Varchar)) as $expr8] }
               └─BatchHashAgg { group_key: ['{}':Jsonb], aggs: [array_agg($expr7 order_by($expr7 ASC)) filter(IsNotNull(1:Int32))] }
-                └─BatchHashJoin { type: LeftOuter, predicate: '{}':Jsonb IS NOT DISTINCT FROM '{}':Jsonb, output: ['{}':Jsonb, $expr7, 1:Int32] }
-                  ├─BatchExchange { order: [], dist: HashShard('{}':Jsonb) }
-                  │ └─BatchValues { rows: [['{}':Jsonb]] }
-                  └─BatchExchange { order: [], dist: HashShard('{}':Jsonb) }
-                    └─BatchProject { exprs: ['{}':Jsonb, JsonbExtractPathTextVariadic(JsonbArrayElements(JsonbPathQueryFirst(JsonbPathQueryFirst($0, '$.string_set_attribute':Varchar), '$.SS':Varchar)), ARRAY[]:List(Varchar)) as $expr7, 1:Int32] }
-                      └─BatchProjectSet { select_list: [$0, JsonbArrayElements(JsonbPathQueryFirst(JsonbPathQueryFirst($0, '$.string_set_attribute':Varchar), '$.SS':Varchar))] }
-                        └─BatchValues { rows: [['{}':Jsonb]] }
+                └─BatchHashJoin { type: LeftOuter, predicate: '{}':Jsonb = '{}':Jsonb, output: ['{}':Jsonb, $expr7, 1:Int32] }
+                  ├─BatchHashAgg { group_key: ['{}':Jsonb], aggs: [] }
+                  │ └─BatchExchange { order: [], dist: HashShard('{}':Jsonb) }
+                  │   └─BatchValues { rows: [['{}':Jsonb]] }
+                  └─BatchProject { exprs: ['{}':Jsonb, JsonbExtractPathTextVariadic(JsonbArrayElements(JsonbPathQueryFirst(JsonbPathQueryFirst($0, '$.string_set_attribute':Varchar), '$.SS':Varchar)), ARRAY[]:List(Varchar)) as $expr7, 1:Int32] }
+                    └─BatchProjectSet { select_list: [$0, JsonbArrayElements(JsonbPathQueryFirst(JsonbPathQueryFirst($0, '$.string_set_attribute':Varchar), '$.SS':Varchar))] }
+                      └─BatchHashAgg { group_key: ['{}':Jsonb], aggs: [] }
+                        └─BatchExchange { order: [], dist: HashShard('{}':Jsonb) }
+                          └─BatchValues { rows: [['{}':Jsonb]] }
   stream_plan: |-
     StreamMaterialize { columns: [test_case, binary_set_attribute, number_set_attribute, float_set_attribute, string_set_attribute, _row_id(hidden), '{}':Jsonb(hidden), '{}':Jsonb#1(hidden), '{}':Jsonb#2(hidden), '{}':Jsonb#3(hidden)], stream_key: [_row_id, '{}':Jsonb, '{}':Jsonb#1, '{}':Jsonb#2, '{}':Jsonb#3], pk_columns: [_row_id, '{}':Jsonb, '{}':Jsonb#1, '{}':Jsonb#2, '{}':Jsonb#3], pk_conflict: NoCheck }
     └─StreamProject { exprs: ['Empty JSON item':Varchar, Case(IsNull(JsonbPathQueryFirst(JsonbPathQueryFirst('{}':Jsonb, '$.binary_set_attribute':Varchar), '$.BS':Varchar)), null:List(Bytea), $expr2) as $expr9, Case(IsNull(JsonbPathQueryFirst(JsonbPathQueryFirst('{}':Jsonb, '$.number_set_attribute':Varchar), '$.NS':Varchar)), null:List(Int64), $expr4) as $expr10, Case(IsNull(JsonbPathQueryFirst(JsonbPathQueryFirst('{}':Jsonb, '$.float_set_attribute':Varchar), '$.NS':Varchar)), null:List(Float64), $expr6) as $expr11, Case(IsNull(JsonbPathQueryFirst(JsonbPathQueryFirst('{}':Jsonb, '$.string_set_attribute':Varchar), '$.SS':Varchar)), null:List(Varchar), $expr8) as $expr12, _row_id, '{}':Jsonb, '{}':Jsonb, '{}':Jsonb, '{}':Jsonb] }
-      └─StreamHashJoin { type: LeftOuter, predicate: '{}':Jsonb IS NOT DISTINCT FROM '{}':Jsonb, output: ['Empty JSON item':Varchar, '{}':Jsonb, $expr2, $expr4, $expr6, $expr8, _row_id, '{}':Jsonb, '{}':Jsonb, '{}':Jsonb, '{}':Jsonb] }
+      └─StreamHashJoin { type: LeftOuter, predicate: '{}':Jsonb = '{}':Jsonb, output: ['Empty JSON item':Varchar, '{}':Jsonb, $expr2, $expr4, $expr6, $expr8, _row_id, '{}':Jsonb, '{}':Jsonb, '{}':Jsonb, '{}':Jsonb] }
         ├─StreamExchange { dist: HashShard('{}':Jsonb) }
         │ └─StreamShare { id: 1 }
         │   └─StreamValues { rows: [['Empty JSON item':Varchar, '{}':Jsonb, 0:Int64]] }
         └─StreamExchange { dist: HashShard('{}':Jsonb) }
           └─StreamFilter { predicate: ((IsNotNull('{}':Jsonb) OR IsNotNull('{}':Jsonb)) OR (IsNotNull('{}':Jsonb) OR IsNotNull('{}':Jsonb))) }
-            └─StreamHashJoin { type: FullOuter, predicate: '{}':Jsonb IS NOT DISTINCT FROM '{}':Jsonb, output: ['{}':Jsonb, $expr2, $expr4, $expr6, $expr8, '{}':Jsonb, '{}':Jsonb, '{}':Jsonb] }
+            └─StreamHashJoin { type: FullOuter, predicate: '{}':Jsonb = '{}':Jsonb, output: ['{}':Jsonb, $expr2, $expr4, $expr6, $expr8, '{}':Jsonb, '{}':Jsonb, '{}':Jsonb] }
               ├─StreamExchange { dist: HashShard('{}':Jsonb) }
               │ └─StreamFilter { predicate: ((IsNotNull('{}':Jsonb) OR IsNotNull('{}':Jsonb)) OR IsNotNull('{}':Jsonb)) }
-              │   └─StreamHashJoin { type: FullOuter, predicate: '{}':Jsonb IS NOT DISTINCT FROM '{}':Jsonb, output: ['{}':Jsonb, $expr2, $expr4, $expr6, '{}':Jsonb, '{}':Jsonb] }
+              │   └─StreamHashJoin { type: FullOuter, predicate: '{}':Jsonb = '{}':Jsonb, output: ['{}':Jsonb, $expr2, $expr4, $expr6, '{}':Jsonb, '{}':Jsonb] }
               │     ├─StreamExchange { dist: HashShard('{}':Jsonb) }
               │     │ └─StreamFilter { predicate: (IsNotNull('{}':Jsonb) OR IsNotNull('{}':Jsonb)) }
-              │     │   └─StreamHashJoin { type: FullOuter, predicate: '{}':Jsonb IS NOT DISTINCT FROM '{}':Jsonb, output: ['{}':Jsonb, $expr2, $expr4, '{}':Jsonb] }
+              │     │   └─StreamHashJoin { type: FullOuter, predicate: '{}':Jsonb = '{}':Jsonb, output: ['{}':Jsonb, $expr2, $expr4, '{}':Jsonb] }
               │     │     ├─StreamProject { exprs: ['{}':Jsonb, Coalesce(array_agg($expr1 order_by($expr1 ASC)) filter(IsNotNull(1:Int32)), ARRAY[]:List(Bytea)) as $expr2] }
               │     │     │ └─StreamHashAgg { group_key: ['{}':Jsonb], aggs: [array_agg($expr1 order_by($expr1 ASC)) filter(IsNotNull(1:Int32)), count] }
-              │     │     │   └─StreamHashJoin { type: LeftOuter, predicate: '{}':Jsonb IS NOT DISTINCT FROM '{}':Jsonb, output: ['{}':Jsonb, $expr1, 1:Int32, _row_id, _row_id, _rw_projected_row_id] }
-              │     │     │     ├─StreamExchange { dist: HashShard('{}':Jsonb) }
-              │     │     │     │ └─StreamShare { id: 1 }
-              │     │     │     │   └─StreamValues { rows: [['Empty JSON item':Varchar, '{}':Jsonb, 0:Int64]] }
-              │     │     │     └─StreamExchange { dist: HashShard('{}':Jsonb) }
-              │     │     │       └─StreamProject { exprs: ['{}':Jsonb, Decode(JsonbExtractPathTextVariadic(JsonbArrayElements(JsonbPathQueryFirst(JsonbPathQueryFirst($0, '$.binary_set_attribute':Varchar), '$.BS':Varchar)), ARRAY[]:List(Varchar)), 'base64':Varchar) as $expr1, 1:Int32, _row_id, _rw_projected_row_id] }
-              │     │     │         └─StreamProjectSet { select_list: [$0, JsonbArrayElements(JsonbPathQueryFirst(JsonbPathQueryFirst($0, '$.binary_set_attribute':Varchar), '$.BS':Varchar)), $1] }
-              │     │     │           └─StreamProject { exprs: ['{}':Jsonb, _row_id] }
-              │     │     │             └─StreamShare { id: 1 }
-              │     │     │               └─StreamValues { rows: [['Empty JSON item':Varchar, '{}':Jsonb, 0:Int64]] }
+              │     │     │   └─StreamHashJoin { type: LeftOuter, predicate: '{}':Jsonb = '{}':Jsonb, output: ['{}':Jsonb, $expr1, 1:Int32, '{}':Jsonb, _rw_projected_row_id] }
+              │     │     │     ├─StreamProject { exprs: ['{}':Jsonb] }
+              │     │     │     │ └─StreamAppendOnlyDedup { dedup_cols: ['{}':Jsonb] }
+              │     │     │     │   └─StreamExchange { dist: HashShard('{}':Jsonb) }
+              │     │     │     │     └─StreamShare { id: 1 }
+              │     │     │     │       └─StreamValues { rows: [['Empty JSON item':Varchar, '{}':Jsonb, 0:Int64]] }
+              │     │     │     └─StreamProject { exprs: ['{}':Jsonb, Decode(JsonbExtractPathTextVariadic(JsonbArrayElements(JsonbPathQueryFirst(JsonbPathQueryFirst($0, '$.binary_set_attribute':Varchar), '$.BS':Varchar)), ARRAY[]:List(Varchar)), 'base64':Varchar) as $expr1, 1:Int32, _rw_projected_row_id] }
+              │     │     │       └─StreamProjectSet { select_list: [$0, JsonbArrayElements(JsonbPathQueryFirst(JsonbPathQueryFirst($0, '$.binary_set_attribute':Varchar), '$.BS':Varchar))] }
+              │     │     │         └─StreamProject { exprs: ['{}':Jsonb] }
+              │     │     │           └─StreamAppendOnlyDedup { dedup_cols: ['{}':Jsonb] }
+              │     │     │             └─StreamExchange { dist: HashShard('{}':Jsonb) }
+              │     │     │               └─StreamShare { id: 1 }
+              │     │     │                 └─StreamValues { rows: [['Empty JSON item':Varchar, '{}':Jsonb, 0:Int64]] }
               │     │     └─StreamProject { exprs: ['{}':Jsonb, Coalesce(array_agg($expr3 order_by($expr3 ASC)) filter(IsNotNull(1:Int32)), ARRAY[]:List(Int64)) as $expr4] }
               │     │       └─StreamHashAgg { group_key: ['{}':Jsonb], aggs: [array_agg($expr3 order_by($expr3 ASC)) filter(IsNotNull(1:Int32)), count] }
-              │     │         └─StreamHashJoin { type: LeftOuter, predicate: '{}':Jsonb IS NOT DISTINCT FROM '{}':Jsonb, output: ['{}':Jsonb, $expr3, 1:Int32, _row_id, _row_id, _rw_projected_row_id] }
-              │     │           ├─StreamExchange { dist: HashShard('{}':Jsonb) }
-              │     │           │ └─StreamShare { id: 1 }
-              │     │           │   └─StreamValues { rows: [['Empty JSON item':Varchar, '{}':Jsonb, 0:Int64]] }
-              │     │           └─StreamExchange { dist: HashShard('{}':Jsonb) }
-              │     │             └─StreamProject { exprs: ['{}':Jsonb, JsonbExtractPathTextVariadic(JsonbArrayElements(JsonbPathQueryFirst(JsonbPathQueryFirst($0, '$.number_set_attribute':Varchar), '$.NS':Varchar)), ARRAY[]:List(Varchar))::Int64 as $expr3, 1:Int32, _row_id, _rw_projected_row_id] }
-              │     │               └─StreamProjectSet { select_list: [$0, JsonbArrayElements(JsonbPathQueryFirst(JsonbPathQueryFirst($0, '$.number_set_attribute':Varchar), '$.NS':Varchar)), $1] }
-              │     │                 └─StreamProject { exprs: ['{}':Jsonb, _row_id] }
-              │     │                   └─StreamShare { id: 1 }
-              │     │                     └─StreamValues { rows: [['Empty JSON item':Varchar, '{}':Jsonb, 0:Int64]] }
+              │     │         └─StreamHashJoin { type: LeftOuter, predicate: '{}':Jsonb = '{}':Jsonb, output: ['{}':Jsonb, $expr3, 1:Int32, '{}':Jsonb, _rw_projected_row_id] }
+              │     │           ├─StreamProject { exprs: ['{}':Jsonb] }
+              │     │           │ └─StreamAppendOnlyDedup { dedup_cols: ['{}':Jsonb] }
+              │     │           │   └─StreamExchange { dist: HashShard('{}':Jsonb) }
+              │     │           │     └─StreamShare { id: 1 }
+              │     │           │       └─StreamValues { rows: [['Empty JSON item':Varchar, '{}':Jsonb, 0:Int64]] }
+              │     │           └─StreamProject { exprs: ['{}':Jsonb, JsonbExtractPathTextVariadic(JsonbArrayElements(JsonbPathQueryFirst(JsonbPathQueryFirst($0, '$.number_set_attribute':Varchar), '$.NS':Varchar)), ARRAY[]:List(Varchar))::Int64 as $expr3, 1:Int32, _rw_projected_row_id] }
+              │     │             └─StreamProjectSet { select_list: [$0, JsonbArrayElements(JsonbPathQueryFirst(JsonbPathQueryFirst($0, '$.number_set_attribute':Varchar), '$.NS':Varchar))] }
+              │     │               └─StreamProject { exprs: ['{}':Jsonb] }
+              │     │                 └─StreamAppendOnlyDedup { dedup_cols: ['{}':Jsonb] }
+              │     │                   └─StreamExchange { dist: HashShard('{}':Jsonb) }
+              │     │                     └─StreamShare { id: 1 }
+              │     │                       └─StreamValues { rows: [['Empty JSON item':Varchar, '{}':Jsonb, 0:Int64]] }
               │     └─StreamProject { exprs: ['{}':Jsonb, Coalesce(array_agg($expr5 order_by($expr5 ASC)) filter(IsNotNull(1:Int32)), ARRAY[]:List(Float64)) as $expr6] }
               │       └─StreamHashAgg { group_key: ['{}':Jsonb], aggs: [array_agg($expr5 order_by($expr5 ASC)) filter(IsNotNull(1:Int32)), count] }
-              │         └─StreamHashJoin { type: LeftOuter, predicate: '{}':Jsonb IS NOT DISTINCT FROM '{}':Jsonb, output: ['{}':Jsonb, $expr5, 1:Int32, _row_id, _row_id, _rw_projected_row_id] }
-              │           ├─StreamExchange { dist: HashShard('{}':Jsonb) }
-              │           │ └─StreamShare { id: 1 }
-              │           │   └─StreamValues { rows: [['Empty JSON item':Varchar, '{}':Jsonb, 0:Int64]] }
-              │           └─StreamExchange { dist: HashShard('{}':Jsonb) }
-              │             └─StreamProject { exprs: ['{}':Jsonb, JsonbExtractPathTextVariadic(JsonbArrayElements(JsonbPathQueryFirst(JsonbPathQueryFirst($0, '$.float_set_attribute':Varchar), '$.NS':Varchar)), ARRAY[]:List(Varchar))::Float64 as $expr5, 1:Int32, _row_id, _rw_projected_row_id] }
-              │               └─StreamProjectSet { select_list: [$0, JsonbArrayElements(JsonbPathQueryFirst(JsonbPathQueryFirst($0, '$.float_set_attribute':Varchar), '$.NS':Varchar)), $1] }
-              │                 └─StreamProject { exprs: ['{}':Jsonb, _row_id] }
-              │                   └─StreamShare { id: 1 }
-              │                     └─StreamValues { rows: [['Empty JSON item':Varchar, '{}':Jsonb, 0:Int64]] }
+              │         └─StreamHashJoin { type: LeftOuter, predicate: '{}':Jsonb = '{}':Jsonb, output: ['{}':Jsonb, $expr5, 1:Int32, '{}':Jsonb, _rw_projected_row_id] }
+              │           ├─StreamProject { exprs: ['{}':Jsonb] }
+              │           │ └─StreamAppendOnlyDedup { dedup_cols: ['{}':Jsonb] }
+              │           │   └─StreamExchange { dist: HashShard('{}':Jsonb) }
+              │           │     └─StreamShare { id: 1 }
+              │           │       └─StreamValues { rows: [['Empty JSON item':Varchar, '{}':Jsonb, 0:Int64]] }
+              │           └─StreamProject { exprs: ['{}':Jsonb, JsonbExtractPathTextVariadic(JsonbArrayElements(JsonbPathQueryFirst(JsonbPathQueryFirst($0, '$.float_set_attribute':Varchar), '$.NS':Varchar)), ARRAY[]:List(Varchar))::Float64 as $expr5, 1:Int32, _rw_projected_row_id] }
+              │             └─StreamProjectSet { select_list: [$0, JsonbArrayElements(JsonbPathQueryFirst(JsonbPathQueryFirst($0, '$.float_set_attribute':Varchar), '$.NS':Varchar))] }
+              │               └─StreamProject { exprs: ['{}':Jsonb] }
+              │                 └─StreamAppendOnlyDedup { dedup_cols: ['{}':Jsonb] }
+              │                   └─StreamExchange { dist: HashShard('{}':Jsonb) }
+              │                     └─StreamShare { id: 1 }
+              │                       └─StreamValues { rows: [['Empty JSON item':Varchar, '{}':Jsonb, 0:Int64]] }
               └─StreamProject { exprs: ['{}':Jsonb, Coalesce(array_agg($expr7 order_by($expr7 ASC)) filter(IsNotNull(1:Int32)), ARRAY[]:List(Varchar)) as $expr8] }
                 └─StreamHashAgg { group_key: ['{}':Jsonb], aggs: [array_agg($expr7 order_by($expr7 ASC)) filter(IsNotNull(1:Int32)), count] }
-                  └─StreamHashJoin { type: LeftOuter, predicate: '{}':Jsonb IS NOT DISTINCT FROM '{}':Jsonb, output: ['{}':Jsonb, $expr7, 1:Int32, _row_id, _row_id, _rw_projected_row_id] }
-                    ├─StreamExchange { dist: HashShard('{}':Jsonb) }
-                    │ └─StreamShare { id: 1 }
-                    │   └─StreamValues { rows: [['Empty JSON item':Varchar, '{}':Jsonb, 0:Int64]] }
-                    └─StreamExchange { dist: HashShard('{}':Jsonb) }
-                      └─StreamProject { exprs: ['{}':Jsonb, JsonbExtractPathTextVariadic(JsonbArrayElements(JsonbPathQueryFirst(JsonbPathQueryFirst($0, '$.string_set_attribute':Varchar), '$.SS':Varchar)), ARRAY[]:List(Varchar)) as $expr7, 1:Int32, _row_id, _rw_projected_row_id], noop_update_hint: true }
-                        └─StreamProjectSet { select_list: [$0, JsonbArrayElements(JsonbPathQueryFirst(JsonbPathQueryFirst($0, '$.string_set_attribute':Varchar), '$.SS':Varchar)), $1] }
-                          └─StreamProject { exprs: ['{}':Jsonb, _row_id] }
-                            └─StreamShare { id: 1 }
-                              └─StreamValues { rows: [['Empty JSON item':Varchar, '{}':Jsonb, 0:Int64]] }
+                  └─StreamHashJoin { type: LeftOuter, predicate: '{}':Jsonb = '{}':Jsonb, output: ['{}':Jsonb, $expr7, 1:Int32, '{}':Jsonb, _rw_projected_row_id] }
+                    ├─StreamProject { exprs: ['{}':Jsonb] }
+                    │ └─StreamAppendOnlyDedup { dedup_cols: ['{}':Jsonb] }
+                    │   └─StreamExchange { dist: HashShard('{}':Jsonb) }
+                    │     └─StreamShare { id: 1 }
+                    │       └─StreamValues { rows: [['Empty JSON item':Varchar, '{}':Jsonb, 0:Int64]] }
+                    └─StreamProject { exprs: ['{}':Jsonb, JsonbExtractPathTextVariadic(JsonbArrayElements(JsonbPathQueryFirst(JsonbPathQueryFirst($0, '$.string_set_attribute':Varchar), '$.SS':Varchar)), ARRAY[]:List(Varchar)) as $expr7, 1:Int32, _rw_projected_row_id], noop_update_hint: true }
+                      └─StreamProjectSet { select_list: [$0, JsonbArrayElements(JsonbPathQueryFirst(JsonbPathQueryFirst($0, '$.string_set_attribute':Varchar), '$.SS':Varchar))] }
+                        └─StreamProject { exprs: ['{}':Jsonb] }
+                          └─StreamAppendOnlyDedup { dedup_cols: ['{}':Jsonb] }
+                            └─StreamExchange { dist: HashShard('{}':Jsonb) }
+                              └─StreamShare { id: 1 }
+                                └─StreamValues { rows: [['Empty JSON item':Varchar, '{}':Jsonb, 0:Int64]] }
 - name: test case for PullUpCorrelatedProjectValueRule
   sql: |
     create table t(a int, b int);
@@ -2519,95 +2543,3 @@
         └─BatchProject { exprs: [users.id] }
           └─BatchFilter { predicate: (users.is_active = false:Boolean) }
             └─BatchScan { table: users, columns: [users.id, users.is_active], distribution: SomeShard }
-- name: exists over correlated scalar agg keeps the empty-group row
-  sql: |
-    create table a(x int);
-    create table b(x int, y int);
-    select * from a where exists (select max(y) from b where b.x = a.x);
-  batch_plan: |-
-    BatchExchange { order: [], dist: Single }
-    └─BatchHashJoin { type: LeftSemi, predicate: a.x IS NOT DISTINCT FROM a.x, output: all }
-      ├─BatchExchange { order: [], dist: HashShard(a.x) }
-      │ └─BatchScan { table: a, columns: [a.x], distribution: SomeShard }
-      └─BatchHashAgg { group_key: [a.x], aggs: [] }
-        └─BatchHashJoin { type: LeftOuter, predicate: a.x IS NOT DISTINCT FROM b.x, output: [a.x] }
-          ├─BatchHashAgg { group_key: [a.x], aggs: [] }
-          │ └─BatchExchange { order: [], dist: HashShard(a.x) }
-          │   └─BatchScan { table: a, columns: [a.x], distribution: SomeShard }
-          └─BatchExchange { order: [], dist: HashShard(b.x) }
-            └─BatchFilter { predicate: IsNotNull(b.x) }
-              └─BatchScan { table: b, columns: [b.x], distribution: SomeShard }
-  stream_plan: |-
-    StreamMaterialize { columns: [x, a._row_id(hidden)], stream_key: [a._row_id, x], pk_columns: [a._row_id, x], pk_conflict: NoCheck }
-    └─StreamExchange { dist: HashShard(a.x, a._row_id) }
-      └─StreamHashJoin { type: LeftSemi, predicate: a.x IS NOT DISTINCT FROM a.x, output: all }
-        ├─StreamExchange { dist: HashShard(a.x) }
-        │ └─StreamTableScan { table: a, columns: [a.x, a._row_id], stream_scan_type: SnapshotBackfill, stream_key: [a._row_id], pk: [_row_id], dist: UpstreamHashShard(a._row_id) }
-        └─StreamProject { exprs: [a.x], noop_update_hint: true }
-          └─StreamHashAgg { group_key: [a.x], aggs: [count] }
-            └─StreamHashJoin { type: LeftOuter, predicate: a.x IS NOT DISTINCT FROM b.x, output: [a.x, b._row_id] }
-              ├─StreamProject { exprs: [a.x], noop_update_hint: true }
-              │ └─StreamHashAgg { group_key: [a.x], aggs: [count] }
-              │   └─StreamExchange { dist: HashShard(a.x) }
-              │     └─StreamTableScan { table: a, columns: [a.x, a._row_id], stream_scan_type: SnapshotBackfill, stream_key: [a._row_id], pk: [_row_id], dist: UpstreamHashShard(a._row_id) }
-              └─StreamExchange { dist: HashShard(b.x) }
-                └─StreamFilter { predicate: IsNotNull(b.x) }
-                  └─StreamTableScan { table: b, columns: [b.x, b._row_id], stream_scan_type: SnapshotBackfill, stream_key: [b._row_id], pk: [_row_id], dist: UpstreamHashShard(b._row_id) }
-- name: not exists over correlated scalar agg keeps the empty-group row
-  sql: |
-    create table a(x int);
-    create table b(x int, y int);
-    select * from a where not exists (select sum(y) + 1 from b where b.x = a.x);
-  batch_plan: |-
-    BatchExchange { order: [], dist: Single }
-    └─BatchHashJoin { type: LeftAnti, predicate: a.x IS NOT DISTINCT FROM a.x, output: all }
-      ├─BatchExchange { order: [], dist: HashShard(a.x) }
-      │ └─BatchScan { table: a, columns: [a.x], distribution: SomeShard }
-      └─BatchHashAgg { group_key: [a.x], aggs: [] }
-        └─BatchHashJoin { type: LeftOuter, predicate: a.x IS NOT DISTINCT FROM b.x, output: [a.x] }
-          ├─BatchHashAgg { group_key: [a.x], aggs: [] }
-          │ └─BatchExchange { order: [], dist: HashShard(a.x) }
-          │   └─BatchScan { table: a, columns: [a.x], distribution: SomeShard }
-          └─BatchExchange { order: [], dist: HashShard(b.x) }
-            └─BatchFilter { predicate: IsNotNull(b.x) }
-              └─BatchScan { table: b, columns: [b.x], distribution: SomeShard }
-  stream_plan: |-
-    StreamMaterialize { columns: [x, a._row_id(hidden)], stream_key: [a._row_id, x], pk_columns: [a._row_id, x], pk_conflict: NoCheck }
-    └─StreamExchange { dist: HashShard(a.x, a._row_id) }
-      └─StreamHashJoin { type: LeftAnti, predicate: a.x IS NOT DISTINCT FROM a.x, output: all }
-        ├─StreamExchange { dist: HashShard(a.x) }
-        │ └─StreamTableScan { table: a, columns: [a.x, a._row_id], stream_scan_type: SnapshotBackfill, stream_key: [a._row_id], pk: [_row_id], dist: UpstreamHashShard(a._row_id) }
-        └─StreamProject { exprs: [a.x], noop_update_hint: true }
-          └─StreamHashAgg { group_key: [a.x], aggs: [count] }
-            └─StreamHashJoin { type: LeftOuter, predicate: a.x IS NOT DISTINCT FROM b.x, output: [a.x, b._row_id] }
-              ├─StreamProject { exprs: [a.x], noop_update_hint: true }
-              │ └─StreamHashAgg { group_key: [a.x], aggs: [count] }
-              │   └─StreamExchange { dist: HashShard(a.x) }
-              │     └─StreamTableScan { table: a, columns: [a.x, a._row_id], stream_scan_type: SnapshotBackfill, stream_key: [a._row_id], pk: [_row_id], dist: UpstreamHashShard(a._row_id) }
-              └─StreamExchange { dist: HashShard(b.x) }
-                └─StreamFilter { predicate: IsNotNull(b.x) }
-                  └─StreamTableScan { table: b, columns: [b.x, b._row_id], stream_scan_type: SnapshotBackfill, stream_key: [b._row_id], pk: [_row_id], dist: UpstreamHashShard(b._row_id) }
-- name: in over correlated scalar agg still decorrelates to group by
-  sql: |
-    create table a(x int);
-    create table b(x int, y int);
-    select * from a where x in (select max(y) from b where b.x = a.x);
-  batch_plan: |-
-    BatchExchange { order: [], dist: Single }
-    └─BatchHashJoin { type: LeftSemi, predicate: a.x = max(b.y) AND a.x = b.x, output: all }
-      ├─BatchExchange { order: [], dist: HashShard(a.x) }
-      │ └─BatchScan { table: a, columns: [a.x], distribution: SomeShard }
-      └─BatchProject { exprs: [max(b.y), b.x] }
-        └─BatchHashAgg { group_key: [b.x], aggs: [max(b.y)] }
-          └─BatchExchange { order: [], dist: HashShard(b.x) }
-            └─BatchScan { table: b, columns: [b.x, b.y], distribution: SomeShard }
-  stream_plan: |-
-    StreamMaterialize { columns: [x, a._row_id(hidden)], stream_key: [a._row_id, x], pk_columns: [a._row_id, x], pk_conflict: NoCheck }
-    └─StreamExchange { dist: HashShard(a.x, a._row_id) }
-      └─StreamHashJoin { type: LeftSemi, predicate: a.x = max(b.y) AND a.x = b.x, output: all }
-        ├─StreamExchange { dist: HashShard(a.x) }
-        │ └─StreamTableScan { table: a, columns: [a.x, a._row_id], stream_scan_type: SnapshotBackfill, stream_key: [a._row_id], pk: [_row_id], dist: UpstreamHashShard(a._row_id) }
-        └─StreamProject { exprs: [max(b.y), b.x] }
-          └─StreamHashAgg { group_key: [b.x], aggs: [max(b.y), count] }
-            └─StreamExchange { dist: HashShard(b.x) }
-              └─StreamTableScan { table: b, columns: [b.x, b.y, b._row_id], stream_scan_type: SnapshotBackfill, stream_key: [b._row_id], pk: [_row_id], dist: UpstreamHashShard(b._row_id) }

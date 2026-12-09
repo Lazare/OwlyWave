@@ -247,7 +247,7 @@
             ├─BatchExchange { order: [], dist: HashShard(t.v2) }
             │ └─BatchScan { table: t, columns: [t.v1, t.v2, t._row_id, t._rw_timestamp], distribution: UpstreamHashShard(t._row_id) }
             └─BatchHashAgg { group_key: [t.v2], aggs: [count(1:Int32)] }
-              └─BatchHashJoin { type: LeftOuter, predicate: t.v2 IS NOT DISTINCT FROM t.v2, output: [t.v2, 1:Int32] }
+              └─BatchHashJoin { type: LeftOuter, predicate: t.v2 = t.v2, output: [t.v2, 1:Int32] }
                 ├─BatchHashAgg { group_key: [t.v2], aggs: [] }
                 │ └─BatchExchange { order: [], dist: HashShard(t.v2) }
                 │   └─BatchScan { table: t, columns: [t.v2], distribution: SomeShard }

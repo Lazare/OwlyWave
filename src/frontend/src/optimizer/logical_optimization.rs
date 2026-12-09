@@ -253,6 +253,17 @@ static STREAM_SIMPLE_UNNESTING_AGG: LazyLock<OptimizationStage> = LazyLock::new(
 // planner/covered-outer-joins
 // planner/outer-join-reduction
 // planner/null-safe-equality-to-equality
+// Rule `NullSafeEqToEqRule` (`streaming_null_safe_eq_to_eq`, `batch_null_safe_eq_to_eq`):
+// `a IS NOT DISTINCT FROM b` becomes `a = b` in a predicate when `a` or `b` is never `NULL`.
+// Bottom-up: a join condition rewritten below tells the join above that its keys are not `NULL`.
+static NULL_SAFE_EQ_TO_EQ: LazyLock<OptimizationStage> = LazyLock::new(|| {
+    OptimizationStage::new(
+        "Null-Safe Equality To Equality",
+        vec![NullSafeEqToEqRule::create()],
+        ApplyOrder::BottomUp,
+    )
+});
+
 // planner/exists-subquery-simplification
 // planner/batch-column-facts-and-unique-keys
 // Batch counterparts of `STREAM_PRUNE_EMPTY_RELATION`, `STREAM_SIMPLIFY_ON_UNIQUE_KEY` and
@@ -1205,6 +1216,18 @@ impl LogicalOptimizer {
         // planner/outer-join-reduction
         // planner/null-contradictions-and-in-lists
         // planner/null-safe-equality-to-equality
+        // Rule `NullSafeEqToEqRule` (`streaming_null_safe_eq_to_eq`): after the predicate pushdown,
+        // which puts the filters that prove a column not `NULL` next to the scans, and before join
+        // ordering, which then sees plain equi-joins. On demand only: the plan of a streaming job
+        // is frozen when the job is created.
+        if ctx.session_ctx().config().streaming_null_safe_eq_to_eq()
+            && !ctx.is_stream_prune_baseline()
+        {
+            let applied_before = ctx.total_rule_applied();
+            plan = plan.optimize_by_rules(&NULL_SAFE_EQ_TO_EQ)?;
+            ctx.add_stream_prune_rule_applied(ctx.total_rule_applied() - applied_before);
+        }
+
         // planner/inline-values-join
         // planner/restrictions-from-or-conditions
         // planner/or-join-to-union
@@ -1716,6 +1739,13 @@ impl LogicalOptimizer {
 
         // planner/outer-join-reduction
         // planner/null-safe-equality-to-equality
+        // Rule `NullSafeEqToEqRule` (`batch_null_safe_eq_to_eq`): after the predicate pushdown,
+        // which puts the filters that prove a column not `NULL` next to the scans, and before the
+        // reductions on keys and join ordering, which then see plain equi-joins.
+        if ctx.session_ctx().config().batch_null_safe_eq_to_eq() {
+            plan = plan.optimize_by_rules(&NULL_SAFE_EQ_TO_EQ)?;
+        }
+
         // planner/batch-date-range-predicates
         // planner/batch-column-facts-and-unique-keys
         // Simplifications with column facts and unique keys, and merge of repeated lookups, on
