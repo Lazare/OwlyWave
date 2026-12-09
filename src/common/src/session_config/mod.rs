@@ -299,6 +299,14 @@ pub struct SessionConfig {
     // planner/null-join-keys
     // planner/narrow-value-aggregates
     // planner/batch-distributed-union
+    // `BatchUnion::to_distributed_with_required`.
+    /// In a distributed batch query, run a `UNION ALL` in parallel tasks instead of gathering all
+    /// its inputs into one task: each input is sent to the tasks by a hash of the columns that the
+    /// operator above needs (the group key of an aggregation, the key of a join), or of all the
+    /// columns, and the operator above then needs no exchange of its own. Defaults to false.
+    #[parameter(default = false, flags = "SESSION_INIT")]
+    batch_distributed_union: bool,
+
     // Revocable memory of batch queries (`query_memory.rs`).
     /// In a distributed batch query, an operator that cannot spill to disk (top-n per group,
     /// lookup join, nested loop join...) and must wait for memory asks the spillable operators of
