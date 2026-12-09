@@ -297,10 +297,7 @@
   - create_tables
   sql: |
     select * from t where v1 is null and v1 + 1 = 2 and v1::varchar in ('1', '2');
-  batch_plan: |-
-    BatchExchange { order: [], dist: Single }
-    └─BatchFilter { predicate: IsNull(t.v1) AND ((t.v1 + 1:Int32) = 2:Int32) AND In(t.v1::Varchar, '1':Varchar, '2':Varchar) }
-      └─BatchScan { table: t, columns: [t.v1, t.v2, t.v3], distribution: SomeShard }
+  batch_plan: 'BatchValues { rows: [] }'
 - name: equals any(array) is not recognized
   before:
   - create_tables
@@ -315,10 +312,7 @@
   - create_tables
   sql: |
     select * from t where v1 is null and v1 not in (1, 2);
-  batch_plan: |-
-    BatchExchange { order: [], dist: Single }
-    └─BatchFilter { predicate: IsNull(t.v1) AND Not(In(t.v1, 1:Int32, 2:Int32)) }
-      └─BatchScan { table: t, columns: [t.v1, t.v2, t.v3], distribution: SomeShard }
+  batch_plan: 'BatchValues { rows: [] }'
 - name: is null of an expression is not recognized
   before:
   - create_tables

@@ -353,6 +353,12 @@ pub use agg_union_null_branch_rule::*;
 mod key_operator_guard;
 pub use key_operator_guard::*;
 // planner/null-contradictions-and-in-lists
+// Rules `NullContradictionRule` (`*_fold_null_contradictions`) and `InListCoalesceSimplifyRule`
+// (`*_simplify_in_lists_and_coalesce`).
+mod null_contradiction_rule;
+pub use null_contradiction_rule::*;
+mod in_list_coalesce_simplify_rule;
+pub use in_list_coalesce_simplify_rule::*;
 // planner/broadcast-small-join-side-and-cross-joins
 // planner/join-below-group-ops
 // Rule `JoinBelowGroupOpRule` (`batch_push_join_below_group_ops`).
@@ -635,6 +641,8 @@ macro_rules! for_all_rules {
             // planner/prune-null-union-branches
             , { AggUnionNullBranchRule }
             // planner/null-contradictions-and-in-lists
+            , { NullContradictionRule }
+            , { InListCoalesceSimplifyRule }
             // planner/broadcast-small-join-side-and-cross-joins
             // planner/join-below-group-ops
             , { JoinBelowGroupOpRule }
