@@ -223,6 +223,9 @@ pub use always_false_filter_rule::*;
 // planner/union-scans-merge-and-share
 // planner/shared-subplans-and-stacked-aggregations
 // planner/share-table-scans
+// Scans of the same table shared in one job (`streaming_share_table_scans`).
+mod table_scan_share;
+pub use table_scan_share::*;
 // planner/lateral-table-functions-and-key-self-joins
 // planner/group-key-star-joins
 // planner/shared-subplans-and-stacked-aggregations

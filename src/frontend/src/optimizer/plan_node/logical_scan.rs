@@ -361,6 +361,12 @@ impl LogicalScan {
         .into()
     }
 
+    /// Fork: the stream key that the scan was given instead of the primary key of the table, if
+    /// any.
+    pub fn table_scan_stream_key(&self) -> Option<Vec<usize>> {
+        self.core.table_scan_stream_key().map(ToOwned::to_owned)
+    }
+
     pub fn clone_with_output_indices(&self, output_col_idx: Vec<usize>) -> Self {
         generic::TableScan::new_inner(
             output_col_idx,
