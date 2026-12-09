@@ -277,13 +277,11 @@
         │       └─StreamTableScan { table: auction, columns: [auction.date_time, auction._row_id], stream_scan_type: SnapshotBackfill, stream_key: [auction._row_id], pk: [_row_id], dist: UpstreamHashShard(auction._row_id) }
         └─StreamProject { exprs: [auction.date_time], noop_update_hint: true }
           └─StreamHashAgg { group_key: [auction.date_time], aggs: [count] }
-            └─StreamProject { exprs: [auction.date_time], noop_update_hint: true }
-              └─StreamHashAgg { group_key: [auction.date_time], aggs: [count] }
-                └─StreamExchange { dist: HashShard(auction.date_time) }
-                  └─StreamShare { id: 3 }
-                    └─StreamHopWindow { time_col: auction.date_time, slide: 00:00:01, size: 01:00:00, output: [auction.date_time, window_start, window_end, auction._row_id] }
-                      └─StreamFilter { predicate: IsNotNull(auction.date_time) }
-                        └─StreamTableScan { table: auction, columns: [auction.date_time, auction._row_id], stream_scan_type: SnapshotBackfill, stream_key: [auction._row_id], pk: [_row_id], dist: UpstreamHashShard(auction._row_id) }
+            └─StreamExchange { dist: HashShard(auction.date_time) }
+              └─StreamShare { id: 3 }
+                └─StreamHopWindow { time_col: auction.date_time, slide: 00:00:01, size: 01:00:00, output: [auction.date_time, window_start, window_end, auction._row_id] }
+                  └─StreamFilter { predicate: IsNotNull(auction.date_time) }
+                    └─StreamTableScan { table: auction, columns: [auction.date_time, auction._row_id], stream_scan_type: SnapshotBackfill, stream_key: [auction._row_id], pk: [_row_id], dist: UpstreamHashShard(auction._row_id) }
 - sql: |
     CREATE TABLE t (v int);
     SELECT 1 FROM t AS t_inner WHERE EXISTS ( SELECT 1 HAVING t_inner.v > 1);
@@ -554,17 +552,14 @@
               │ └─LogicalScan { table: t, columns: [t.x, t.k], predicate: (t.k = 1:Int32) }
               └─LogicalValues { rows: [[]], schema: Schema { fields: [] } }
   optimized_logical_plan_for_stream: |-
-    LogicalJoin { type: LeftOuter, on: IsNotDistinctFrom(t.x, internal_last_seen_value(t.x)) AND IsNotDistinctFrom(t.k, t.k), output: [t.x, t.y, t.k, sum(Unnest($0))] }
+    LogicalJoin { type: LeftOuter, on: IsNotDistinctFrom(t.x, t.x) AND IsNotDistinctFrom(t.k, t.k), output: [t.x, t.y, t.k, sum(Unnest($0))] }
     ├─LogicalScan { table: t, columns: [t.x, t.y, t.k] }
-    └─LogicalAgg { group_key: [internal_last_seen_value(t.x), t.k], aggs: [sum(Unnest($0))] }
-      └─LogicalJoin { type: LeftOuter, on: IsNotDistinctFrom(internal_last_seen_value(t.x), internal_last_seen_value(t.x)) AND IsNotDistinctFrom(t.k, t.k), output: [internal_last_seen_value(t.x), t.k, Unnest($0)] }
-        ├─LogicalAgg { group_key: [t.k], aggs: [internal_last_seen_value(t.x)] }
-        │ └─LogicalScan { table: t, columns: [t.x, t.k] }
-        └─LogicalProject { exprs: [internal_last_seen_value(t.x), t.k, Unnest($0)] }
+    └─LogicalAgg { group_key: [t.x, t.k], aggs: [sum(Unnest($0))] }
+      └─LogicalJoin { type: LeftOuter, on: IsNotDistinctFrom(t.x, t.x) AND IsNotDistinctFrom(t.k, t.k), output: [t.x, t.k, Unnest($0)] }
+        ├─LogicalScan { table: t, columns: [t.x, t.k] }
+        └─LogicalProject { exprs: [t.x, t.k, Unnest($0)] }
           └─LogicalProjectSet { select_list: [$0, $1, Unnest($0)] }
-            └─LogicalProject { exprs: [internal_last_seen_value(t.x), t.k] }
-              └─LogicalAgg { group_key: [t.k], aggs: [internal_last_seen_value(t.x)] }
-                └─LogicalScan { table: t, columns: [t.x, t.k], predicate: (t.k = 1:Int32) }
+            └─LogicalScan { table: t, columns: [t.x, t.k], predicate: (t.k = 1:Int32) }
 - name: CorrelatedInputRef in ProjectSet and apply on condition refers to table function.
   sql: |
     create table t(x int[], y int[], k int primary key);

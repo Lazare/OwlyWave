@@ -25,7 +25,7 @@ use risingwave_common::util::iter_util::ZipEqFast;
 use super::{GenericPlanNode, GenericPlanRef};
 use crate::expr::{
     Expr, ExprDisplay, ExprImpl, ExprRewriter, ExprType, ExprVisitor, FunctionCall, InputRef,
-    assert_input_ref,
+    assert_input_ref, injective_determined_columns,
 };
 use crate::optimizer::optimizer_context::OptimizerContextRef;
 use crate::optimizer::plan_node::StreamPlanRef;
@@ -63,6 +63,12 @@ pub struct Project<PlanRef> {
     #[educe(Hash(ignore))]
     pub field_names: BTreeMap<usize, String>,
     pub input: PlanRef,
+    /// Fork (`streaming_reduce_stream_key`): output columns used as the stream key instead of the
+    /// stream key of the input mapped through the projection. Only set by the planner of a
+    /// streaming job when these columns determine, message by message, the stream key of the
+    /// input (see `rule::stream_key_reduction`): the messages with the same values in them then
+    /// have the same stream key, so their changes still reach every consumer in order.
+    pub reduced_stream_key: Option<Vec<usize>>,
     // we need some check when construct the `Project::new`
     _private: (),
 }
@@ -73,6 +79,7 @@ impl<PlanRef> Project<PlanRef> {
             exprs: self.exprs.clone(),
             field_names: self.field_names.clone(),
             input,
+            reduced_stream_key: self.reduced_stream_key.clone(),
             _private: (),
         }
     }
@@ -129,6 +136,9 @@ impl<PlanRef: GenericPlanRef> GenericPlanNode for Project<PlanRef> {
     }
 
     fn stream_key(&self) -> Option<Vec<usize>> {
+        if let Some(key) = &self.reduced_stream_key {
+            return Some(key.clone());
+        }
         let i2o = self.i2o_col_mapping();
         self.input
             .stream_key()?
@@ -143,7 +153,36 @@ impl<PlanRef: GenericPlanRef> GenericPlanNode for Project<PlanRef> {
 
     fn functional_dependency(&self) -> FunctionalDependencySet {
         let i2o = self.i2o_col_mapping();
-        i2o.rewrite_functional_dependency_set(self.input.functional_dependency().clone())
+        let input_fd = self.input.functional_dependency();
+        let mut fd = i2o.rewrite_functional_dependency_set(input_fd.clone());
+        // Fork: an output column that is a call of an injective function determines the input
+        // columns of its arguments, so every output column computed from the columns these
+        // determine (see `expr::injective`).
+        let input_len = self.input.schema().len();
+        for (output, expr) in self.exprs.iter().enumerate() {
+            let Some(columns) = injective_determined_columns(expr, input_len) else {
+                continue;
+            };
+            if columns.is_clear() {
+                continue;
+            }
+            let closure = input_fd.closure(&columns);
+            let determined = self
+                .exprs
+                .iter()
+                .enumerate()
+                .filter(|(other, other_expr)| {
+                    *other != output
+                        && other_expr.is_pure()
+                        && other_expr.collect_input_refs(input_len).is_subset(&closure)
+                })
+                .map(|(other, _)| other)
+                .collect_vec();
+            if !determined.is_empty() {
+                fd.add_functional_dependency_by_column_indices(&[output], &determined);
+            }
+        }
+        fd
     }
 }
 
@@ -159,6 +198,7 @@ impl<PlanRef: GenericPlanRef> Project<PlanRef> {
             exprs,
             field_names: Default::default(),
             input,
+            reduced_stream_key: None,
             _private: (),
         }
     }
