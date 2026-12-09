@@ -439,6 +439,8 @@ pub(crate) fn gen_create_mv_graph(
             // planner/exists-subquery-simplification
             // planner/outer-join-reduction
             // planner/covered-outer-joins
+            // Rule `CoveredOuterJoinRule`.
+            || config.streaming_reduce_covered_outer_joins()
             // planner/null-contradictions-and-in-lists
             // planner/inline-values-join
             // planner/restrictions-from-or-conditions

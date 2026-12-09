@@ -37,10 +37,11 @@ use super::utils::{Distill, TableCatalogBuilder, childless_record};
 use super::{
     ExprRewritable, PlanTreeNodeUnary, StreamNode, StreamPlanRef as PlanRef, reorganize_elements_id,
 };
-use crate::catalog::table_catalog::{TableCatalog, TableType, TableVersion};
+use crate::catalog::table_catalog::{ProvenInclusion, TableCatalog, TableType, TableVersion};
 use crate::catalog::{DatabaseId, SchemaId};
 use crate::error::Result;
 use crate::optimizer::StreamOptimizedLogicalPlanRoot;
+use crate::optimizer::optimizer_context::PlanInclusion;
 use crate::optimizer::plan_node::derive::derive_pk;
 use crate::optimizer::plan_node::expr_visitable::ExprVisitable;
 use crate::optimizer::plan_node::utils::plan_can_use_background_ddl;
@@ -65,6 +66,9 @@ pub struct StreamMaterialize {
 impl StreamMaterialize {
     /// See [`Self::with_proven_functional_dependencies`].
     const MAX_PROVEN_FUNCTIONAL_DEPENDENCIES: usize = 256;
+    /// See [`Self::with_proven_inclusions`].
+    const MAX_PROVEN_INCLUSIONS: usize = 64;
+
     /// Fork: records the columns proven never `NULL` in the rows of the view, given as columns of
     /// the input (the columns of the table, in the same order), by column id.
     pub fn with_proven_non_null_columns(mut self, columns: &[usize]) -> Self {
@@ -80,6 +84,36 @@ impl StreamMaterialize {
             .map(|c| self.table.columns[c].column_id())
             .collect();
         self.table.proven_non_null_columns = recorded;
+        self
+    }
+
+    /// Fork: records the inclusions proven between the rows of the view and those of the
+    /// relations that it reads, given on columns of the input (the columns of the table, in the
+    /// same order), by column id. None for a view whose stored rows expire.
+    pub fn with_proven_inclusions(mut self, inclusions: &[PlanInclusion]) -> Self {
+        if self.table.retention_seconds.is_some() {
+            return self;
+        }
+        let len = self.table.columns.len();
+        let recorded = inclusions
+            .iter()
+            .take(Self::MAX_PROVEN_INCLUSIONS)
+            .filter_map(|inclusion| {
+                let columns: Vec<_> = inclusion
+                    .columns
+                    .iter()
+                    .filter(|(_, c)| *c < len)
+                    .map(|&(k, c)| (k, self.table.columns[c].column_id()))
+                    .collect();
+                (!columns.is_empty()).then_some(ProvenInclusion {
+                    table_id: inclusion.table_id,
+                    columns,
+                    covers: inclusion.covers,
+                    within: inclusion.within,
+                })
+            })
+            .collect();
+        self.table.proven_inclusions = recorded;
         self
     }
 
@@ -462,6 +496,7 @@ impl StreamMaterialize {
             proven_unique_keys: vec![],
             proven_functional_dependencies: vec![],
             proven_non_null_columns: vec![],
+            proven_inclusions: vec![],
             created_at_epoch: None,
             initialized_at_epoch: None,
             create_type,
@@ -510,6 +545,7 @@ impl StreamMaterialize {
             proven_unique_keys: _,
             proven_functional_dependencies: _,
             proven_non_null_columns: _,
+            proven_inclusions: _,
             owner,
             retention_seconds,
             fragment_id,
@@ -584,6 +620,7 @@ impl StreamMaterialize {
             proven_unique_keys: vec![],
             proven_functional_dependencies: vec![],
             proven_non_null_columns: vec![],
+            proven_inclusions: vec![],
             owner,
             retention_seconds: None,
             fragment_id,

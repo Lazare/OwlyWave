@@ -223,6 +223,10 @@ pub use constant_row_join_rule::*;
 // planner/exists-subquery-simplification
 // planner/outer-join-reduction
 // planner/covered-outer-joins
+// Rule `CoveredOuterJoinRule` (`batch_reduce_covered_outer_joins`,
+// `streaming_reduce_covered_outer_joins`).
+mod covered_outer_join_rule;
+pub use covered_outer_join_rule::*;
 // planner/restrict-optional-join-side
 // planner/null-join-keys
 // planner/narrow-value-aggregates
@@ -426,6 +430,7 @@ macro_rules! for_all_rules {
             // planner/exists-subquery-simplification
             // planner/outer-join-reduction
             // planner/covered-outer-joins
+            , { CoveredOuterJoinRule }
             // planner/null-join-keys
             // planner/narrow-value-aggregates
             // planner/batch-lag-duplicate-detection
