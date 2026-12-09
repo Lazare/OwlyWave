@@ -411,6 +411,8 @@ pub(crate) fn gen_create_mv_graph(
             // Rules `NarrowValueAggRule` and `NarrowValuePushRule`.
             || config.streaming_narrow_value_aggregates()
             // planner/null-safe-equality-to-equality
+            // Rule `NullSafeEqToEqRule`.
+            || config.streaming_null_safe_eq_to_eq()
             // planner/exists-subquery-simplification
             // planner/outer-join-reduction
             // planner/covered-outer-joins

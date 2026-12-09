@@ -31,6 +31,7 @@ user batch_enable_sort_agg
 user batch_exchange_buffer_max_mb
 user batch_expr_strict_mode
 user batch_hnsw_ef_search
+user batch_null_safe_eq_to_eq
 user batch_parallelism
 user batch_phased_stages
 user batch_push_down_limit
@@ -95,6 +96,7 @@ user streaming_enable_unaligned_join
 user streaming_force_filter_inside_join
 user streaming_join_encoding
 user streaming_max_parallelism
+user streaming_null_safe_eq_to_eq
 user streaming_over_window_cache_policy
 user streaming_parallelism
 user streaming_parallelism_for_backfill
