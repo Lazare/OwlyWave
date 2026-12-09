@@ -414,6 +414,18 @@ pub struct SessionConfig {
     // planner/narrow-join-inputs
     // planner/aggregation-below-join
     // planner/set-operation-to-count
+    // Rule `SetOperationToCountRule` (`*_set_operation_to_count`).
+    /// In the plan of a new streaming job, compute `INTERSECT` and `EXCEPT` with one aggregation
+    /// that counts the copies of each distinct row in each input, over a `UNION ALL` of the inputs,
+    /// instead of semi or anti joins and a `DISTINCT`: one state keeps each distinct row once. Only
+    /// when every column has a type whose equal values are identical. Defaults to true.
+    #[parameter(default = true, flags = "SESSION_INIT")]
+    streaming_set_operation_to_count: bool,
+
+    /// The same as `streaming_set_operation_to_count`, for batch queries. Defaults to false.
+    #[parameter(default = false, flags = "SESSION_INIT")]
+    batch_set_operation_to_count: bool,
+
     // planner/set-operation-filter-merge
     // planner/reduce-group-keys
     // planner/extended-unique-keys
