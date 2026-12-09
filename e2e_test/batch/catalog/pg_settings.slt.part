@@ -34,6 +34,7 @@ user batch_expr_strict_mode
 user batch_extended_unique_keys
 user batch_full_outer_join_keys
 user batch_hnsw_ef_search
+user batch_mv_functional_dependencies
 user batch_parallelism
 user batch_phased_stages
 user batch_scan_adaptive_vnode_iterators
@@ -99,6 +100,7 @@ user streaming_force_filter_inside_join
 user streaming_full_outer_join_keys
 user streaming_join_encoding
 user streaming_max_parallelism
+user streaming_mv_functional_dependencies
 user streaming_over_window_cache_policy
 user streaming_parallelism
 user streaming_parallelism_for_backfill

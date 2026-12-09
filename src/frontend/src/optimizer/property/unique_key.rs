@@ -50,6 +50,19 @@ pub fn extended_keys_enabled(
     config.streaming_extended_unique_keys() || config.batch_extended_unique_keys()
 }
 
+/// Whether the functional dependencies recorded in the catalog of a materialized view are used by
+/// the scans of the view: when either `streaming_mv_functional_dependencies` or
+/// `batch_mv_functional_dependencies` is.
+pub fn mv_functional_dependencies_enabled(
+    plan_ctx: &crate::optimizer::optimizer_context::OptimizerContextRef,
+) -> bool {
+    if plan_ctx.is_stream_prune_baseline() {
+        return false;
+    }
+    let config = plan_ctx.session_ctx().config();
+    config.streaming_mv_functional_dependencies() || config.batch_mv_functional_dependencies()
+}
+
 /// The id of an injective function and the shapes of the arguments of a call of it, by position.
 type InjectiveArgShapes = (i64, Vec<(usize, ArgShape)>);
 
