@@ -327,6 +327,8 @@ pub use unused_join_under_dedup_rule::*;
 mod transitive_predicate_rule;
 pub use transitive_predicate_rule::*;
 // planner/stream-key-reduction
+mod stream_key_reduction;
+pub(crate) use stream_key_reduction::*;
 // planner/unique-key-simplifications
 mod unique_key_simplify_rule;
 pub use unique_key_simplify_rule::*;

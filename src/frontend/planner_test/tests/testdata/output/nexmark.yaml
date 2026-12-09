@@ -1836,34 +1836,30 @@
           └─BatchScan { table: bid, columns: [bid.auction, bid.price], distribution: SomeShard }
   stream_plan: |-
     StreamMaterialize { columns: [auction_id, auction_item_name, current_highest_bid, bid.auction(hidden)], stream_key: [auction_id], pk_columns: [auction_id], pk_conflict: NoCheck }
-    └─StreamExchange { dist: HashShard(auction.id) }
-      └─StreamHashJoin { type: LeftOuter, predicate: auction.id = bid.auction, output: [auction.id, auction.item_name, max(bid.price), bid.auction] }
-        ├─StreamExchange { dist: HashShard(auction.id) }
-        │ └─StreamTableScan { table: auction, columns: [auction.id, auction.item_name], stream_scan_type: SnapshotBackfill, stream_key: [auction.id], pk: [id], dist: UpstreamHashShard(auction.id) }
-        └─StreamProject { exprs: [bid.auction, max(bid.price)] }
-          └─StreamHashAgg [append_only] { group_key: [bid.auction], aggs: [max(bid.price), count] }
-            └─StreamExchange { dist: HashShard(bid.auction) }
-              └─StreamTableScan { table: bid, columns: [bid.auction, bid.price, bid._row_id], stream_scan_type: SnapshotBackfill, stream_key: [bid._row_id], pk: [_row_id], dist: UpstreamHashShard(bid._row_id) }
+    └─StreamHashJoin { type: LeftOuter, predicate: auction.id = bid.auction, output: [auction.id, auction.item_name, max(bid.price), bid.auction] }
+      ├─StreamExchange { dist: HashShard(auction.id) }
+      │ └─StreamTableScan { table: auction, columns: [auction.id, auction.item_name], stream_scan_type: SnapshotBackfill, stream_key: [auction.id], pk: [id], dist: UpstreamHashShard(auction.id) }
+      └─StreamProject { exprs: [bid.auction, max(bid.price)] }
+        └─StreamHashAgg [append_only] { group_key: [bid.auction], aggs: [max(bid.price), count] }
+          └─StreamExchange { dist: HashShard(bid.auction) }
+            └─StreamTableScan { table: bid, columns: [bid.auction, bid.price, bid._row_id], stream_scan_type: SnapshotBackfill, stream_key: [bid._row_id], pk: [_row_id], dist: UpstreamHashShard(bid._row_id) }
   stream_dist_plan: |+
     Fragment 0
     StreamMaterialize { columns: [auction_id, auction_item_name, current_highest_bid, bid.auction(hidden)], stream_key: [auction_id], pk_columns: [auction_id], pk_conflict: NoCheck }
-    └── StreamExchange Hash([0]) from 1
+    └── StreamHashJoin { type: LeftOuter, predicate: auction.id = bid.auction, output: [auction.id, auction.item_name, max(bid.price), bid.auction] }
+        ├── tables: [ HashJoinLeft: 0, HashJoinDegreeLeft: 1, HashJoinRight: 2, HashJoinDegreeRight: 3 ]
+        ├── StreamExchange Hash([0]) from 1
+        └── StreamProject { exprs: [bid.auction, max(bid.price)] }
+            └── StreamHashAgg [append_only] { group_key: [bid.auction], aggs: [max(bid.price), count] } { tables: [ HashAggState: 5 ] }
+                └── StreamExchange Hash([0]) from 2
 
     Fragment 1
-    StreamHashJoin { type: LeftOuter, predicate: auction.id = bid.auction, output: [auction.id, auction.item_name, max(bid.price), bid.auction] }
-    ├── tables: [ HashJoinLeft: 0, HashJoinDegreeLeft: 1, HashJoinRight: 2, HashJoinDegreeRight: 3 ]
-    ├── StreamExchange Hash([0]) from 2
-    └── StreamProject { exprs: [bid.auction, max(bid.price)] }
-        └── StreamHashAgg [append_only] { group_key: [bid.auction], aggs: [max(bid.price), count] } { tables: [ HashAggState: 5 ] }
-            └── StreamExchange Hash([0]) from 3
-
-    Fragment 2
     StreamTableScan { table: auction, columns: [auction.id, auction.item_name], stream_scan_type: SnapshotBackfill, stream_key: [auction.id], pk: [id], dist: UpstreamHashShard(auction.id) }
     ├── tables: [ StreamScan: 4 ]
     ├── Upstream
     └── BatchPlanNode
 
-    Fragment 3
+    Fragment 2
     StreamTableScan { table: bid, columns: [bid.auction, bid.price, bid._row_id], stream_scan_type: SnapshotBackfill, stream_key: [bid._row_id], pk: [_row_id], dist: UpstreamHashShard(bid._row_id) }
     ├── tables: [ StreamScan: 6 ]
     ├── Upstream
@@ -2083,36 +2079,32 @@
               └─BatchScan { table: bid, columns: [bid.auction], distribution: SomeShard }
   stream_plan: |-
     StreamMaterialize { columns: [auction_id, auction_item_name], stream_key: [auction_id], pk_columns: [auction_id], pk_conflict: NoCheck }
-    └─StreamExchange { dist: HashShard(auction.id) }
-      └─StreamHashJoin { type: LeftSemi, predicate: auction.id = bid.auction, output: all }
-        ├─StreamExchange { dist: HashShard(auction.id) }
-        │ └─StreamTableScan { table: auction, columns: [auction.id, auction.item_name], stream_scan_type: SnapshotBackfill, stream_key: [auction.id], pk: [id], dist: UpstreamHashShard(auction.id) }
-        └─StreamProject { exprs: [bid.auction] }
-          └─StreamFilter { predicate: (count >= 20:Int32) }
-            └─StreamHashAgg [append_only] { group_key: [bid.auction], aggs: [count] }
-              └─StreamExchange { dist: HashShard(bid.auction) }
-                └─StreamTableScan { table: bid, columns: [bid.auction, bid._row_id], stream_scan_type: SnapshotBackfill, stream_key: [bid._row_id], pk: [_row_id], dist: UpstreamHashShard(bid._row_id) }
+    └─StreamHashJoin { type: LeftSemi, predicate: auction.id = bid.auction, output: all }
+      ├─StreamExchange { dist: HashShard(auction.id) }
+      │ └─StreamTableScan { table: auction, columns: [auction.id, auction.item_name], stream_scan_type: SnapshotBackfill, stream_key: [auction.id], pk: [id], dist: UpstreamHashShard(auction.id) }
+      └─StreamProject { exprs: [bid.auction] }
+        └─StreamFilter { predicate: (count >= 20:Int32) }
+          └─StreamHashAgg [append_only] { group_key: [bid.auction], aggs: [count] }
+            └─StreamExchange { dist: HashShard(bid.auction) }
+              └─StreamTableScan { table: bid, columns: [bid.auction, bid._row_id], stream_scan_type: SnapshotBackfill, stream_key: [bid._row_id], pk: [_row_id], dist: UpstreamHashShard(bid._row_id) }
   stream_dist_plan: |+
     Fragment 0
     StreamMaterialize { columns: [auction_id, auction_item_name], stream_key: [auction_id], pk_columns: [auction_id], pk_conflict: NoCheck }
-    └── StreamExchange Hash([0]) from 1
+    └── StreamHashJoin { type: LeftSemi, predicate: auction.id = bid.auction, output: all }
+        ├── tables: [ HashJoinLeft: 0, HashJoinDegreeLeft: 1, HashJoinRight: 2, HashJoinDegreeRight: 3 ]
+        ├── StreamExchange Hash([0]) from 1
+        └── StreamProject { exprs: [bid.auction] }
+            └── StreamFilter { predicate: (count >= 20:Int32) }
+                └── StreamHashAgg [append_only] { group_key: [bid.auction], aggs: [count] } { tables: [ HashAggState: 5 ] }
+                    └── StreamExchange Hash([0]) from 2
 
     Fragment 1
-    StreamHashJoin { type: LeftSemi, predicate: auction.id = bid.auction, output: all }
-    ├── tables: [ HashJoinLeft: 0, HashJoinDegreeLeft: 1, HashJoinRight: 2, HashJoinDegreeRight: 3 ]
-    ├── StreamExchange Hash([0]) from 2
-    └── StreamProject { exprs: [bid.auction] }
-        └── StreamFilter { predicate: (count >= 20:Int32) }
-            └── StreamHashAgg [append_only] { group_key: [bid.auction], aggs: [count] } { tables: [ HashAggState: 5 ] }
-                └── StreamExchange Hash([0]) from 3
-
-    Fragment 2
     StreamTableScan { table: auction, columns: [auction.id, auction.item_name], stream_scan_type: SnapshotBackfill, stream_key: [auction.id], pk: [id], dist: UpstreamHashShard(auction.id) }
     ├── tables: [ StreamScan: 4 ]
     ├── Upstream
     └── BatchPlanNode
 
-    Fragment 3
+    Fragment 2
     StreamTableScan { table: bid, columns: [bid.auction, bid._row_id], stream_scan_type: SnapshotBackfill, stream_key: [bid._row_id], pk: [_row_id], dist: UpstreamHashShard(bid._row_id) }
     ├── tables: [ StreamScan: 6 ]
     ├── Upstream
@@ -2174,36 +2166,32 @@
               └─BatchScan { table: bid, columns: [bid.auction], distribution: SomeShard }
   stream_plan: |-
     StreamMaterialize { columns: [auction_id, auction_item_name], stream_key: [auction_id], pk_columns: [auction_id], pk_conflict: NoCheck }
-    └─StreamExchange { dist: HashShard(auction.id) }
-      └─StreamHashJoin { type: LeftAnti, predicate: auction.id = bid.auction, output: all }
-        ├─StreamExchange { dist: HashShard(auction.id) }
-        │ └─StreamTableScan { table: auction, columns: [auction.id, auction.item_name], stream_scan_type: SnapshotBackfill, stream_key: [auction.id], pk: [id], dist: UpstreamHashShard(auction.id) }
-        └─StreamProject { exprs: [bid.auction] }
-          └─StreamFilter { predicate: (count < 20:Int32) }
-            └─StreamHashAgg [append_only] { group_key: [bid.auction], aggs: [count] }
-              └─StreamExchange { dist: HashShard(bid.auction) }
-                └─StreamTableScan { table: bid, columns: [bid.auction, bid._row_id], stream_scan_type: SnapshotBackfill, stream_key: [bid._row_id], pk: [_row_id], dist: UpstreamHashShard(bid._row_id) }
+    └─StreamHashJoin { type: LeftAnti, predicate: auction.id = bid.auction, output: all }
+      ├─StreamExchange { dist: HashShard(auction.id) }
+      │ └─StreamTableScan { table: auction, columns: [auction.id, auction.item_name], stream_scan_type: SnapshotBackfill, stream_key: [auction.id], pk: [id], dist: UpstreamHashShard(auction.id) }
+      └─StreamProject { exprs: [bid.auction] }
+        └─StreamFilter { predicate: (count < 20:Int32) }
+          └─StreamHashAgg [append_only] { group_key: [bid.auction], aggs: [count] }
+            └─StreamExchange { dist: HashShard(bid.auction) }
+              └─StreamTableScan { table: bid, columns: [bid.auction, bid._row_id], stream_scan_type: SnapshotBackfill, stream_key: [bid._row_id], pk: [_row_id], dist: UpstreamHashShard(bid._row_id) }
   stream_dist_plan: |+
     Fragment 0
     StreamMaterialize { columns: [auction_id, auction_item_name], stream_key: [auction_id], pk_columns: [auction_id], pk_conflict: NoCheck }
-    └── StreamExchange Hash([0]) from 1
+    └── StreamHashJoin { type: LeftAnti, predicate: auction.id = bid.auction, output: all }
+        ├── tables: [ HashJoinLeft: 0, HashJoinDegreeLeft: 1, HashJoinRight: 2, HashJoinDegreeRight: 3 ]
+        ├── StreamExchange Hash([0]) from 1
+        └── StreamProject { exprs: [bid.auction] }
+            └── StreamFilter { predicate: (count < 20:Int32) }
+                └── StreamHashAgg [append_only] { group_key: [bid.auction], aggs: [count] } { tables: [ HashAggState: 5 ] }
+                    └── StreamExchange Hash([0]) from 2
 
     Fragment 1
-    StreamHashJoin { type: LeftAnti, predicate: auction.id = bid.auction, output: all }
-    ├── tables: [ HashJoinLeft: 0, HashJoinDegreeLeft: 1, HashJoinRight: 2, HashJoinDegreeRight: 3 ]
-    ├── StreamExchange Hash([0]) from 2
-    └── StreamProject { exprs: [bid.auction] }
-        └── StreamFilter { predicate: (count < 20:Int32) }
-            └── StreamHashAgg [append_only] { group_key: [bid.auction], aggs: [count] } { tables: [ HashAggState: 5 ] }
-                └── StreamExchange Hash([0]) from 3
-
-    Fragment 2
     StreamTableScan { table: auction, columns: [auction.id, auction.item_name], stream_scan_type: SnapshotBackfill, stream_key: [auction.id], pk: [id], dist: UpstreamHashShard(auction.id) }
     ├── tables: [ StreamScan: 4 ]
     ├── Upstream
     └── BatchPlanNode
 
-    Fragment 3
+    Fragment 2
     StreamTableScan { table: bid, columns: [bid.auction, bid._row_id], stream_scan_type: SnapshotBackfill, stream_key: [bid._row_id], pk: [_row_id], dist: UpstreamHashShard(bid._row_id) }
     ├── tables: [ StreamScan: 6 ]
     ├── Upstream
