@@ -431,6 +431,7 @@ pub(crate) fn gen_create_mv_graph(
             // planner/narrow-join-inputs
             // The variant on expressions of `PullUpCorrelatedPredicateAggRule`, and `NarrowJoinInputsRule`.
             // planner/subquery-agg-left-join
+            || config.streaming_subquery_agg_left_join()
             // planner/narrow-join-inputs
             || config.streaming_narrow_join_inputs()
             // planner/union-scans-merge-and-share
