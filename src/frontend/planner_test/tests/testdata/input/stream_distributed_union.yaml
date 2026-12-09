@@ -121,6 +121,7 @@
 - name: kept - union produced by the union-join factoring (the join uses the copy of its key outside the stream key)
   before: [setup]
   sql: |
+    set streaming_factor_union_join = true;
     select x.id, x.v, d.w from a x join d on x.id = d.id
     union all
     select y.id, y.v, d.w from b y join d on y.id = d.id;

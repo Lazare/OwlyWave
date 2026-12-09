@@ -4,6 +4,10 @@
 - id: setup_off
   sql: |
     set streaming_simplify_on_unique_key = true;
+    set batch_simplify_on_unique_key = true;
+    set streaming_reduce_group_keys = true;
+    set batch_reduce_group_keys = true;
+    set streaming_preserve_mv_key = false;
     set streaming_extended_unique_keys = true;
     set batch_extended_unique_keys = true;
     create table t (id int primary key, g int, name varchar, v int);
@@ -11,10 +15,15 @@
     create materialized view td as select t.id, t.g, d.label, t.v from t left join d on t.g = d.g;
     create materialized view tg as select g, count(*) as n, max(v) as mv from t group by g;
     create materialized view tn as select g, count(*) as n from t where g is not null group by g;
+    set streaming_full_outer_join_keys = true;
   expected_outputs: []
 - id: setup
   sql: |
     set streaming_simplify_on_unique_key = true;
+    set batch_simplify_on_unique_key = true;
+    set streaming_reduce_group_keys = true;
+    set batch_reduce_group_keys = true;
+    set streaming_preserve_mv_key = false;
     set streaming_extended_unique_keys = true;
     set batch_extended_unique_keys = true;
     set streaming_mv_functional_dependencies = true;
@@ -24,6 +33,7 @@
     create materialized view td as select t.id, t.g, d.label, t.v from t left join d on t.g = d.g;
     create materialized view tg as select g, count(*) as n, max(v) as mv from t group by g;
     create materialized view tn as select g, count(*) as n from t where g is not null group by g;
+    set streaming_full_outer_join_keys = true;
   expected_outputs: []
 
 # `g` determines `label` in `td` (a left join on the key of `d`): the group key is reduced.

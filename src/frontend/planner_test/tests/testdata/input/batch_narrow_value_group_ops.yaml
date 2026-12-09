@@ -95,6 +95,7 @@
 - name: with the join pushed below the group operators
   before: [tables, setup]
   sql: |
+    set batch_push_join_below_group_ops = true;
     select d.u, vu.doc->'a'->>'b' as x from vu join d on vu.k = d.u where d.state = 'open';
   expected_outputs:
   - batch_plan

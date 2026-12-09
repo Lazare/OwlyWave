@@ -18,7 +18,9 @@
   sql: |
     set streaming_status_ladder_case = true;
     set streaming_share_identical_subplans = true;
+    set streaming_factor_union_join = true;
     set batch_status_ladder_case = true;
+    set batch_factor_union_join = true;
     create table e (id int primary key, a int, b int, s varchar, ts timestamptz);
     create table f (r int primary key, k int, st varchar, amt int, ts timestamptz);
     create table g (r int primary key, k int);

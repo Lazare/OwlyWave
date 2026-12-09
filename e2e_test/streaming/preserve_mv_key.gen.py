@@ -12,6 +12,7 @@ import sys
 
 E, D, T = 'pmk_e', 'pmk_d', 'pmk_t'
 VAR = 'streaming_preserve_mv_key'
+REDUCTIONS = ['streaming_simplify_on_unique_key', 'streaming_merge_repeated_lookups']
 
 # (name, columns of the result, query); `{sfx}` is the suffix of the views of the same run.
 CASES = [

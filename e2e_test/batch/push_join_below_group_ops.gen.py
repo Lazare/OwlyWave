@@ -1,6 +1,7 @@
 """Generates `e2e_test/batch/push_join_below_group_ops.slt`, the differential test of
 `batch_push_join_below_group_ops` (rule `JoinBelowGroupOpRule`: an inner or semi join on the group
 columns of a top-n per group, a deduplication, a window or an aggregation goes below the operator)
+and of `batch_narrow_value_aggregates` through the operators that pass their rows through (rule
 `NarrowValuePushRule` below a top-n, a deduplication, a window).
 
 Every query runs through `INSERT ... SELECT` (the batch plan) with every variable off, then with
@@ -14,6 +15,7 @@ import sys
 
 P = 'pjg'
 JOIN = 'batch_push_join_below_group_ops'
+NARROW = 'batch_narrow_value_aggregates'
 MODES = [('join', [JOIN]), ('narrow', [NARROW]), ('both', [JOIN, NARROW])]
 
 TABLES = [
@@ -141,6 +143,7 @@ def run_all(title):
             same_rows(f"{P}_{name}_{mode}", f"{P}_{name}_off", cols)
 
 
+comment("""# Differential test of `batch_push_join_below_group_ops` and of `batch_narrow_value_aggregates`
 # through the operators that pass their rows through: every query runs through `INSERT ... SELECT`
 # with every variable off, then with each of them and with both, and every result must hold the same
 # rows with the same multiplicities, after each round of changes of the data.

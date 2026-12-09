@@ -341,26 +341,23 @@
   before:
   - setup
   sql: |
+    set streaming_factor_union_join = true;
     select x.id, x.v, d.w from a x join d on x.id = d.id
     union all
     select y.id, y.v, d.w from b y join d on y.id = d.id;
   stream_plan: |-
-    StreamMaterialize { columns: [id, v, w, $src(hidden)], stream_key: [id, $src], pk_columns: [id, $src], pk_conflict: NoCheck }
-    └─StreamUnion { all: true }
-      ├─StreamExchange { dist: HashShard(a.id, 0:Int32) }
-      │ └─StreamProject { exprs: [a.id, a.v, d.w, 0:Int32] }
-      │   └─StreamHashJoin { type: Inner, predicate: a.id = d.id, output: [a.id, a.v, d.w, d.id] }
-      │     ├─StreamExchange { dist: HashShard(a.id) }
-      │     │ └─StreamTableScan { table: a, columns: [a.id, a.v], stream_scan_type: SnapshotBackfill, stream_key: [a.id], pk: [id], dist: UpstreamHashShard(a.id) }
-      │     └─StreamExchange { dist: HashShard(d.id) }
-      │       └─StreamTableScan { table: d, columns: [d.id, d.w], stream_scan_type: SnapshotBackfill, stream_key: [d.id], pk: [id], dist: UpstreamHashShard(d.id) }
-      └─StreamExchange { dist: HashShard(b.id, 1:Int32) }
-        └─StreamProject { exprs: [b.id, b.v, d.w, 1:Int32] }
-          └─StreamHashJoin { type: Inner, predicate: b.id = d.id, output: [b.id, b.v, d.w, d.id] }
-            ├─StreamExchange { dist: HashShard(b.id) }
-            │ └─StreamTableScan { table: b, columns: [b.id, b.v], stream_scan_type: SnapshotBackfill, stream_key: [b.id], pk: [id], dist: UpstreamHashShard(b.id) }
-            └─StreamExchange { dist: HashShard(d.id) }
-              └─StreamTableScan { table: d, columns: [d.id, d.w], stream_scan_type: SnapshotBackfill, stream_key: [d.id], pk: [id], dist: UpstreamHashShard(d.id) }
+    StreamMaterialize { columns: [id, v, w, $src(hidden), a.id(hidden), d.id(hidden)], stream_key: [id, $src, a.id], pk_columns: [id, $src, a.id], pk_conflict: NoCheck }
+    └─StreamExchange { dist: HashShard(a.id, $src, a.id) }
+      └─StreamHashJoin { type: Inner, predicate: a.id = d.id, output: [a.id, a.v, d.w, $src, a.id, d.id] }
+        ├─StreamUnion { all: true }
+        │ ├─StreamExchange { dist: HashShard(a.id) }
+        │ │ └─StreamProject { exprs: [a.id, a.id, a.v, 0:Int32] }
+        │ │   └─StreamTableScan { table: a, columns: [a.id, a.v], stream_scan_type: SnapshotBackfill, stream_key: [a.id], pk: [id], dist: UpstreamHashShard(a.id) }
+        │ └─StreamExchange { dist: HashShard(b.id) }
+        │   └─StreamProject { exprs: [b.id, b.id, b.v, 1:Int32] }
+        │     └─StreamTableScan { table: b, columns: [b.id, b.v], stream_scan_type: SnapshotBackfill, stream_key: [b.id], pk: [id], dist: UpstreamHashShard(b.id) }
+        └─StreamExchange { dist: HashShard(d.id) }
+          └─StreamTableScan { table: d, columns: [d.id, d.w], stream_scan_type: SnapshotBackfill, stream_key: [d.id], pk: [id], dist: UpstreamHashShard(d.id) }
 - name: kept - group key outside the stream key of the union (other branch keyed by a row id)
   before:
   - setup

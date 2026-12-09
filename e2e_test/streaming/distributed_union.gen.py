@@ -58,6 +58,7 @@ CASES = [
     ('factored', 'id, v, w', 'kept: union produced by the union-join factoring',
      f"select x.id, x.v, d.w from {A} x join {D} d on x.id = d.id "
      f"union all select y.id, y.v, d.w from {B} y join {D} d on y.id = d.id",
+     ['streaming_factor_union_join']),
     # Kept: the default plan.
     ('kept_rowid', 'k, cnt', 'kept: group key outside the stream key (other branch keyed by a row id)',
      f"select k, count(*) as cnt from (select id as k, v from {A} union all select k, v from {C}) u group by k", []),

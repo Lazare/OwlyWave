@@ -305,12 +305,14 @@ for name, _, _, reference in CROSS:
     stmt(f"create materialized view sbsj_{name}_ref as {reference}")
 for name, _, _, reference in SHARED:
     stmt(f"create materialized view sbsj_{name}_ref as {reference}")
+stmt("set streaming_share_union_scans = true")
 for name, _, sql, _ in SHARED:
     stmt(f"create materialized view sbsj_{name}_sh as {sql}")
 stmt("set streaming_broadcast_small_join_side = true")
 for name, _, sql, _ in SHARED:
     stmt(f"create materialized view sbsj_{name}_shb as {sql}")
 stmt("set streaming_broadcast_small_join_side = false")
+stmt("set streaming_share_union_scans = false")
 stmt("set streaming_allow_cross_join = false")
 
 compare_all("After the backfill")
