@@ -534,6 +534,19 @@ pub struct SessionConfig {
 
     // planner/join-below-group-ops
     // planner/push-filters-below-group-topn
+    /// In a batch query, push the conjuncts of a filter above a top-n per group (`DISTINCT ON`,
+    /// `row_number() <= n` per partition) or a deduplication that read only columns of its group
+    /// key (of types whose equal values are identical, without impure function or `now()`) below
+    /// it: they keep or remove whole groups. Defaults to true.
+    #[parameter(default = true, flags = "SESSION_INIT")]
+    batch_push_filters_below_group_topn: bool,
+
+    /// The same as `batch_push_filters_below_group_topn`, in the plan of a new streaming job: the
+    /// top-n or deduplication keeps the state of the groups that pass the filter only. Defaults to
+    /// true.
+    #[parameter(default = true, flags = "SESSION_INIT")]
+    streaming_push_filters_below_group_topn: bool,
+
     // planner/narrow-value-aggregates
     /// Separate consecutive `StreamHashJoin` by no-shuffle `StreamExchange`
     #[parameter(default = false)]
