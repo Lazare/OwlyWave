@@ -383,6 +383,7 @@ pub(crate) fn gen_create_mv_graph(
             || config.streaming_merge_repeated_lookups()
             // planner/lookups-under-dedup
             // planner/union-join-factoring
+            || config.streaming_factor_union_join()
             // planner/subquery-unnesting
             // planner/narrow-join-inputs
             // planner/subquery-agg-left-join
