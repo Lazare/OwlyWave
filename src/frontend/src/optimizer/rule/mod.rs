@@ -225,6 +225,9 @@ pub use constant_row_join_rule::*;
 // planner/covered-outer-joins
 // planner/restrict-optional-join-side
 // planner/null-join-keys
+// Rule `NullKeyJoinRule` (`batch_simplify_null_join_keys`, `streaming_simplify_null_join_keys`).
+mod null_key_join_rule;
+pub use null_key_join_rule::*;
 // planner/narrow-value-aggregates
 // planner/batch-lag-duplicate-detection
 // planner/batch-cost-based-join-ordering-and-cardinality-feedback
@@ -422,6 +425,7 @@ macro_rules! for_all_rules {
             // planner/outer-join-reduction
             // planner/covered-outer-joins
             // planner/null-join-keys
+            , { NullKeyJoinRule }
             // planner/narrow-value-aggregates
             // planner/batch-lag-duplicate-detection
             // planner/batch-cost-based-join-ordering-and-cardinality-feedback

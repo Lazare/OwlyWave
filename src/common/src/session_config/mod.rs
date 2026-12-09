@@ -339,6 +339,17 @@ pub struct SessionConfig {
     // planner/status-ladder-case
     // planner/batch-second-pass-and-window-topn
     // planner/null-join-keys
+    // Rule `NullKeyJoinRule`.
+    /// In the plan of a new streaming job, remove the join whose condition compares with `=` a
+    /// column that a filter below requires to be `NULL` (`c IS NULL`): no row can match. The
+    /// join, or its optional side, becomes an empty relation. Defaults to true.
+    #[parameter(default = true, flags = "SESSION_INIT")]
+    streaming_simplify_null_join_keys: bool,
+
+    /// The same as `streaming_simplify_null_join_keys`, for batch queries. Defaults to true.
+    #[parameter(default = true, flags = "SESSION_INIT")]
+    batch_simplify_null_join_keys: bool,
+
     // planner/narrow-value-aggregates
     // planner/batch-distributed-union
     // Revocable memory of batch queries (`query_memory.rs`).
