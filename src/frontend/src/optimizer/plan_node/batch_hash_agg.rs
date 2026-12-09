@@ -53,6 +53,7 @@ impl BatchHashAgg {
     pub fn core(&self) -> &generic::Agg<PlanRef> {
         &self.core
     }
+
     pub fn agg_calls(&self) -> &[PlanAggCall] {
         &self.core.agg_calls
     }
