@@ -9,8 +9,52 @@
     create table t (id int primary key, s varchar, j jsonb);
 - id: setup_off
   sql: |
+    set streaming_subquery_agg_left_join = false;
     create table p (id int primary key, v int, g int);
     create table r (id int primary key, pid int, s varchar, x int);
+- name: off (with streaming_subquery_agg_left_join off too) - EXISTS in the select list reads the outer side again for its domain
+  before:
+  - setup_off
+  sql: |
+    select p.id, exists (select 1 from r where r.pid = p.id) as e from p;
+  stream_plan: |-
+    StreamMaterialize { columns: [id, e, p.id(hidden)], stream_key: [id], pk_columns: [id], pk_conflict: NoCheck }
+    └─StreamExchange { dist: HashShard(p.id) }
+      └─StreamHashJoin { type: LeftOuter, predicate: p.id IS NOT DISTINCT FROM p.id, output: [p.id, $expr1, p.id] }
+        ├─StreamExchange { dist: HashShard(p.id) }
+        │ └─StreamTableScan { table: p, columns: [p.id], stream_scan_type: SnapshotBackfill, stream_key: [p.id], pk: [id], dist: UpstreamHashShard(p.id) }
+        └─StreamProject { exprs: [p.id, (count(1:Int32) >= 1:Int32) as $expr1] }
+          └─StreamHashAgg { group_key: [p.id], aggs: [count(1:Int32), count] }
+            └─StreamHashJoin { type: LeftOuter, predicate: p.id IS NOT DISTINCT FROM r.pid, output: [p.id, 1:Int32, r.id] }
+              ├─StreamExchange { dist: HashShard(p.id) }
+              │ └─StreamProject { exprs: [p.id], noop_update_hint: true }
+              │   └─StreamHashAgg { group_key: [p.id], aggs: [count] }
+              │     └─StreamTableScan { table: p, columns: [p.id], stream_scan_type: SnapshotBackfill, stream_key: [p.id], pk: [id], dist: UpstreamHashShard(p.id) }
+              └─StreamExchange { dist: HashShard(r.pid) }
+                └─StreamProject { exprs: [r.pid, 1:Int32, r.id] }
+                  └─StreamFilter { predicate: IsNotNull(r.pid) }
+                    └─StreamTableScan { table: r, columns: [r.pid, r.id], stream_scan_type: SnapshotBackfill, stream_key: [r.id], pk: [id], dist: UpstreamHashShard(r.id) }
+- name: off (with streaming_subquery_agg_left_join off too) - scalar min in the select list
+  before:
+  - setup_off
+  sql: |
+    select p.id, (select min(r.x) from r where r.pid = p.id) as m from p;
+  stream_plan: |-
+    StreamMaterialize { columns: [id, m, p.id(hidden)], stream_key: [id], pk_columns: [id], pk_conflict: NoCheck }
+    └─StreamExchange { dist: HashShard(p.id) }
+      └─StreamHashJoin { type: LeftOuter, predicate: p.id IS NOT DISTINCT FROM p.id, output: [p.id, min(r.x), p.id] }
+        ├─StreamExchange { dist: HashShard(p.id) }
+        │ └─StreamTableScan { table: p, columns: [p.id], stream_scan_type: SnapshotBackfill, stream_key: [p.id], pk: [id], dist: UpstreamHashShard(p.id) }
+        └─StreamProject { exprs: [p.id, min(r.x)] }
+          └─StreamHashAgg { group_key: [p.id], aggs: [min(r.x), count] }
+            └─StreamHashJoin { type: LeftOuter, predicate: p.id IS NOT DISTINCT FROM r.pid, output: [p.id, r.x, r.id] }
+              ├─StreamExchange { dist: HashShard(p.id) }
+              │ └─StreamProject { exprs: [p.id], noop_update_hint: true }
+              │   └─StreamHashAgg { group_key: [p.id], aggs: [count] }
+              │     └─StreamTableScan { table: p, columns: [p.id], stream_scan_type: SnapshotBackfill, stream_key: [p.id], pk: [id], dist: UpstreamHashShard(p.id) }
+              └─StreamExchange { dist: HashShard(r.pid) }
+                └─StreamFilter { predicate: IsNotNull(r.pid) }
+                  └─StreamTableScan { table: r, columns: [r.pid, r.x, r.id], stream_scan_type: SnapshotBackfill, stream_key: [r.id], pk: [id], dist: UpstreamHashShard(r.id) }
 - name: EXISTS in the select list
   before:
   - setup

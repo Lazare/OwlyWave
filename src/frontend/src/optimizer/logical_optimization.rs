@@ -276,6 +276,24 @@ static BATCH_SIMPLE_UNNESTING_AGG: LazyLock<OptimizationStage> = LazyLock::new(|
 });
 
 // planner/subquery-agg-left-join
+// The variant on expressions of `PullUpCorrelatedPredicateAggRule` (`streaming_subquery_agg_left_join`,
+// `batch_subquery_agg_left_join`): a correlated aggregating subquery compared with expressions of
+// the outer row becomes a left join with the aggregation grouped by the inner expressions. The
+// apply of several subqueries is split only when each of them but one is then unnested alone:
+// otherwise each part would join its own domain.
+static SUBQUERY_AGG_LEFT_JOIN: LazyLock<OptimizationStage> = LazyLock::new(|| {
+    OptimizationStage::new(
+        "Subquery Aggregation Left Join",
+        vec![
+            ApplyOneRowJoinSplitRule::create_for_batch(
+                PullUpCorrelatedPredicateAggRule::create_on_expressions(),
+            ),
+            PullUpCorrelatedPredicateAggRule::create_on_expressions(),
+        ],
+        ApplyOrder::BottomUp,
+    )
+});
+
 // planner/narrow-join-inputs
 // planner/batch-column-facts-and-unique-keys
 // planner/batch-cost-based-join-ordering-and-cardinality-feedback
@@ -759,6 +777,22 @@ impl LogicalOptimizer {
             plan = plan.optimize_by_rules_until_fix_point(&BATCH_SIMPLE_UNNESTING_AGG)?;
         }
         // planner/subquery-agg-left-join
+        // Correlations on expressions: after the stages above, which unnest the subqueries correlated by columns.
+        let subquery_agg_left_join = if for_stream {
+            ctx.session_ctx()
+                .config()
+                .streaming_subquery_agg_left_join()
+                && !ctx.is_stream_prune_baseline()
+        } else {
+            ctx.session_ctx().config().batch_subquery_agg_left_join()
+        };
+        if subquery_agg_left_join {
+            let applied_before = ctx.total_rule_applied();
+            plan = plan.optimize_by_rules_until_fix_point(&SUBQUERY_AGG_LEFT_JOIN)?;
+            if for_stream {
+                ctx.add_stream_prune_rule_applied(ctx.total_rule_applied() - applied_before);
+            }
+        }
         // planner/lateral-table-functions-and-key-self-joins
         debug_assert!(!HasMaxOneRowApply().visit(plan.clone()));
         // Predicate push down before translate apply, because we need to calculate the domain
