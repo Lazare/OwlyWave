@@ -326,6 +326,9 @@ pub use set_operation_to_count_rule::*;
 mod set_operation_filter_merge_rule;
 pub use set_operation_filter_merge_rule::*;
 // planner/reduce-group-keys
+// Rule `AggGroupKeyReduceRule` (`*_reduce_group_keys`).
+mod agg_group_key_reduce_rule;
+pub use agg_group_key_reduce_rule::*;
 // planner/prune-null-union-branches
 // planner/preserve-materialized-view-key
 // planner/null-contradictions-and-in-lists
@@ -597,6 +600,7 @@ macro_rules! for_all_rules {
             // planner/set-operation-filter-merge
             , { SetOperationFilterMergeRule }
             // planner/reduce-group-keys
+            , { AggGroupKeyReduceRule }
             // planner/prune-null-union-branches
             // planner/null-contradictions-and-in-lists
             // planner/broadcast-small-join-side-and-cross-joins
