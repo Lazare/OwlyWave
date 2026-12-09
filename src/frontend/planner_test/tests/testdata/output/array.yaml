@@ -56,7 +56,7 @@
   batch_plan: 'BatchValues { rows: [[ARRAY[]:List(Timestamptz)]] }'
   stream_plan: |-
     StreamMaterialize { columns: [array], stream_key: [array], pk_columns: [array], pk_conflict: NoCheck }
-    └─StreamProject { exprs: [$expr10003] }
+    └─StreamProject { exprs: [$expr10004] }
       └─StreamValues { rows: [[ARRAY[]:List(Timestamptz), 0:Int64]] }
 - sql: |
     select ARRAY[]::STRUCT<f1 INT>[];
@@ -66,7 +66,7 @@
   batch_plan: 'BatchValues { rows: [[ARRAY[]:List(Struct(Int32))]] }'
   stream_plan: |-
     StreamMaterialize { columns: [array], stream_key: [array], pk_columns: [array], pk_conflict: NoCheck }
-    └─StreamProject { exprs: [$expr10003] }
+    └─StreamProject { exprs: [$expr10004] }
       └─StreamValues { rows: [[ARRAY[]:List(Struct(Int32)), 0:Int64]] }
 - sql: |
     select array_cat(array[66], array[123]);

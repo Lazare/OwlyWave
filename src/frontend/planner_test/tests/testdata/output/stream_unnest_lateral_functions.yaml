@@ -311,15 +311,14 @@
     select t.id, l.x from t left join lateral (select r.x from r where r.tid = t.id order by r.x limit 1) as l on true;
   stream_plan: |-
     StreamMaterialize { columns: [id, x, r.tid(hidden)], stream_key: [id], pk_columns: [id], pk_conflict: NoCheck }
-    └─StreamExchange { dist: HashShard(t.id) }
-      └─StreamHashJoin { type: LeftOuter, predicate: t.id IS NOT DISTINCT FROM r.tid, output: [t.id, r.x, r.tid] }
-        ├─StreamExchange { dist: HashShard(t.id) }
-        │ └─StreamTableScan { table: t, columns: [t.id], stream_scan_type: SnapshotBackfill, stream_key: [t.id], pk: [id], dist: UpstreamHashShard(t.id) }
-        └─StreamProject { exprs: [r.tid, r.x] }
-          └─StreamGroupTopN { order: [r.x ASC], limit: 1, offset: 0, group_key: [r.tid] }
-            └─StreamExchange { dist: HashShard(r.tid) }
-              └─StreamFilter { predicate: IsNotNull(r.tid) }
-                └─StreamTableScan { table: r, columns: [r.tid, r.x, r.id], stream_scan_type: SnapshotBackfill, stream_key: [r.id], pk: [id], dist: UpstreamHashShard(r.id) }
+    └─StreamHashJoin { type: LeftOuter, predicate: t.id IS NOT DISTINCT FROM r.tid, output: [t.id, r.x, r.tid] }
+      ├─StreamExchange { dist: HashShard(t.id) }
+      │ └─StreamTableScan { table: t, columns: [t.id], stream_scan_type: SnapshotBackfill, stream_key: [t.id], pk: [id], dist: UpstreamHashShard(t.id) }
+      └─StreamProject { exprs: [r.tid, r.x] }
+        └─StreamGroupTopN { order: [r.x ASC], limit: 1, offset: 0, group_key: [r.tid] }
+          └─StreamExchange { dist: HashShard(r.tid) }
+            └─StreamFilter { predicate: IsNotNull(r.tid) }
+              └─StreamTableScan { table: r, columns: [r.tid, r.x, r.id], stream_scan_type: SnapshotBackfill, stream_key: [r.id], pk: [id], dist: UpstreamHashShard(r.id) }
 - name: kept - ARRAY with ORDER BY and LIMIT
   before:
   - setup
@@ -478,17 +477,16 @@
     select t.id, a.m from t left join (select t2.id, max(x) as m from t t2, jsonb_array_elements_text(t2.j) as x group by t2.id) a on t.id = a.id where t.c = 'c';
   stream_plan: |-
     StreamMaterialize { columns: [id, m, t.id(hidden)], stream_key: [id], pk_columns: [id], pk_conflict: NoCheck }
-    └─StreamExchange { dist: HashShard(t.id) }
-      └─StreamHashJoin { type: LeftOuter, predicate: t.id = t.id, output: [t.id, max(JsonbArrayElementsText($1)), t.id] }
-        ├─StreamExchange { dist: HashShard(t.id) }
-        │ └─StreamProject { exprs: [t.id] }
-        │   └─StreamFilter { predicate: (t.c = 'c':Varchar) }
-        │     └─StreamTableScan { table: t, columns: [t.id, t.c], stream_scan_type: SnapshotBackfill, stream_key: [t.id], pk: [id], dist: UpstreamHashShard(t.id) }
-        └─StreamExchange { dist: HashShard(t.id) }
-          └─StreamProject { exprs: [t.id, max(JsonbArrayElementsText($1))] }
-            └─StreamHashAgg { group_key: [t.id], aggs: [max(JsonbArrayElementsText($1)), count] }
-              └─StreamProjectSet { select_list: [$0, JsonbArrayElementsText($1)] }
-                └─StreamTableScan { table: t, columns: [t.id, t.j], stream_scan_type: SnapshotBackfill, stream_key: [t.id], pk: [id], dist: UpstreamHashShard(t.id) }
+    └─StreamHashJoin { type: LeftOuter, predicate: t.id = t.id, output: [t.id, max(JsonbArrayElementsText($1)), t.id] }
+      ├─StreamExchange { dist: HashShard(t.id) }
+      │ └─StreamProject { exprs: [t.id] }
+      │   └─StreamFilter { predicate: (t.c = 'c':Varchar) }
+      │     └─StreamTableScan { table: t, columns: [t.id, t.c], stream_scan_type: SnapshotBackfill, stream_key: [t.id], pk: [id], dist: UpstreamHashShard(t.id) }
+      └─StreamExchange { dist: HashShard(t.id) }
+        └─StreamProject { exprs: [t.id, max(JsonbArrayElementsText($1))] }
+          └─StreamHashAgg { group_key: [t.id], aggs: [max(JsonbArrayElementsText($1)), count] }
+            └─StreamProjectSet { select_list: [$0, JsonbArrayElementsText($1)] }
+              └─StreamTableScan { table: t, columns: [t.id, t.j], stream_scan_type: SnapshotBackfill, stream_key: [t.id], pk: [id], dist: UpstreamHashShard(t.id) }
 - name: self aggregate - max over a function of the row, with a filter on the outer side
   before:
   - setup
@@ -754,15 +752,14 @@
     select r.id, a.m from r left join (select t.id, max(v) as m from t, unnest(t.arr) as v group by t.id) a on r.id = a.id;
   stream_plan: |-
     StreamMaterialize { columns: [id, m, t.id(hidden)], stream_key: [id], pk_columns: [id], pk_conflict: NoCheck }
-    └─StreamExchange { dist: HashShard(r.id) }
-      └─StreamHashJoin { type: LeftOuter, predicate: r.id = t.id, output: [r.id, max(Unnest($1)), t.id] }
-        ├─StreamExchange { dist: HashShard(r.id) }
-        │ └─StreamTableScan { table: r, columns: [r.id], stream_scan_type: SnapshotBackfill, stream_key: [r.id], pk: [id], dist: UpstreamHashShard(r.id) }
-        └─StreamExchange { dist: HashShard(t.id) }
-          └─StreamProject { exprs: [t.id, max(Unnest($1))] }
-            └─StreamHashAgg { group_key: [t.id], aggs: [max(Unnest($1)), count] }
-              └─StreamProjectSet { select_list: [$0, Unnest($1)] }
-                └─StreamTableScan { table: t, columns: [t.id, t.arr], stream_scan_type: SnapshotBackfill, stream_key: [t.id], pk: [id], dist: UpstreamHashShard(t.id) }
+    └─StreamHashJoin { type: LeftOuter, predicate: r.id = t.id, output: [r.id, max(Unnest($1)), t.id] }
+      ├─StreamExchange { dist: HashShard(r.id) }
+      │ └─StreamTableScan { table: r, columns: [r.id], stream_scan_type: SnapshotBackfill, stream_key: [r.id], pk: [id], dist: UpstreamHashShard(r.id) }
+      └─StreamExchange { dist: HashShard(t.id) }
+        └─StreamProject { exprs: [t.id, max(Unnest($1))] }
+          └─StreamHashAgg { group_key: [t.id], aggs: [max(Unnest($1)), count] }
+            └─StreamProjectSet { select_list: [$0, Unnest($1)] }
+              └─StreamTableScan { table: t, columns: [t.id, t.arr], stream_scan_type: SnapshotBackfill, stream_key: [t.id], pk: [id], dist: UpstreamHashShard(t.id) }
 - name: kept - self aggregate grouped by the values of the function too
   before:
   - setup
@@ -785,16 +782,15 @@
     select t.id, a.m from t left join (select t2.id, max(v) as m from t t2, unnest(t2.arr) as v group by t2.id) a on t.id = a.id and a.m > 1;
   stream_plan: |-
     StreamMaterialize { columns: [id, m, t.id(hidden)], stream_key: [id], pk_columns: [id], pk_conflict: NoCheck }
-    └─StreamExchange { dist: HashShard(t.id) }
-      └─StreamHashJoin { type: LeftOuter, predicate: t.id = t.id, output: [t.id, max(Unnest($1)), t.id] }
-        ├─StreamExchange { dist: HashShard(t.id) }
-        │ └─StreamTableScan { table: t, columns: [t.id], stream_scan_type: SnapshotBackfill, stream_key: [t.id], pk: [id], dist: UpstreamHashShard(t.id) }
-        └─StreamExchange { dist: HashShard(t.id) }
-          └─StreamFilter { predicate: (max(Unnest($1)) > 1:Int32) }
-            └─StreamProject { exprs: [t.id, max(Unnest($1))] }
-              └─StreamHashAgg { group_key: [t.id], aggs: [max(Unnest($1)), count] }
-                └─StreamProjectSet { select_list: [$0, Unnest($1)] }
-                  └─StreamTableScan { table: t, columns: [t.id, t.arr], stream_scan_type: SnapshotBackfill, stream_key: [t.id], pk: [id], dist: UpstreamHashShard(t.id) }
+    └─StreamHashJoin { type: LeftOuter, predicate: t.id = t.id, output: [t.id, max(Unnest($1)), t.id] }
+      ├─StreamExchange { dist: HashShard(t.id) }
+      │ └─StreamTableScan { table: t, columns: [t.id], stream_scan_type: SnapshotBackfill, stream_key: [t.id], pk: [id], dist: UpstreamHashShard(t.id) }
+      └─StreamExchange { dist: HashShard(t.id) }
+        └─StreamFilter { predicate: (max(Unnest($1)) > 1:Int32) }
+          └─StreamProject { exprs: [t.id, max(Unnest($1))] }
+            └─StreamHashAgg { group_key: [t.id], aggs: [max(Unnest($1)), count] }
+              └─StreamProjectSet { select_list: [$0, Unnest($1)] }
+                └─StreamTableScan { table: t, columns: [t.id, t.arr], stream_scan_type: SnapshotBackfill, stream_key: [t.id], pk: [id], dist: UpstreamHashShard(t.id) }
 - name: unchanged - inner lateral table function, already a ProjectSet without the variable
   before:
   - setup

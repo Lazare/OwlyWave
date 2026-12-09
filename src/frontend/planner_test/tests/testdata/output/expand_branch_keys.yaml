@@ -96,24 +96,22 @@
       select hid('ns', id, array['k2']) as bid, amount, x from base where c2 is not null
     ) u group by bid;
   batch_plan: |-
-    BatchExchange { order: [], dist: Single }
-    └─BatchHashAgg { group_key: [$expr1], aggs: [max(a.amount), max(s1.x), count] }
-      └─BatchExchange { order: [], dist: HashShard($expr1) }
-        └─BatchUnion { all: true }
-          ├─BatchExchange { order: [], dist: Single }
-          │ └─BatchProject { exprs: [InternalInjective(Substr(Md5(ConcatOp(ConcatOp(ConcatOp('ns':Varchar, ArrayToString(ArrayCat(Array(a.id), ARRAY[k1]:List(Varchar)), ',':Varchar)), ',':Varchar), '0':Varchar)), 1:Int32, 20:Int32), 7:Int64, 'ns':Varchar, a.id, ARRAY[k1]:List(Varchar), 0:Int64) as $expr1, a.amount, s1.x] }
-          │   └─BatchLookupJoin { type: Inner, predicate: a.id = s1.a_id, output: [a.id, a.amount, s1.x], lookup table: s1 }
-          │     └─BatchExchange { order: [], dist: UpstreamHashShard(a.id) }
-          │       └─BatchProject { exprs: [a.id, a.amount] }
-          │         └─BatchFilter { predicate: IsNotNull(a.c1) }
-          │           └─BatchScan { table: a, columns: [a.id, a.amount, a.c1], distribution: UpstreamHashShard(a.id) }
-          └─BatchExchange { order: [], dist: Single }
-            └─BatchProject { exprs: [InternalInjective(Substr(Md5(ConcatOp(ConcatOp(ConcatOp('ns':Varchar, ArrayToString(ArrayCat(Array(a.id), ARRAY[k2]:List(Varchar)), ',':Varchar)), ',':Varchar), '0':Varchar)), 1:Int32, 20:Int32), 7:Int64, 'ns':Varchar, a.id, ARRAY[k2]:List(Varchar), 0:Int64) as $expr2, a.amount, s1.x] }
-              └─BatchLookupJoin { type: Inner, predicate: a.id = s1.a_id, output: [a.id, a.amount, s1.x], lookup table: s1 }
-                └─BatchExchange { order: [], dist: UpstreamHashShard(a.id) }
-                  └─BatchProject { exprs: [a.id, a.amount] }
-                    └─BatchFilter { predicate: IsNotNull(a.c2) }
-                      └─BatchScan { table: a, columns: [a.id, a.amount, a.c2], distribution: UpstreamHashShard(a.id) }
+    BatchProject { exprs: [$expr1, a.amount, s1.x, 1:Int64] }
+    └─BatchUnion { all: true }
+      ├─BatchExchange { order: [], dist: Single }
+      │ └─BatchProject { exprs: [InternalInjective(Substr(Md5(ConcatOp(ConcatOp(ConcatOp('ns':Varchar, ArrayToString(ArrayCat(Array(a.id), ARRAY[k1]:List(Varchar)), ',':Varchar)), ',':Varchar), '0':Varchar)), 1:Int32, 20:Int32), 7:Int64, 'ns':Varchar, a.id, ARRAY[k1]:List(Varchar), 0:Int64) as $expr1, a.amount, s1.x] }
+      │   └─BatchLookupJoin { type: Inner, predicate: a.id = s1.a_id, output: [a.id, a.amount, s1.x], lookup table: s1 }
+      │     └─BatchExchange { order: [], dist: UpstreamHashShard(a.id) }
+      │       └─BatchProject { exprs: [a.id, a.amount] }
+      │         └─BatchFilter { predicate: IsNotNull(a.c1) }
+      │           └─BatchScan { table: a, columns: [a.id, a.amount, a.c1], distribution: UpstreamHashShard(a.id) }
+      └─BatchExchange { order: [], dist: Single }
+        └─BatchProject { exprs: [InternalInjective(Substr(Md5(ConcatOp(ConcatOp(ConcatOp('ns':Varchar, ArrayToString(ArrayCat(Array(a.id), ARRAY[k2]:List(Varchar)), ',':Varchar)), ',':Varchar), '0':Varchar)), 1:Int32, 20:Int32), 7:Int64, 'ns':Varchar, a.id, ARRAY[k2]:List(Varchar), 0:Int64) as $expr2, a.amount, s1.x] }
+          └─BatchLookupJoin { type: Inner, predicate: a.id = s1.a_id, output: [a.id, a.amount, s1.x], lookup table: s1 }
+            └─BatchExchange { order: [], dist: UpstreamHashShard(a.id) }
+              └─BatchProject { exprs: [a.id, a.amount] }
+                └─BatchFilter { predicate: IsNotNull(a.c2) }
+                  └─BatchScan { table: a, columns: [a.id, a.amount, a.c2], distribution: UpstreamHashShard(a.id) }
   stream_plan: |-
     StreamMaterialize { columns: [bid, amount, x, n], stream_key: [bid], pk_columns: [bid], pk_conflict: NoCheck }
     └─StreamHashAgg { group_key: [$expr1], aggs: [max(a.amount), max(s1.x), count] }
@@ -186,24 +184,22 @@
                 ├─LogicalScan { table: a, columns: [a.id, a.amount, a.c1, a.c2], predicate: (IsNotNull(a.c1) OR IsNotNull(a.c2)) }
                 └─LogicalScan { table: s1, columns: [s1.a_id, s1.x] }
   batch_plan: |-
-    BatchExchange { order: [], dist: Single }
-    └─BatchHashAgg { group_key: [$expr1], aggs: [max(a.amount), max(s1.x), count] }
-      └─BatchExchange { order: [], dist: HashShard($expr1) }
-        └─BatchUnion { all: true }
-          ├─BatchExchange { order: [], dist: Single }
-          │ └─BatchProject { exprs: [InternalInjective(Substr(Md5(ConcatOp(ConcatOp(ConcatOp('ns':Varchar, ArrayToString(ArrayCat(Array(a.id), ARRAY[k1]:List(Varchar)), ',':Varchar)), ',':Varchar), '0':Varchar)), 1:Int32, 20:Int32), 7:Int64, 'ns':Varchar, a.id, ARRAY[k1]:List(Varchar), 0:Int64) as $expr1, a.amount, s1.x] }
-          │   └─BatchFilter { predicate: IsNotNull(a.c1) }
-          │     └─BatchLookupJoin { type: Inner, predicate: a.id = s1.a_id, output: [a.id, a.amount, a.c1, a.c2, s1.x], lookup table: s1 }
-          │       └─BatchExchange { order: [], dist: UpstreamHashShard(a.id) }
-          │         └─BatchFilter { predicate: (IsNotNull(a.c1) OR IsNotNull(a.c2)) }
-          │           └─BatchScan { table: a, columns: [a.id, a.amount, a.c1, a.c2], distribution: UpstreamHashShard(a.id) }
-          └─BatchExchange { order: [], dist: Single }
-            └─BatchProject { exprs: [InternalInjective(Substr(Md5(ConcatOp(ConcatOp(ConcatOp('ns':Varchar, ArrayToString(ArrayCat(Array(a.id), ARRAY[k2]:List(Varchar)), ',':Varchar)), ',':Varchar), '0':Varchar)), 1:Int32, 20:Int32), 7:Int64, 'ns':Varchar, a.id, ARRAY[k2]:List(Varchar), 0:Int64) as $expr2, a.amount, s1.x] }
-              └─BatchFilter { predicate: IsNotNull(a.c2) }
-                └─BatchLookupJoin { type: Inner, predicate: a.id = s1.a_id, output: [a.id, a.amount, a.c1, a.c2, s1.x], lookup table: s1 }
-                  └─BatchExchange { order: [], dist: UpstreamHashShard(a.id) }
-                    └─BatchFilter { predicate: (IsNotNull(a.c1) OR IsNotNull(a.c2)) }
-                      └─BatchScan { table: a, columns: [a.id, a.amount, a.c1, a.c2], distribution: UpstreamHashShard(a.id) }
+    BatchProject { exprs: [$expr1, a.amount, s1.x, 1:Int64] }
+    └─BatchUnion { all: true }
+      ├─BatchExchange { order: [], dist: Single }
+      │ └─BatchProject { exprs: [InternalInjective(Substr(Md5(ConcatOp(ConcatOp(ConcatOp('ns':Varchar, ArrayToString(ArrayCat(Array(a.id), ARRAY[k1]:List(Varchar)), ',':Varchar)), ',':Varchar), '0':Varchar)), 1:Int32, 20:Int32), 7:Int64, 'ns':Varchar, a.id, ARRAY[k1]:List(Varchar), 0:Int64) as $expr1, a.amount, s1.x] }
+      │   └─BatchFilter { predicate: IsNotNull(a.c1) }
+      │     └─BatchLookupJoin { type: Inner, predicate: a.id = s1.a_id, output: [a.id, a.amount, a.c1, a.c2, s1.x], lookup table: s1 }
+      │       └─BatchExchange { order: [], dist: UpstreamHashShard(a.id) }
+      │         └─BatchFilter { predicate: (IsNotNull(a.c1) OR IsNotNull(a.c2)) }
+      │           └─BatchScan { table: a, columns: [a.id, a.amount, a.c1, a.c2], distribution: UpstreamHashShard(a.id) }
+      └─BatchExchange { order: [], dist: Single }
+        └─BatchProject { exprs: [InternalInjective(Substr(Md5(ConcatOp(ConcatOp(ConcatOp('ns':Varchar, ArrayToString(ArrayCat(Array(a.id), ARRAY[k2]:List(Varchar)), ',':Varchar)), ',':Varchar), '0':Varchar)), 1:Int32, 20:Int32), 7:Int64, 'ns':Varchar, a.id, ARRAY[k2]:List(Varchar), 0:Int64) as $expr2, a.amount, s1.x] }
+          └─BatchFilter { predicate: IsNotNull(a.c2) }
+            └─BatchLookupJoin { type: Inner, predicate: a.id = s1.a_id, output: [a.id, a.amount, a.c1, a.c2, s1.x], lookup table: s1 }
+              └─BatchExchange { order: [], dist: UpstreamHashShard(a.id) }
+                └─BatchFilter { predicate: (IsNotNull(a.c1) OR IsNotNull(a.c2)) }
+                  └─BatchScan { table: a, columns: [a.id, a.amount, a.c1, a.c2], distribution: UpstreamHashShard(a.id) }
   stream_plan: |-
     StreamMaterialize { columns: [bid, amount, x, n], stream_key: [bid], pk_columns: [bid], pk_conflict: NoCheck }
     └─StreamExchange { dist: HashShard($expr1) }
@@ -241,18 +237,16 @@
       select 'k2' as kind, id, amount from a where c2 > 0
     ) u group by kind, id;
   batch_plan: |-
-    BatchExchange { order: [], dist: Single }
-    └─BatchHashAgg { group_key: ['k1':Varchar, a.id], aggs: [max(a.amount), count(a.amount), sum(a.amount)] }
-      └─BatchExchange { order: [], dist: HashShard('k1':Varchar, a.id) }
-        └─BatchUnion { all: true }
-          ├─BatchExchange { order: [], dist: Single }
-          │ └─BatchProject { exprs: ['k1':Varchar, a.id, a.amount] }
-          │   └─BatchFilter { predicate: (a.c1 > 0:Int32) }
-          │     └─BatchScan { table: a, columns: [a.id, a.amount, a.c1], distribution: UpstreamHashShard(a.id) }
-          └─BatchExchange { order: [], dist: Single }
-            └─BatchProject { exprs: ['k2':Varchar, a.id, a.amount] }
-              └─BatchFilter { predicate: (a.c2 > 0:Int32) }
-                └─BatchScan { table: a, columns: [a.id, a.amount, a.c2], distribution: UpstreamHashShard(a.id) }
+    BatchProject { exprs: ['k1':Varchar, a.id, a.amount, Case(IsNotNull(a.amount), 1:Int64, 0:Int64) as $expr1, a.amount::Int64 as $expr2] }
+    └─BatchUnion { all: true }
+      ├─BatchExchange { order: [], dist: Single }
+      │ └─BatchProject { exprs: ['k1':Varchar, a.id, a.amount] }
+      │   └─BatchFilter { predicate: (a.c1 > 0:Int32) }
+      │     └─BatchScan { table: a, columns: [a.id, a.amount, a.c1], distribution: UpstreamHashShard(a.id) }
+      └─BatchExchange { order: [], dist: Single }
+        └─BatchProject { exprs: ['k2':Varchar, a.id, a.amount] }
+          └─BatchFilter { predicate: (a.c2 > 0:Int32) }
+            └─BatchScan { table: a, columns: [a.id, a.amount, a.c2], distribution: UpstreamHashShard(a.id) }
   stream_plan: |-
     StreamMaterialize { columns: [kind, id, amount, n, s], stream_key: [kind, id], pk_columns: [kind, id], pk_conflict: NoCheck }
     └─StreamExchange { dist: HashShard('k1':Varchar, a.id) }
@@ -297,18 +291,16 @@
       select 'k2' as kind, id, amount from a where c2 > 0
     ) u group by kind, id;
   batch_plan: |-
-    BatchExchange { order: [], dist: Single }
-    └─BatchHashAgg { group_key: ['k1':Varchar, a.id], aggs: [max(a.amount), count(a.amount), sum(a.amount)] }
-      └─BatchExchange { order: [], dist: HashShard('k1':Varchar, a.id) }
-        └─BatchUnion { all: true }
-          ├─BatchExchange { order: [], dist: Single }
-          │ └─BatchProject { exprs: ['k1':Varchar, a.id, a.amount] }
-          │   └─BatchFilter { predicate: (a.c1 > 0:Int32) }
-          │     └─BatchScan { table: a, columns: [a.id, a.amount, a.c1], distribution: UpstreamHashShard(a.id) }
-          └─BatchExchange { order: [], dist: Single }
-            └─BatchProject { exprs: ['k2':Varchar, a.id, a.amount] }
-              └─BatchFilter { predicate: (a.c2 > 0:Int32) }
-                └─BatchScan { table: a, columns: [a.id, a.amount, a.c2], distribution: UpstreamHashShard(a.id) }
+    BatchProject { exprs: ['k1':Varchar, a.id, a.amount, Case(IsNotNull(a.amount), 1:Int64, 0:Int64) as $expr1, a.amount::Int64 as $expr2] }
+    └─BatchUnion { all: true }
+      ├─BatchExchange { order: [], dist: Single }
+      │ └─BatchProject { exprs: ['k1':Varchar, a.id, a.amount] }
+      │   └─BatchFilter { predicate: (a.c1 > 0:Int32) }
+      │     └─BatchScan { table: a, columns: [a.id, a.amount, a.c1], distribution: UpstreamHashShard(a.id) }
+      └─BatchExchange { order: [], dist: Single }
+        └─BatchProject { exprs: ['k2':Varchar, a.id, a.amount] }
+          └─BatchFilter { predicate: (a.c2 > 0:Int32) }
+            └─BatchScan { table: a, columns: [a.id, a.amount, a.c2], distribution: UpstreamHashShard(a.id) }
 - name: view over merged branches - unique on the constant column and the key
   before:
   - setup
