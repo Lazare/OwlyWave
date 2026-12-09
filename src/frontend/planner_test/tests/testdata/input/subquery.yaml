@@ -176,6 +176,7 @@
   expected_outputs:
   - planner_error
 - sql: |
+    set streaming_allow_cross_join = false;
     create table auction (date_time date);
     select * from auction AS hop_1
     where EXISTS (select hop_1.date_time from auction group by hop_1.date_time );
@@ -247,6 +248,7 @@
     - stream_plan
 - name: test over window subquery 2 (with nested loop join so cannot be transformed into a stream plan)
   sql: |
+    set streaming_allow_cross_join = false;
     CREATE TABLE integers(i INTEGER);
     SELECT i1.i, (SELECT row_number() OVER (ORDER BY i) FROM integers WHERE i1.i=i limit 1) col FROM integers i1, integers i2 ORDER BY i1.i;
   expected_outputs:
@@ -261,6 +263,7 @@
     - stream_plan
 - name: test over window subquery 4  (with nested loop join so cannot be transformed into a stream plan)
   sql: |
+    set streaming_allow_cross_join = false;
     CREATE TABLE integers(i INTEGER);
     SELECT i, (SELECT SUM(s1.i) OVER (ORDER BY s1.i) FROM integers s1, integers s2 WHERE i1.i=s1.i LIMIT 1) col FROM integers i1 ORDER BY i;
   expected_outputs:
