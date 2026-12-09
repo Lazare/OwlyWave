@@ -21,6 +21,7 @@ import sys
 # exchange (`streaming_reduce_stream_key_with_exchange` left off).
 DEFAULT_PATH = len(sys.argv) > 2 and sys.argv[2] == 'default'
 P = 'rsd_' if DEFAULT_PATH else 'rsk_'
+VARS = ['streaming_reduce_stream_key', 'streaming_reduce_join_stream_key',
 if not DEFAULT_PATH:
     VARS.append('streaming_reduce_stream_key_with_exchange')
 COMMON = [('streaming_parallelism', '4'), ('streaming_simplify_on_unique_key', 'true'),
