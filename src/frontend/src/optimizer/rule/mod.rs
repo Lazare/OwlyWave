@@ -243,10 +243,14 @@ pub use constant_row_join_rule::*;
 // planner/restrictions-from-or-conditions
 // planner/or-join-to-union
 // planner/repeated-lookup-merge
+mod repeated_lookup_merge_rule;
+pub use repeated_lookup_merge_rule::*;
 // planner/lookups-under-dedup
 // planner/transitive-predicates
 // planner/stream-key-reduction
 // planner/unique-key-simplifications
+mod unique_key_simplify_rule;
+pub use unique_key_simplify_rule::*;
 // planner/aggregation-below-join
 // planner/set-operation-to-count
 // planner/set-operation-filter-merge
@@ -405,7 +409,10 @@ macro_rules! for_all_rules {
             , { ColumnFactsSimplifyRule }
             , { ConstantRowJoinRule }
             // planner/unique-key-simplifications
+            , { UnusedOuterJoinEliminateRule }
+            , { AggOnKeyEliminateRule }
             // planner/repeated-lookup-merge
+            , { RepeatedLookupMergeRule }
             // planner/lookups-under-dedup
             // planner/union-join-factoring
             // planner/subquery-unnesting
