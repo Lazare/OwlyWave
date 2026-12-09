@@ -821,6 +821,15 @@ pub struct SessionConfig {
     batch_semi_join_ordering: bool,
 
     // planner/streaming-distributed-union
+    // `LogicalUnion::to_stream_with_dist_required` (`streaming_distributed_union`).
+    /// In the plan of a new streaming job, shuffle the inputs of a `UNION ALL` directly by the
+    /// columns that the operator above needs (the group key of an aggregation or a top-n, the key
+    /// of a join, the partition key of a window), when those columns are part of the stream key of
+    /// the union, instead of shuffling them by the whole stream key and then the union by those
+    /// columns: one exchange and one fragment fewer per union. Defaults to true.
+    #[parameter(default = true, flags = "SESSION_INIT")]
+    streaming_distributed_union: bool,
+
     // planner/streaming-distributed-union-widen-key
     // planner/preserve-materialized-view-key
     // planner/stream-key-reduction
