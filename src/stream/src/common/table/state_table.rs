@@ -1832,6 +1832,18 @@ where
         self.row_store.try_flush().await?;
         Ok(())
     }
+
+    /// Flushes the writes of the mem table to the local state store within the current epoch,
+    /// whatever their size, which makes them visible to `flushed_snapshot_reader`. The flushed
+    /// writes are committed with the epoch, and discarded with it on recovery.
+    ///
+    /// Each flush uses one of the at most `MAX_SPILL_TIMES` flushes of an epoch (`try_flush` and
+    /// the flush at the end of the epoch use them too): the caller must bound the number of calls
+    /// in an epoch.
+    pub async fn flush_within_epoch(&mut self) -> StreamExecutorResult<()> {
+        self.row_store.state_store.flush().await?;
+        Ok(())
+    }
 }
 
 // Manually expand trait alias for better IDE experience.
