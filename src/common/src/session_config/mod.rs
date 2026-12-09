@@ -284,6 +284,13 @@ pub struct SessionConfig {
     streaming_prune_empty_relation: bool,
 
     // planner/unique-key-simplifications
+    /// Remove from the plan of a new streaming job the operators that the unique keys of their
+    /// inputs make useless: an outer join whose optional side is not used and is unique on the
+    /// join columns, an aggregation, top-n or dedup whose groups hold exactly one row. The
+    /// result then relies on these keys being exact. Defaults to true.
+    #[parameter(default = true, flags = "SESSION_INIT")]
+    streaming_simplify_on_unique_key: bool,
+
     // planner/repeated-lookup-merge
     // planner/lookups-under-dedup
     // planner/union-join-factoring
@@ -385,7 +392,39 @@ pub struct SessionConfig {
     // planner/set-operation-filter-merge
     // planner/reduce-group-keys
     // planner/extended-unique-keys
+    // Extended unique keys and functional dependencies (`*_extended_unique_keys`).
+    /// Derive more unique keys and functional dependencies, for the rules that rely on them
+    /// (`streaming_simplify_on_unique_key` turns an aggregation grouped by a unique key into a
+    /// projection, `streaming_reduce_group_keys`...): unions whose branches a column tells apart (a
+    /// different constant, or a different constant argument of one injective function), outer
+    /// joins on a side unique on the join columns, calls of functions declared
+    /// `unsafe_assume_injective`, and the unique keys proven for a materialized view when it is
+    /// created with this variable on (recorded in its catalog). Plan nodes do not know whether they
+    /// are planned for batch or streaming: the derivations are on when this variable or
+    /// `batch_extended_unique_keys` is. Defaults to false.
+    #[parameter(default = false, flags = "SESSION_INIT")]
+    streaming_extended_unique_keys: bool,
+
+    /// The same as `streaming_extended_unique_keys`, for batch queries. Defaults to false.
+    #[parameter(default = false, flags = "SESSION_INIT")]
+    batch_extended_unique_keys: bool,
+
     // planner/expand-branch-keys
+    // `property::expand_branches` (`*_expand_branch_keys`).
+    /// With `streaming_extended_unique_keys`, also derive unique keys and functional dependencies
+    /// through an `Expand` (the single read of the branches of a `UNION ALL` over one input that
+    /// `streaming_merge_union_scans` makes): its flag tells the copies of a row apart, and a
+    /// projection above it gets the keys and dependencies of the `UNION ALL` of its branches (a
+    /// column that holds a different constant per flag, or a call of an injective function with a
+    /// different constant argument per flag). Defaults to true.
+    #[parameter(default = true, flags = "SESSION_INIT")]
+    streaming_expand_branch_keys: bool,
+
+    /// The same as `streaming_expand_branch_keys`, for batch queries (with
+    /// `batch_extended_unique_keys`). Defaults to true.
+    #[parameter(default = true, flags = "SESSION_INIT")]
+    batch_expand_branch_keys: bool,
+
     // planner/full-outer-join-keys
     // planner/materialized-view-functional-dependencies
     // planner/prune-null-union-branches

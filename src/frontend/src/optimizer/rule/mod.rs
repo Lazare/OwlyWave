@@ -247,6 +247,8 @@ pub use constant_row_join_rule::*;
 // planner/transitive-predicates
 // planner/stream-key-reduction
 // planner/unique-key-simplifications
+mod unique_key_simplify_rule;
+pub use unique_key_simplify_rule::*;
 // planner/aggregation-below-join
 // planner/set-operation-to-count
 // planner/set-operation-filter-merge
@@ -405,6 +407,8 @@ macro_rules! for_all_rules {
             , { ColumnFactsSimplifyRule }
             , { ConstantRowJoinRule }
             // planner/unique-key-simplifications
+            , { UnusedOuterJoinEliminateRule }
+            , { AggOnKeyEliminateRule }
             // planner/repeated-lookup-merge
             // planner/lookups-under-dedup
             // planner/union-join-factoring
