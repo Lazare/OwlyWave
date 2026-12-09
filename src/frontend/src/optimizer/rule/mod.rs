@@ -290,6 +290,9 @@ pub use lateral_table_function_rule::*;
 mod self_aggregate_join_rule;
 pub use self_aggregate_join_rule::*;
 // planner/group-key-star-joins
+// Rule `KeyStarJoinRule` (`streaming_group_key_star_joins`, `batch_group_key_star_joins`).
+mod key_star_join_rule;
+pub use key_star_join_rule::*;
 // planner/shared-subplans-and-stacked-aggregations
 mod widened_subplan_share;
 pub use widened_subplan_share::*;
@@ -575,6 +578,7 @@ macro_rules! for_all_rules {
             // planner/lateral-table-functions-and-key-self-joins
             , { SelfAggregateJoinRule }
             // planner/group-key-star-joins
+            , { KeyStarJoinRule }
             // planner/shared-subplans-and-stacked-aggregations
             , { StackedAggOverUnionMergeRule }
             // planner/status-ladder-case

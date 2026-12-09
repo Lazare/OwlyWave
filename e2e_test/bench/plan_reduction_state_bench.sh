@@ -72,6 +72,7 @@ fold() { # $1: array column, $2: carried columns
     select t.id, $2, per_t.names from sb_t t left join per_t on per_t.id = t.id"
 }
 
+OFF="set streaming_group_key_star_joins = false; set streaming_unnest_lateral_functions = false; set streaming_fold_key_self_join = false"
 # One line per materialized view, written as soon as it is measured (a run that hits its time
 # limit keeps the lines of the views done before), and the view dropped after.
 log "mv | seconds to create | internal tables | internal bytes | mv table bytes | mv rows | joins | full joins"
@@ -105,7 +106,9 @@ mv() { # $1: name, $2: settings, $3: query
 }
 
 mv sb_star_wide_off "select 1" "$STAR_WIDE"
+mv sb_star_wide_on "set streaming_group_key_star_joins = true" "$STAR_WIDE"
 mv sb_star_narrow_off "select 1" "$STAR_NARROW"
+mv sb_star_narrow_on "set streaming_group_key_star_joins = true" "$STAR_NARROW"
 for e in 1 3; do
   mv sb_fold_wide_e${e}_unfolded "select 1" "$(fold arr$e 't.s, t.doc')"
   mv sb_fold_wide_e${e}_first "set streaming_unnest_lateral_functions = true" "$(fold arr$e 't.s, t.doc')"
@@ -113,6 +116,7 @@ for e in 1 3; do
   mv sb_fold_narrow_e${e}_extended "set streaming_fold_key_self_join = true" "$(fold arr$e 't.s')"
 done
 mv sb_star_wide_noarr_off "select 1" "$STAR_WIDE_NOARR"
+mv sb_star_wide_noarr_on "set streaming_group_key_star_joins = true" "$STAR_WIDE_NOARR"
 
 if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
   { echo '## State benchmark'; echo '```'; cat "$OUT"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
