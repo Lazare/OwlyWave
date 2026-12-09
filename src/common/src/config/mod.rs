@@ -417,6 +417,14 @@ pub mod default {
             10 * 60
         }
 
+        pub fn stream_locality_provider_upstream_buffer_max_bytes() -> usize {
+            64 << 20
+        }
+
+        pub fn stream_locality_provider_wait_barrier_multiple_times() -> u32 {
+            0
+        }
+
         pub fn enable_explain_analyze_stats() -> bool {
             true
         }
