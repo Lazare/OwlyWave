@@ -90,6 +90,22 @@ impl_distill_by_unit!(LogicalUnion, core, "LogicalUnion");
 
 impl ColPrunable for LogicalUnion {
     fn prune_col(&self, required_cols: &[usize], ctx: &mut ColumnPruningContext) -> PlanRef {
+        // A `UNION` without `ALL` removes the rows that are equal on every column: the columns that
+        // the parent does not read still decide which rows are duplicates, so none is pruned below
+        // it (this matters when the columns are pruned before the union becomes an aggregation).
+        if !self.all() {
+            let all_cols = (0..self.schema().len()).collect_vec();
+            let new_inputs = self
+                .inputs()
+                .iter()
+                .map(|input| input.prune_col(&all_cols, ctx))
+                .collect_vec();
+            let set_op = self.clone_with_inputs(&new_inputs);
+            if required_cols == all_cols.as_slice() {
+                return set_op;
+            }
+            return LogicalProject::with_out_col_idx(set_op, required_cols.iter().copied()).into();
+        }
         let new_inputs = self
             .inputs()
             .iter()
@@ -357,19 +373,30 @@ mod tests {
         let values1 = LogicalValues::new(vec![], Schema { fields }, ctx);
 
         let values2 = values1.clone();
-
-        let union: PlanRef = LogicalUnion::new(false, vec![values1.into(), values2.into()]).into();
-
-        // Perform the prune
         let required_cols = vec![1, 2];
+
+        // `UNION ALL`: the inputs are pruned to the required columns.
+        let union: PlanRef =
+            LogicalUnion::new(true, vec![values1.clone().into(), values2.clone().into()]).into();
         let plan = union.prune_col(
             &required_cols,
             &mut ColumnPruningContext::new(union.clone()),
         );
-
-        // Check the result
         let union = plan.as_logical_union().unwrap();
         assert_eq!(union.base.schema().len(), 2);
+
+        // `UNION`: every column decides which rows are duplicates, so the union keeps them all
+        // and a projection above it outputs the required ones.
+        let union: PlanRef = LogicalUnion::new(false, vec![values1.into(), values2.into()]).into();
+        let plan = union.prune_col(
+            &required_cols,
+            &mut ColumnPruningContext::new(union.clone()),
+        );
+        assert_eq!(plan.schema().len(), 2);
+        let project = plan.as_logical_project().unwrap();
+        let union = project.input();
+        let union = union.as_logical_union().unwrap();
+        assert_eq!(union.base.schema().len(), 3);
     }
 
     #[tokio::test]

@@ -1,0 +1,12 @@
+# A right semi or anti join only outputs its right side. `batch_cost_based_join_ordering` turns a
+# left semi or anti join whose subquery side is much larger into the right join of the other
+# side, after which the projection pulled up from its right side (`JoinProjectTransposeRule`) used
+# to read the columns of the join after the left ones: the computed column (here a cast to jsonb)
+# was replaced by another column, of another type. See `docs/fork/corrections/`.
+# `table_row_counts` is test only: the row counts that a running frontend receives as statistics.
+- id: tables
+  sql: |
+    create table ok_t (k varchar, v int);
+    create table bad_t (k varchar, doc jsonb, ts int);
+    create table big_t (k varchar, w int);
+  expected_outputs: []
