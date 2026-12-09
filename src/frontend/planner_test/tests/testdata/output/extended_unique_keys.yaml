@@ -125,28 +125,27 @@
   stream_plan: |-
     StreamMaterialize { columns: [bid, amount, x, n], stream_key: [bid], pk_columns: [bid], pk_conflict: NoCheck }
     └─StreamHashAgg { group_key: [$expr1], aggs: [max(a.amount), max(s1.x), count] }
-      └─StreamExchange { dist: HashShard($expr1) }
-        └─StreamUnion { all: true }
-          ├─StreamExchange { dist: HashShard(a.id, 0:Int32) }
-          │ └─StreamProject { exprs: [InternalInjective(Substr(Md5(ConcatOp(ConcatOp(ConcatOp('ns':Varchar, ArrayToString(ArrayCat(Array(a.id), ARRAY[k1]:List(Varchar)), ',':Varchar)), ',':Varchar), '0':Varchar)), 1:Int32, 20:Int32), 7:Int64, 'ns':Varchar, a.id, ARRAY[k1]:List(Varchar), 0:Int64) as $expr1, a.amount, s1.x, a.id, 0:Int32] }
-          │   └─StreamFilter { predicate: IsNotNull(a.c1) }
-          │     └─StreamShare { id: 5 }
-          │       └─StreamHashJoin { type: Inner, predicate: a.id = s1.a_id, output: [a.id, a.amount, a.c1, a.c2, s1.x, s1.a_id] }
-          │         ├─StreamExchange { dist: HashShard(a.id) }
-          │         │ └─StreamFilter { predicate: (IsNotNull(a.c1) OR IsNotNull(a.c2)) }
-          │         │   └─StreamTableScan { table: a, columns: [a.id, a.amount, a.c1, a.c2], stream_scan_type: SnapshotBackfill, stream_key: [a.id], pk: [id], dist: UpstreamHashShard(a.id) }
-          │         └─StreamExchange { dist: HashShard(s1.a_id) }
-          │           └─StreamTableScan { table: s1, columns: [s1.a_id, s1.x], stream_scan_type: SnapshotBackfill, stream_key: [s1.a_id], pk: [a_id], dist: UpstreamHashShard(s1.a_id) }
-          └─StreamExchange { dist: HashShard(a.id, 1:Int32) }
-            └─StreamProject { exprs: [InternalInjective(Substr(Md5(ConcatOp(ConcatOp(ConcatOp('ns':Varchar, ArrayToString(ArrayCat(Array(a.id), ARRAY[k2]:List(Varchar)), ',':Varchar)), ',':Varchar), '0':Varchar)), 1:Int32, 20:Int32), 7:Int64, 'ns':Varchar, a.id, ARRAY[k2]:List(Varchar), 0:Int64) as $expr2, a.amount, s1.x, a.id, 1:Int32] }
-              └─StreamFilter { predicate: IsNotNull(a.c2) }
-                └─StreamShare { id: 5 }
-                  └─StreamHashJoin { type: Inner, predicate: a.id = s1.a_id, output: [a.id, a.amount, a.c1, a.c2, s1.x, s1.a_id] }
-                    ├─StreamExchange { dist: HashShard(a.id) }
-                    │ └─StreamFilter { predicate: (IsNotNull(a.c1) OR IsNotNull(a.c2)) }
-                    │   └─StreamTableScan { table: a, columns: [a.id, a.amount, a.c1, a.c2], stream_scan_type: SnapshotBackfill, stream_key: [a.id], pk: [id], dist: UpstreamHashShard(a.id) }
-                    └─StreamExchange { dist: HashShard(s1.a_id) }
-                      └─StreamTableScan { table: s1, columns: [s1.a_id, s1.x], stream_scan_type: SnapshotBackfill, stream_key: [s1.a_id], pk: [a_id], dist: UpstreamHashShard(s1.a_id) }
+      └─StreamUnion { all: true }
+        ├─StreamExchange { dist: HashShard($expr1) }
+        │ └─StreamProject { exprs: [InternalInjective(Substr(Md5(ConcatOp(ConcatOp(ConcatOp('ns':Varchar, ArrayToString(ArrayCat(Array(a.id), ARRAY[k1]:List(Varchar)), ',':Varchar)), ',':Varchar), '0':Varchar)), 1:Int32, 20:Int32), 7:Int64, 'ns':Varchar, a.id, ARRAY[k1]:List(Varchar), 0:Int64) as $expr1, a.amount, s1.x, a.id, 0:Int32] }
+        │   └─StreamFilter { predicate: IsNotNull(a.c1) }
+        │     └─StreamShare { id: 5 }
+        │       └─StreamHashJoin { type: Inner, predicate: a.id = s1.a_id, output: [a.id, a.amount, a.c1, a.c2, s1.x, s1.a_id] }
+        │         ├─StreamExchange { dist: HashShard(a.id) }
+        │         │ └─StreamFilter { predicate: (IsNotNull(a.c1) OR IsNotNull(a.c2)) }
+        │         │   └─StreamTableScan { table: a, columns: [a.id, a.amount, a.c1, a.c2], stream_scan_type: SnapshotBackfill, stream_key: [a.id], pk: [id], dist: UpstreamHashShard(a.id) }
+        │         └─StreamExchange { dist: HashShard(s1.a_id) }
+        │           └─StreamTableScan { table: s1, columns: [s1.a_id, s1.x], stream_scan_type: SnapshotBackfill, stream_key: [s1.a_id], pk: [a_id], dist: UpstreamHashShard(s1.a_id) }
+        └─StreamExchange { dist: HashShard($expr2) }
+          └─StreamProject { exprs: [InternalInjective(Substr(Md5(ConcatOp(ConcatOp(ConcatOp('ns':Varchar, ArrayToString(ArrayCat(Array(a.id), ARRAY[k2]:List(Varchar)), ',':Varchar)), ',':Varchar), '0':Varchar)), 1:Int32, 20:Int32), 7:Int64, 'ns':Varchar, a.id, ARRAY[k2]:List(Varchar), 0:Int64) as $expr2, a.amount, s1.x, a.id, 1:Int32] }
+            └─StreamFilter { predicate: IsNotNull(a.c2) }
+              └─StreamShare { id: 5 }
+                └─StreamHashJoin { type: Inner, predicate: a.id = s1.a_id, output: [a.id, a.amount, a.c1, a.c2, s1.x, s1.a_id] }
+                  ├─StreamExchange { dist: HashShard(a.id) }
+                  │ └─StreamFilter { predicate: (IsNotNull(a.c1) OR IsNotNull(a.c2)) }
+                  │   └─StreamTableScan { table: a, columns: [a.id, a.amount, a.c1, a.c2], stream_scan_type: SnapshotBackfill, stream_key: [a.id], pk: [id], dist: UpstreamHashShard(a.id) }
+                  └─StreamExchange { dist: HashShard(s1.a_id) }
+                    └─StreamTableScan { table: s1, columns: [s1.a_id, s1.x], stream_scan_type: SnapshotBackfill, stream_key: [s1.a_id], pk: [a_id], dist: UpstreamHashShard(s1.a_id) }
 - name: union distinguished by arrays of different lengths
   before:
   - setup

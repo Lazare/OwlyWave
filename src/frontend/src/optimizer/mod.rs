@@ -1357,6 +1357,7 @@ impl LogicalPlanRoot {
                 all: true,
                 inputs: union_inputs,
                 source_col: None,
+                extra_stream_key: vec![],
             },
             dist,
         )
