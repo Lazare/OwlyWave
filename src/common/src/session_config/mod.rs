@@ -373,6 +373,19 @@ pub struct SessionConfig {
     // planner/covered-outer-joins
     // planner/restrict-optional-join-side
     // planner/inline-values-join
+    // Rule `ValuesJoinInlineRule`.
+    /// In the plan of a new streaming job, replace a join with a small relation of constant rows
+    /// (`VALUES` of at most 64 rows) with a filter (`IN` list) and a projection (`CASE`) of the
+    /// other side: semi and anti joins always; inner and outer joins when a key of the constant
+    /// rows, compared with `=`, holds distinct literals (each row matches at most one constant
+    /// row). No join state and no fragment for the constant rows. Defaults to true.
+    #[parameter(default = true, flags = "SESSION_INIT")]
+    streaming_inline_values_join: bool,
+
+    /// The same as `streaming_inline_values_join`, for batch queries. Defaults to true.
+    #[parameter(default = true, flags = "SESSION_INIT")]
+    batch_inline_values_join: bool,
+
     // planner/restrictions-from-or-conditions
     // planner/or-join-to-union
     // planner/transitive-predicates
