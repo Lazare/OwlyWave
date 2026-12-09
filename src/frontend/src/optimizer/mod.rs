@@ -25,6 +25,8 @@ pub use plan_node::{Explain, LogicalPlanRef, PlanRef};
 
 pub mod property;
 
+// Batch spool (`batch_share_identical_subplans`).
+mod batch_share_subplans;
 // Batch scans whose order no operator uses (`batch_scan_max_open_vnode_iterators`,
 // `batch_scan_adaptive_vnode_iterators`).
 mod batch_scan_order;
@@ -593,6 +595,19 @@ impl BatchPlanRoot {
             ApplyOrder::BottomUp,
         ))?;
 
+        // Batch spool (`batch_share_identical_subplans`): compute once per task the identical
+        // sub-plans of a stage. Last, on the final distribution of the plan.
+        let plan = if plan
+            .ctx()
+            .session_ctx()
+            .config()
+            .batch_share_identical_subplans()
+        {
+            batch_share_subplans::share_identical_batch_subplans(plan)
+        } else {
+            plan
+        };
+
         // `batch_scan_max_open_vnode_iterators`, `batch_scan_adaptive_vnode_iterators`: the scans
         // whose order no operator uses may read their vnodes in any order, a few at a time.
         let read_vnodes_unordered = {
@@ -646,6 +661,19 @@ impl BatchPlanRoot {
             vec![BatchPushLimitToScanRule::create()],
             ApplyOrder::BottomUp,
         ))?;
+
+        // Batch spool (`batch_share_identical_subplans`): compute once per task the identical
+        // sub-plans of a stage. Last, on the final distribution of the plan.
+        let plan = if plan
+            .ctx()
+            .session_ctx()
+            .config()
+            .batch_share_identical_subplans()
+        {
+            batch_share_subplans::share_identical_batch_subplans(plan)
+        } else {
+            plan
+        };
 
         // `batch_scan_max_open_vnode_iterators`, `batch_scan_adaptive_vnode_iterators`: the scans
         // whose order no operator uses may read their vnodes in any order, a few at a time.
