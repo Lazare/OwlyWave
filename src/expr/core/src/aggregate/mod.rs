@@ -67,6 +67,19 @@ pub trait AggregateFunction: Send + Sync + 'static {
         }
     }
 
+    /// Whether `encode_state` keeps everything that `state` holds now: decoding the datum gives
+    /// a state that behaves like `state` whatever input follows. `row_count` is the number of
+    /// rows of the group that the function was given, inserted minus deleted (the function must
+    /// have been given every row of the group, without filter or deduplication).
+    ///
+    /// It defaults to `true`: a function normally encodes its whole state. The streaming hash
+    /// aggregation writes a group to its intermediate state table in the middle of an epoch,
+    /// after which the group may be evicted and decoded again, only when this holds for every
+    /// state of the group.
+    fn encodes_state_exactly(&self, _state: &AggregateState, _row_count: i64) -> bool {
+        true
+    }
+
     /// Decode the state from a datum in state table.
     fn decode_state(&self, datum: Datum) -> Result<AggregateState> {
         Ok(AggregateState::Datum(datum))
