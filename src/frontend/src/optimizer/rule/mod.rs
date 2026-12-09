@@ -265,6 +265,11 @@ pub use unique_key_simplify_rule::*;
 // planner/preserve-materialized-view-key
 // planner/null-contradictions-and-in-lists
 // planner/broadcast-small-join-side-and-cross-joins
+// A provable upper bound of the rows of a plan (`*_broadcast_small_join_side`).
+pub(crate) mod row_bound;
+// Rule `ConstantKeyJoinRule` (`batch_broadcast_cross_join`).
+mod constant_key_join_rule;
+pub use constant_key_join_rule::*;
 // planner/join-below-group-ops
 // Rule `JoinBelowGroupOpRule` (`batch_push_join_below_group_ops`).
 mod join_below_group_op_rule;
@@ -508,6 +513,7 @@ macro_rules! for_all_rules {
             // planner/prune-null-union-branches
             // planner/null-contradictions-and-in-lists
             // planner/broadcast-small-join-side-and-cross-joins
+            , { ConstantKeyJoinRule }
             // planner/join-below-group-ops
             , { JoinBelowGroupOpRule }
             // planner/narrow-value-aggregates
