@@ -219,6 +219,9 @@ pub use always_false_filter_rule::*;
 // planner/batch-inner-join-to-semi-join
 // planner/batch-join-keys-not-null
 // planner/batch-date-range-predicates
+// Range form of date predicates (`batch_date_range_predicates`).
+mod date_range_predicate_rule;
+pub use date_range_predicate_rule::*;
 // planner/batch-cost-based-join-ordering-and-cardinality-feedback
 // planner/union-scans-merge-and-share
 // planner/shared-subplans-and-stacked-aggregations
@@ -403,6 +406,7 @@ macro_rules! for_all_rules {
             // planner/batch-inner-join-to-semi-join
             // planner/batch-join-keys-not-null
             // planner/batch-date-range-predicates
+            , { DateRangePredicateRule }
             // planner/batch-cost-based-join-ordering-and-cardinality-feedback
             // planner/union-scans-merge-and-share
             // planner/shared-subplans-and-stacked-aggregations
