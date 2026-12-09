@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | Kind | optimizer rule (streaming and batch) |
-| Branch | `proto/streaming-prune-empty-relation` (streaming), `proto/plan-reduction-batch-keys` (batch) |
+| Branch | `planner/column-facts-and-empty-relations` |
 | Status | prototype; streaming in rc4, batch in rc5; present in rc8 |
 | Variables | `streaming_prune_empty_relation` (false), `batch_simplify_column_facts` (false) |
 | Design note | [`streaming-plan-reduction.md`](../../dev/src/design/streaming-plan-reduction.md), sections "What the prototype does (A to H)", "8. Aggregate of a constant", "Batch: column facts, unique keys and repeated lookups" |

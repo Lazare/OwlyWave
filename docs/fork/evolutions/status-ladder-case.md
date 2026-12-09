@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | Kind | optimizer rule (streaming and batch) |
-| Branch | `proto/plan-reduction-union-scans` |
+| Branch | `planner/status-ladder-case` |
 | Status | prototype in rc5; present in rc8 |
 | Variables | `streaming_status_ladder_case` (false), `batch_status_ladder_case` (false) |
 | Design note | [`streaming-plan-reduction.md`](../../dev/src/design/streaming-plan-reduction.md), section "SL" |

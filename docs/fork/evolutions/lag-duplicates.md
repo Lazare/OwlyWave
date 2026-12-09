@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | Kind | optimizer rule (batch) |
-| Branch | `proto/plan-reduction-batch-lag` |
+| Branch | `planner/batch-lag-duplicate-detection` |
 | Status | prototype in rc5; present in rc8 |
 | Variables | `batch_rewrite_lag_duplicates` (false) |
 | Design note | [`streaming-plan-reduction.md`](../../dev/src/design/streaming-plan-reduction.md), section "BL" |

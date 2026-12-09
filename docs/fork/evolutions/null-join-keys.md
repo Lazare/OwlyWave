@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | Kind | optimizer rule (streaming and batch) |
-| Branch | `proto/plan-reduction-nullkey` |
+| Branch | `planner/null-join-keys` |
 | Status | prototype in rc7; present in rc8 |
 | Variables | `streaming_simplify_null_join_keys` (false), `batch_simplify_null_join_keys` (false) |
 | Design note | [`streaming-plan-reduction.md`](../../dev/src/design/streaming-plan-reduction.md), section "NK" |
