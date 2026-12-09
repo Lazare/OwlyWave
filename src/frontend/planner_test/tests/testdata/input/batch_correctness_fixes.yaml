@@ -261,6 +261,7 @@
 - name: greatest - scalar subquery with the streaming unnesting of the prototype
   before: [greatest_setup]
   sql: |
+    set streaming_simplify_subquery_unnesting = true;
     select x, (select greatest(max(y), 0) from gb where gb.x = ga.x) as g from ga;
   expected_outputs:
   - stream_plan
