@@ -407,6 +407,8 @@ pub(crate) fn gen_create_mv_graph(
             // planner/reduce-group-keys
             // planner/prune-null-union-branches
             // planner/streaming-distributed-union
+            // `LogicalUnion::to_stream_with_dist_required`.
+            || config.streaming_distributed_union()
             // planner/null-contradictions-and-in-lists
             // planner/push-filters-below-group-topn
             // planner/narrow-value-aggregates
