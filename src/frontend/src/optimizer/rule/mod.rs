@@ -253,6 +253,9 @@ mod repeated_lookup_merge_rule;
 pub use repeated_lookup_merge_rule::*;
 // planner/lookups-under-dedup
 // planner/transitive-predicates
+// Rule `TransitivePredicateRule` (`streaming_transitive_predicates`, `batch_transitive_predicates`).
+mod transitive_predicate_rule;
+pub use transitive_predicate_rule::*;
 // planner/stream-key-reduction
 // planner/unique-key-simplifications
 mod unique_key_simplify_rule;
@@ -454,6 +457,7 @@ macro_rules! for_all_rules {
             // planner/restrictions-from-or-conditions
             // planner/or-join-to-union
             // planner/transitive-predicates
+            , { TransitivePredicateRule }
             // planner/aggregation-below-join
             , { BushyTreeJoinOrderingRule }
             , { StreamProjectMergeRule }

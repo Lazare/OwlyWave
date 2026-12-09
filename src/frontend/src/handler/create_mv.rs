@@ -404,6 +404,8 @@ pub(crate) fn gen_create_mv_graph(
             // planner/restrictions-from-or-conditions
             // planner/or-join-to-union
             // planner/transitive-predicates
+            // Rule `TransitivePredicateRule`.
+            || config.streaming_transitive_predicates()
             // planner/aggregation-below-join
             // planner/set-operation-to-count
             // planner/set-operation-filter-merge
