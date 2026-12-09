@@ -260,6 +260,24 @@ message Cardinality {
   // Fork, in the cardinality of a materialized view only: the columns, by column id, that the
   // planner proved never `NULL` in its rows when it was created. Planning metadata.
   repeated int32 fork_proven_non_null_column_ids = 1003;
+  // Fork, in the cardinality of a materialized view only: the inclusions that the planner proved
+  // between its rows and those of the relations that it reads when it was created. Planning
+  // metadata.
+  repeated ProvenInclusion fork_proven_inclusions = 1004;
+}
+
+// Fork: an inclusion between the rows of a materialized view and those of a relation `table_id`
+// that it reads, at every barrier. The column `column_ids[i]` of the view is paired with the
+// column `table_column_ids[i]` of the relation, and two rows correspond when they hold the same
+// values in every pair (`NULL` compared as a value). With `covers`, every row of the relation has
+// a corresponding row in the view; with `within`, every row of the view has a corresponding row
+// in the relation. By column id.
+message ProvenInclusion {
+  uint32 table_id = 1;
+  repeated int32 table_column_ids = 2;
+  repeated int32 column_ids = 3;
+  bool covers = 4;
+  bool within = 5;
 }
 
 // Fork: in the rows of a materialized view at every barrier, two rows that hold the same values

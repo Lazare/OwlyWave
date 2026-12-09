@@ -696,6 +696,7 @@ pub(crate) mod tests {
             proven_unique_keys: vec![],
             proven_functional_dependencies: vec![],
             proven_non_null_columns: vec![],
+            proven_inclusions: vec![],
             created_at_epoch: None,
             initialized_at_epoch: None,
             stream_job_status: StreamJobStatus::Creating,
