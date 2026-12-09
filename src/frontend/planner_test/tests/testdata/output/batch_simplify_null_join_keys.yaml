@@ -17,15 +17,7 @@
   sql: |
     set batch_simplify_null_join_keys = false;
     select a.id, b.label from a join b on a.bk = b.k where b.k is null;
-  batch_plan: |-
-    BatchExchange { order: [], dist: Single }
-    └─BatchHashJoin { type: Inner, predicate: a.bk = b.k, output: [a.id, b.label] }
-      ├─BatchExchange { order: [], dist: HashShard(a.bk) }
-      │ └─BatchFilter { predicate: IsNull(a.bk) }
-      │   └─BatchScan { table: a, columns: [a.id, a.bk], distribution: UpstreamHashShard(a.id) }
-      └─BatchExchange { order: [], dist: HashShard(b.k) }
-        └─BatchFilter { predicate: IsNull(b.k) }
-          └─BatchScan { table: b, columns: [b.k, b.label], distribution: SomeShard }
+  batch_plan: 'BatchValues { rows: [] }'
 - name: inner join - the key of the right side is null
   before:
   - setup
@@ -128,7 +120,8 @@
     └─BatchProject { exprs: [a.id, null:Varchar, c.v] }
       └─BatchLookupJoin { type: Inner, predicate: a.id = c.id, output: all, lookup table: c }
         └─BatchExchange { order: [], dist: UpstreamHashShard(a.id) }
-          └─BatchScan { table: a, columns: [a.id], distribution: UpstreamHashShard(a.id) }
+          └─BatchFilter { predicate: IsNotNull(a.id) }
+            └─BatchScan { table: a, columns: [a.id], distribution: UpstreamHashShard(a.id) }
 - name: left join - the key of the left (preserved) side is null, the right side is not read
   before:
   - setup
@@ -194,7 +187,7 @@
             └─BatchLookupJoin { type: Inner, predicate: a.id = b.id, output: all, lookup table: b }
               └─BatchExchange { order: [], dist: UpstreamHashShard(a.id) }
                 └─BatchProject { exprs: [a.id] }
-                  └─BatchFilter { predicate: IsNull(a.bk) }
+                  └─BatchFilter { predicate: IsNull(a.bk) AND IsNotNull(a.id) }
                     └─BatchScan { table: a, columns: [a.id, a.bk], distribution: UpstreamHashShard(a.id) }
 - name: right join - the key of the right (preserved) side is null
   before:
@@ -248,7 +241,8 @@
       │   └─BatchExchange { order: [], dist: Single }
       │     └─BatchScan { table: b, columns: [b.id, b.k], distribution: UpstreamHashShard(b.id) }
       └─BatchExchange { order: [], dist: HashShard(b.k) }
-        └─BatchScan { table: b, columns: [b.k, b.label], distribution: SomeShard }
+        └─BatchFilter { predicate: IsNotNull(b.k) }
+          └─BatchScan { table: b, columns: [b.k, b.label], distribution: SomeShard }
 - name: kept - is not distinct from with a null key on the preserved side
   before:
   - setup
@@ -292,9 +286,10 @@
     BatchExchange { order: [], dist: Single }
     └─BatchHashJoin { type: Inner, predicate: a.bk = b.k, output: [a.id, b.label] }
       ├─BatchExchange { order: [], dist: HashShard(a.bk) }
-      │ └─BatchScan { table: a, columns: [a.id, a.bk], distribution: UpstreamHashShard(a.id) }
+      │ └─BatchFilter { predicate: IsNotNull(a.bk) }
+      │   └─BatchScan { table: a, columns: [a.id, a.bk], distribution: UpstreamHashShard(a.id) }
       └─BatchExchange { order: [], dist: HashShard(b.k) }
-        └─BatchFilter { predicate: IsNull(b.label) }
+        └─BatchFilter { predicate: IsNotNull(b.k) AND IsNull(b.label) }
           └─BatchScan { table: b, columns: [b.k, b.label], distribution: SomeShard }
 - name: kept - the null column of the scan predicate is not output (mapping of the scan columns)
   before:
@@ -305,10 +300,11 @@
     BatchExchange { order: [], dist: Single }
     └─BatchHashJoin { type: Inner, predicate: a.bk = e.w, output: [a.id, e.p] }
       ├─BatchExchange { order: [], dist: HashShard(a.bk) }
-      │ └─BatchScan { table: a, columns: [a.id, a.bk], distribution: UpstreamHashShard(a.id) }
+      │ └─BatchFilter { predicate: IsNotNull(a.bk) }
+      │   └─BatchScan { table: a, columns: [a.id, a.bk], distribution: UpstreamHashShard(a.id) }
       └─BatchExchange { order: [], dist: HashShard(e.w) }
         └─BatchProject { exprs: [e.p, e.w] }
-          └─BatchFilter { predicate: IsNull(e.u) }
+          └─BatchFilter { predicate: IsNotNull(e.w) AND IsNull(e.u) }
             └─BatchScan { table: e, columns: [e.p, e.w, e.u], distribution: UpstreamHashShard(e.p) }
 - name: kept - the null column of the scan predicate is not output, single output column
   before:
@@ -319,10 +315,11 @@
     BatchExchange { order: [], dist: Single }
     └─BatchHashJoin { type: Inner, predicate: a.bk = e.w, output: [a.id] }
       ├─BatchExchange { order: [], dist: HashShard(a.bk) }
-      │ └─BatchScan { table: a, columns: [a.id, a.bk], distribution: UpstreamHashShard(a.id) }
+      │ └─BatchFilter { predicate: IsNotNull(a.bk) }
+      │   └─BatchScan { table: a, columns: [a.id, a.bk], distribution: UpstreamHashShard(a.id) }
       └─BatchExchange { order: [], dist: HashShard(e.w) }
         └─BatchProject { exprs: [e.w] }
-          └─BatchFilter { predicate: IsNull(e.u) }
+          └─BatchFilter { predicate: IsNotNull(e.w) AND IsNull(e.u) }
             └─BatchScan { table: e, columns: [e.w, e.u], distribution: SomeShard }
 - name: kept - is null above a left join on its optional side (anti join pattern)
   before:
@@ -331,13 +328,12 @@
     select a.id from a left join b on a.bk = b.k where b.k is null;
   batch_plan: |-
     BatchExchange { order: [], dist: Single }
-    └─BatchProject { exprs: [a.id] }
-      └─BatchFilter { predicate: IsNull(b.k) }
-        └─BatchHashJoin { type: LeftOuter, predicate: a.bk = b.k, output: [a.id, b.k] }
-          ├─BatchExchange { order: [], dist: HashShard(a.bk) }
-          │ └─BatchScan { table: a, columns: [a.id, a.bk], distribution: UpstreamHashShard(a.id) }
-          └─BatchExchange { order: [], dist: HashShard(b.k) }
-            └─BatchScan { table: b, columns: [b.k], distribution: SomeShard }
+    └─BatchHashJoin { type: LeftAnti, predicate: a.bk = b.k, output: [a.id] }
+      ├─BatchExchange { order: [], dist: HashShard(a.bk) }
+      │ └─BatchScan { table: a, columns: [a.id, a.bk], distribution: UpstreamHashShard(a.id) }
+      └─BatchExchange { order: [], dist: HashShard(b.k) }
+        └─BatchFilter { predicate: IsNotNull(b.k) }
+          └─BatchScan { table: b, columns: [b.k], distribution: SomeShard }
 - name: kept - the key is inside an expression other than a cast
   before:
   - setup
@@ -351,7 +347,8 @@
       │   └─BatchFilter { predicate: IsNull(a.bk) }
       │     └─BatchScan { table: a, columns: [a.id, a.bk], distribution: UpstreamHashShard(a.id) }
       └─BatchExchange { order: [], dist: HashShard(b.k) }
-        └─BatchScan { table: b, columns: [b.k, b.label], distribution: SomeShard }
+        └─BatchFilter { predicate: IsNotNull(b.k) }
+          └─BatchScan { table: b, columns: [b.k, b.label], distribution: SomeShard }
 - name: rewritten - comparison other than equality with a column known to be null (`<` is null too)
   before:
   - setup
@@ -364,8 +361,16 @@
   sql: |
     select a.id from a where a.bk not in (select k from b where k is null);
   batch_plan: |-
-    BatchExchange { order: [], dist: Single }
-    └─BatchScan { table: a, columns: [a.id], distribution: UpstreamHashShard(a.id) }
+    BatchNestedLoopJoin { type: Inner, predicate: ($expr1 > $expr2), output: [a.id] }
+    ├─BatchExchange { order: [], dist: Single }
+    │ └─BatchProject { exprs: [a.id, Case(IsNull(a.bk), 1:Int32, 2:Int32) as $expr1] }
+    │   └─BatchScan { table: a, columns: [a.id, a.bk], distribution: UpstreamHashShard(a.id) }
+    └─BatchProject { exprs: [Case((sum0(count) = 0:Int64), 0:Int32, (sum0(count filter(IsNull(b.k))) > 0:Int64), 2:Int32, 1:Int32) as $expr2] }
+      └─BatchSimpleAgg { aggs: [sum0(count), sum0(count filter(IsNull(b.k)))] }
+        └─BatchExchange { order: [], dist: Single }
+          └─BatchSimpleAgg { aggs: [count, count filter(IsNull(b.k))] }
+            └─BatchFilter { predicate: IsNull(b.k) }
+              └─BatchScan { table: b, columns: [b.k], distribution: SomeShard }
 - name: off - not in over a subquery of null keys
   before:
   - setup_off
@@ -374,23 +379,37 @@
     select a.id from a where a.bk not in (select k from b where k is null);
   logical_plan: |-
     LogicalProject { exprs: [a.id] }
-    └─LogicalApply { type: LeftAnti, on: (a.bk = b.k), correlated_id: 1 }
-      ├─LogicalScan { table: a, columns: [a.id, a.bk, a.x, a._rw_timestamp] }
-      └─LogicalProject { exprs: [b.k] }
-        └─LogicalFilter { predicate: IsNull(b.k) }
-          └─LogicalScan { table: b, columns: [b.id, b.k, b.label, b._rw_timestamp] }
+    └─LogicalProject { exprs: [a.id, a.bk, a.x, a._rw_timestamp] }
+      └─LogicalFilter { predicate: (Case(IsNull(a.bk), 1:Int32, 2:Int32) > $expr1) }
+        └─LogicalApply { type: LeftOuter, on: true, correlated_id: 2, max_one_row: true }
+          ├─LogicalApply { type: LeftAnti, on: (a.bk = b.k), correlated_id: 1 }
+          │ ├─LogicalScan { table: a, columns: [a.id, a.bk, a.x, a._rw_timestamp] }
+          │ └─LogicalProject { exprs: [b.k] }
+          │   └─LogicalFilter { predicate: IsNull(b.k) }
+          │     └─LogicalScan { table: b, columns: [b.id, b.k, b.label, b._rw_timestamp] }
+          └─LogicalProject { exprs: [Case((count = 0:Int64), 0:Int32, (count filter(IsNull(b.k)) > 0:Int64), 2:Int32, 1:Int32) as $expr1] }
+            └─LogicalAgg { aggs: [count, count filter(IsNull(b.k))] }
+              └─LogicalProject { exprs: [b.k] }
+                └─LogicalFilter { predicate: IsNull(b.k) }
+                  └─LogicalScan { table: b, columns: [b.id, b.k, b.label, b._rw_timestamp] }
   optimized_logical_plan_for_batch: |-
-    LogicalJoin { type: LeftAnti, on: (a.bk = b.k), output: [a.id] }
-    ├─LogicalScan { table: a, columns: [a.id, a.bk] }
-    └─LogicalScan { table: b, columns: [b.k], predicate: IsNull(b.k) }
+    LogicalJoin { type: Inner, on: ($expr1 > $expr2), output: [a.id] }
+    ├─LogicalProject { exprs: [a.id, Case(IsNull(a.bk), 1:Int32, 2:Int32) as $expr1] }
+    │ └─LogicalScan { table: a, columns: [a.id, a.bk] }
+    └─LogicalProject { exprs: [Case((count = 0:Int64), 0:Int32, (count filter(IsNull(b.k)) > 0:Int64), 2:Int32, 1:Int32) as $expr2] }
+      └─LogicalAgg { aggs: [count, count filter(IsNull(b.k))] }
+        └─LogicalScan { table: b, columns: [b.k], predicate: IsNull(b.k) }
   batch_plan: |-
-    BatchExchange { order: [], dist: Single }
-    └─BatchHashJoin { type: LeftAnti, predicate: a.bk = b.k, output: [a.id] }
-      ├─BatchExchange { order: [], dist: HashShard(a.bk) }
-      │ └─BatchScan { table: a, columns: [a.id, a.bk], distribution: UpstreamHashShard(a.id) }
-      └─BatchExchange { order: [], dist: HashShard(b.k) }
-        └─BatchFilter { predicate: IsNull(b.k) }
-          └─BatchScan { table: b, columns: [b.k], distribution: SomeShard }
+    BatchNestedLoopJoin { type: Inner, predicate: ($expr1 > $expr2), output: [a.id] }
+    ├─BatchExchange { order: [], dist: Single }
+    │ └─BatchProject { exprs: [a.id, Case(IsNull(a.bk), 1:Int32, 2:Int32) as $expr1] }
+    │   └─BatchScan { table: a, columns: [a.id, a.bk], distribution: UpstreamHashShard(a.id) }
+    └─BatchProject { exprs: [Case((sum0(count) = 0:Int64), 0:Int32, (sum0(count filter(IsNull(b.k))) > 0:Int64), 2:Int32, 1:Int32) as $expr2] }
+      └─BatchSimpleAgg { aggs: [sum0(count), sum0(count filter(IsNull(b.k)))] }
+        └─BatchExchange { order: [], dist: Single }
+          └─BatchSimpleAgg { aggs: [count, count filter(IsNull(b.k))] }
+            └─BatchFilter { predicate: IsNull(b.k) }
+              └─BatchScan { table: b, columns: [b.k], distribution: SomeShard }
 - id: setup_expr
   sql: |
     set batch_simplify_null_join_keys = true;
@@ -416,18 +435,14 @@
     select * from chain where bk is null;
   batch_plan: |-
     BatchExchange { order: [], dist: Single }
-    └─BatchHashJoin { type: LeftOuter, predicate: $expr2 = b.k, output: [a.id, a.bk, b.label] }
-      ├─BatchExchange { order: [], dist: HashShard($expr2) }
-      │ └─BatchProject { exprs: [a.id, a.bk, JsonbAccessStr($expr1, 'w':Varchar)::Int32 as $expr2] }
-      │   └─BatchHashJoin { type: LeftOuter, predicate: a.bk = e.p, output: [a.id, a.bk, $expr1] }
-      │     ├─BatchExchange { order: [], dist: HashShard(a.bk) }
-      │     │ └─BatchFilter { predicate: IsNull(a.bk) }
-      │     │   └─BatchScan { table: a, columns: [a.id, a.bk], distribution: UpstreamHashShard(a.id) }
-      │     └─BatchExchange { order: [], dist: HashShard(e.p) }
-      │       └─BatchProject { exprs: [e.p, JsonbBuildObject('w':Varchar, e.w) as $expr1] }
-      │         └─BatchScan { table: e, columns: [e.p, e.w], scan_ranges: [e.p IS NULL], distribution: UpstreamHashShard(e.p) }
+    └─BatchHashJoin { type: LeftOuter, predicate: null:Int32 = b.k, output: [a.id, a.bk, b.label] }
+      ├─BatchExchange { order: [], dist: HashShard(null:Int32) }
+      │ └─BatchProject { exprs: [a.id, a.bk, null:Int32] }
+      │   └─BatchFilter { predicate: IsNull(a.bk) }
+      │     └─BatchScan { table: a, columns: [a.id, a.bk], distribution: UpstreamHashShard(a.id) }
       └─BatchExchange { order: [], dist: HashShard(b.k) }
-        └─BatchScan { table: b, columns: [b.k, b.label], distribution: SomeShard }
+        └─BatchFilter { predicate: IsNotNull(b.k) }
+          └─BatchScan { table: b, columns: [b.k, b.label], distribution: SomeShard }
 - name: left join on a jsonb field of a padded column, through a view
   before:
   - setup_expr
@@ -469,7 +484,8 @@
       │   └─BatchFilter { predicate: IsNull(a.bk) }
       │     └─BatchScan { table: a, columns: [a.id, a.bk], distribution: UpstreamHashShard(a.id) }
       └─BatchExchange { order: [], dist: HashShard(b.k) }
-        └─BatchScan { table: b, columns: [b.k, b.label], distribution: SomeShard }
+        └─BatchFilter { predicate: IsNotNull(b.k) }
+          └─BatchScan { table: b, columns: [b.k, b.label], distribution: SomeShard }
 - name: kept - an expression that is not null when its column is null
   before:
   - setup_expr
@@ -485,4 +501,5 @@
       │   └─BatchFilter { predicate: IsNull(a.bk) }
       │     └─BatchScan { table: a, columns: [a.id, a.bk], distribution: UpstreamHashShard(a.id) }
       └─BatchExchange { order: [], dist: HashShard(b.k) }
-        └─BatchScan { table: b, columns: [b.k, b.label], distribution: SomeShard }
+        └─BatchFilter { predicate: IsNotNull(b.k) }
+          └─BatchScan { table: b, columns: [b.k, b.label], distribution: SomeShard }

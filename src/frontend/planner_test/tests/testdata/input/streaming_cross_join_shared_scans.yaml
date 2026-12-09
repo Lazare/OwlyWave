@@ -39,8 +39,38 @@
     set streaming_prune_empty_relation = true;
     set streaming_simplify_on_unique_key = true;
     set streaming_merge_repeated_lookups = true;
+    set streaming_merge_lookups_under_dedup = true;
+    set streaming_factor_union_join = true;
+    set streaming_simplify_subquery_unnesting = true;
+    set streaming_merge_union_scans = true;
+    set streaming_merge_stacked_aggregations = true;
+    set streaming_share_identical_subplans = true;
+    set streaming_unnest_lateral_functions = true;
+    set streaming_fold_key_self_join = true;
+    set streaming_share_union_scans = true;
+    set streaming_status_ladder_case = true;
+    set streaming_simplify_null_join_keys = true;
+    set streaming_narrow_value_aggregates = true;
+    set streaming_null_safe_eq_to_eq = true;
+    set streaming_simplify_exists_subquery = true;
+    set streaming_reduce_outer_joins = true;
+    set streaming_inline_values_join = true;
+    set streaming_derive_or_restrictions = true;
+    set streaming_or_join_to_union = true;
+    set streaming_transitive_predicates = true;
+    set streaming_push_agg_below_join = true;
+    set streaming_set_operation_to_count = true;
+    set streaming_merge_set_operation_filters = true;
+    set streaming_reduce_group_keys = true;
     set streaming_extended_unique_keys = true;
+    set streaming_prune_null_union_branches = true;
+    set streaming_distributed_union = true;
+    set streaming_preserve_mv_key = true;
+    set streaming_fold_null_contradictions = true;
+    set streaming_simplify_in_lists_and_coalesce = true;
     set streaming_allow_cross_join = true;
+    set streaming_push_filters_below_group_topn = true;
+    set streaming_narrow_values_through_filters = true;
     set streaming_allow_cross_join = true;
     create table f (k int primary key, g int, x int);
     create table c (name varchar primary key, rate int, lo int);
@@ -78,6 +108,7 @@
 - name: a union of two cross joins with shared scans
   before: [setup]
   sql: |
+    set streaming_share_union_scans = true;
     select * from v1 union all select * from v2;
   expected_outputs:
   - optimized_logical_plan_for_stream
@@ -85,6 +116,7 @@
 - name: a union of two cross joins with shared scans and the small sides copied
   before: [setup]
   sql: |
+    set streaming_share_union_scans = true;
     set streaming_broadcast_small_join_side = true;
     select * from v1 union all select * from v2;
   expected_outputs:
@@ -92,6 +124,7 @@
 - name: a union of two joins without equality with shared scans
   before: [setup]
   sql: |
+    set streaming_share_union_scans = true;
     select * from w1 union all select * from w2;
   expected_outputs:
   - optimized_logical_plan_for_stream
@@ -99,48 +132,58 @@
 - name: a union of two joins without equality with shared scans and merged scans
   before: [setup]
   sql: |
+    set streaming_share_union_scans = true;
+    set streaming_merge_union_scans = true;
+    set streaming_factor_union_join = true;
     select * from w1 union all select * from w2;
   expected_outputs:
   - stream_plan
 - name: a union of two branches d1 and d2 with shared scans
   before: [setup]
   sql: |
+    set streaming_share_union_scans = true;
     select * from d1 union all select * from d2;
   expected_outputs:
   - stream_plan
 - name: branch d1 alone with shared scans
   before: [setup]
   sql: |
+    set streaming_share_union_scans = true;
     select * from d1;
   expected_outputs:
   - stream_plan
 - name: a union of two branches a1 and a2 with shared scans
   before: [setup]
   sql: |
+    set streaming_share_union_scans = true;
     select * from a1 union all select * from a2;
   expected_outputs:
   - stream_plan
 - name: branch a1 alone with shared scans
   before: [setup]
   sql: |
+    set streaming_share_union_scans = true;
     select * from a1;
   expected_outputs:
   - stream_plan
 - name: a union of two branches e1 and e2 with shared scans
   before: [setup]
   sql: |
+    set streaming_share_union_scans = true;
     select * from e1 union all select * from e2;
   expected_outputs:
   - stream_plan
 - name: branch e1 alone with shared scans
   before: [setup]
   sql: |
+    set streaming_share_union_scans = true;
     select * from e1;
   expected_outputs:
   - stream_plan
 - name: a union whose branches share scans, cross joined with a one-column row and compared with it
   before: [setup]
   sql: |
+    set streaming_share_union_scans = true;
     select uv.* from uv join bound on true where uv.created_at < bound.ts;
   expected_outputs:
   - stream_plan
@@ -153,6 +196,7 @@
 - name: the same with shared scans and the small side copied
   before: [setup]
   sql: |
+    set streaming_share_union_scans = true;
     set streaming_broadcast_small_join_side = true;
     select uv.* from uv join bound on true where uv.created_at < bound.ts;
   expected_outputs:
@@ -160,6 +204,7 @@
 - name: the same with shared scans under another union
   before: [setup]
   sql: |
+    set streaming_share_union_scans = true;
     select id, label from (select uv.* from uv join bound on true where uv.created_at < bound.ts) x union all select id, name from pa;
   expected_outputs:
   - stream_plan
@@ -173,6 +218,7 @@
   before: [setup_rules]
   sql: |
     set streaming_broadcast_small_join_side = true;
+    set streaming_mv_distribution_guard = true;
     select uv.* from uv join bound on true where uv.created_at < bound.ts;
   expected_outputs:
   - stream_plan
@@ -198,12 +244,14 @@
   before: [setup_rules]
   sql: |
     set streaming_broadcast_small_join_side = true;
+    set streaming_mv_distribution_guard = true;
     select uvd.* from uvd join bound on true where uvd.created_at < bound.ts;
   expected_outputs:
   - stream_plan
 - name: a comparison with a one-row side whose table another branch of the union also reads
   before: [setup]
   sql: |
+    set streaming_share_union_scans = true;
     select p.id, st.updated_at from p join st on st.p_id = p.id join bound on true where st.updated_at < bound.ts
     union all
     select p.id, null::timestamptz from p join (select body from cfg where cid = 'other') o on true where o.body ->> 'off' = 'no';
@@ -228,6 +276,7 @@
 - name: a comparison with a one-row side (in the join condition) whose table another branch of the union also reads
   before: [setup]
   sql: |
+    set streaming_share_union_scans = true;
     select p.id, st.updated_at from p join st on st.p_id = p.id join bound on st.updated_at < bound.ts
     union all
     select p.id, null::timestamptz from p join (select body from cfg where cid = 'other') o on true where o.body ->> 'off' = 'no';

@@ -2,6 +2,7 @@
 - id: setup_rules
   sql: |
     set streaming_simplify_on_unique_key = true;
+    set streaming_merge_repeated_lookups = true;
     set streaming_preserve_mv_key = false;
     create table e (id int primary key, ref_id int, payload varchar);
     create table d (id int primary key, v varchar);
@@ -9,6 +10,7 @@
 - id: setup_keep
   sql: |
     set streaming_simplify_on_unique_key = true;
+    set streaming_merge_repeated_lookups = true;
     set streaming_preserve_mv_key = true;
     create table e (id int primary key, ref_id int, payload varchar);
     create table d (id int primary key, v varchar);
@@ -90,11 +92,11 @@
     └─StreamProject { exprs: [e.id, d.v], noop_update_hint: true }
       └─StreamHashAgg { group_key: [e.id, d.v], aggs: [count] }
         └─StreamExchange { dist: HashShard(e.id, d.v) }
-          └─StreamFilter { predicate: IsNotNull(d.v) }
-            └─StreamHashJoin { type: LeftOuter, predicate: e.ref_id = d.id, output: [e.id, d.v, e.ref_id, d.id] }
-              ├─StreamExchange { dist: HashShard(e.ref_id) }
-              │ └─StreamTableScan { table: e, columns: [e.id, e.ref_id], stream_scan_type: SnapshotBackfill, stream_key: [e.id], pk: [id], dist: UpstreamHashShard(e.id) }
-              └─StreamExchange { dist: HashShard(d.id) }
+          └─StreamHashJoin { type: Inner, predicate: e.ref_id = d.id, output: [e.id, d.v, e.ref_id, d.id] }
+            ├─StreamExchange { dist: HashShard(e.ref_id) }
+            │ └─StreamTableScan { table: e, columns: [e.id, e.ref_id], stream_scan_type: SnapshotBackfill, stream_key: [e.id], pk: [id], dist: UpstreamHashShard(e.id) }
+            └─StreamExchange { dist: HashShard(d.id) }
+              └─StreamFilter { predicate: IsNotNull(d.v) }
                 └─StreamTableScan { table: d, columns: [d.id, d.v], stream_scan_type: SnapshotBackfill, stream_key: [d.id], pk: [id], dist: UpstreamHashShard(d.id) }
 - name: top-1 per key over a scan - removed, the key does not change
   before:
@@ -176,15 +178,12 @@
   stream_plan: |-
     StreamMaterialize { columns: [id, payload, v, e.ref_id(hidden)], stream_key: [id, e.ref_id], pk_columns: [id, e.ref_id], pk_conflict: NoCheck }
     └─StreamProject { exprs: [e.id, ConcatOp(e.payload, '!':Varchar) as $expr1, d.v, e.ref_id] }
-      └─StreamHashJoin { type: Inner, predicate: e.id = e.id, output: [e.id, e.payload, d.v, e.id, e.ref_id] }
-        ├─StreamExchange { dist: HashShard(e.id) }
-        │ └─StreamTableScan { table: e, columns: [e.id, e.payload], stream_scan_type: SnapshotBackfill, stream_key: [e.id], pk: [id], dist: UpstreamHashShard(e.id) }
-        └─StreamExchange { dist: HashShard(e.id) }
-          └─StreamHashJoin { type: LeftOuter, predicate: e.ref_id = d.id, output: [e.id, d.v, e.ref_id, d.id] }
-            ├─StreamExchange { dist: HashShard(e.ref_id) }
-            │ └─StreamTableScan { table: e, columns: [e.id, e.ref_id], stream_scan_type: SnapshotBackfill, stream_key: [e.id], pk: [id], dist: UpstreamHashShard(e.id) }
-            └─StreamExchange { dist: HashShard(d.id) }
-              └─StreamTableScan { table: d, columns: [d.id, d.v], stream_scan_type: SnapshotBackfill, stream_key: [d.id], pk: [id], dist: UpstreamHashShard(d.id) }
+      └─StreamHashJoin { type: LeftOuter, predicate: e.ref_id = d.id, output: [e.id, e.payload, d.v, e.ref_id, d.id] }
+        ├─StreamExchange { dist: HashShard(e.ref_id) }
+        │ └─StreamFilter { predicate: IsNotNull(e.id) }
+        │   └─StreamTableScan { table: e, columns: [e.id, e.ref_id, e.payload], stream_scan_type: SnapshotBackfill, stream_key: [e.id], pk: [id], dist: UpstreamHashShard(e.id) }
+        └─StreamExchange { dist: HashShard(d.id) }
+          └─StreamTableScan { table: d, columns: [d.id, d.v], stream_scan_type: SnapshotBackfill, stream_key: [d.id], pk: [id], dist: UpstreamHashShard(d.id) }
 - name: self-join on the key removed - distributed as without the reductions
   before:
   - setup_keep
@@ -193,16 +192,14 @@
     join (select e2.id, d.v from e e2 left join d on e2.ref_id = d.id) x on e1.id = x.id;
   stream_plan: |-
     StreamMaterialize { columns: [id, payload, v, e.ref_id(hidden)], stream_key: [id, e.ref_id], pk_columns: [id, e.ref_id], pk_conflict: NoCheck }
-    └─StreamProject { exprs: [e.id, ConcatOp(e.payload, '!':Varchar) as $expr1, d.v, e.ref_id] }
-      └─StreamHashJoin { type: Inner, predicate: e.id = e.id, output: [e.id, e.payload, d.v, e.id, e.ref_id] }
-        ├─StreamExchange { dist: HashShard(e.id) }
-        │ └─StreamTableScan { table: e, columns: [e.id, e.payload], stream_scan_type: SnapshotBackfill, stream_key: [e.id], pk: [id], dist: UpstreamHashShard(e.id) }
-        └─StreamExchange { dist: HashShard(e.id) }
-          └─StreamHashJoin { type: LeftOuter, predicate: e.ref_id = d.id, output: [e.id, d.v, e.ref_id, d.id] }
-            ├─StreamExchange { dist: HashShard(e.ref_id) }
-            │ └─StreamTableScan { table: e, columns: [e.id, e.ref_id], stream_scan_type: SnapshotBackfill, stream_key: [e.id], pk: [id], dist: UpstreamHashShard(e.id) }
-            └─StreamExchange { dist: HashShard(d.id) }
-              └─StreamTableScan { table: d, columns: [d.id, d.v], stream_scan_type: SnapshotBackfill, stream_key: [d.id], pk: [id], dist: UpstreamHashShard(d.id) }
+    └─StreamExchange { dist: HashShard(e.id) }
+      └─StreamProject { exprs: [e.id, ConcatOp(e.payload, '!':Varchar) as $expr1, d.v, e.ref_id] }
+        └─StreamHashJoin { type: LeftOuter, predicate: e.ref_id = d.id, output: [e.id, e.payload, d.v, e.ref_id, d.id] }
+          ├─StreamExchange { dist: HashShard(e.ref_id) }
+          │ └─StreamFilter { predicate: IsNotNull(e.id) }
+          │   └─StreamTableScan { table: e, columns: [e.id, e.ref_id, e.payload], stream_scan_type: SnapshotBackfill, stream_key: [e.id], pk: [id], dist: UpstreamHashShard(e.id) }
+          └─StreamExchange { dist: HashShard(d.id) }
+            └─StreamTableScan { table: d, columns: [d.id, d.v], stream_scan_type: SnapshotBackfill, stream_key: [d.id], pk: [id], dist: UpstreamHashShard(d.id) }
 - name: distribution by a column that the view does not output - not kept
   before:
   - setup_keep
@@ -212,15 +209,12 @@
   stream_plan: |-
     StreamMaterialize { columns: [payload, v, e.id(hidden), e.ref_id(hidden)], stream_key: [e.id, e.ref_id], pk_columns: [e.id, e.ref_id], pk_conflict: NoCheck }
     └─StreamProject { exprs: [ConcatOp(e.payload, '!':Varchar) as $expr1, d.v, e.id, e.ref_id] }
-      └─StreamHashJoin { type: Inner, predicate: e.id = e.id, output: [e.payload, d.v, e.id, e.id, e.ref_id] }
-        ├─StreamExchange { dist: HashShard(e.id) }
-        │ └─StreamTableScan { table: e, columns: [e.id, e.payload], stream_scan_type: SnapshotBackfill, stream_key: [e.id], pk: [id], dist: UpstreamHashShard(e.id) }
-        └─StreamExchange { dist: HashShard(e.id) }
-          └─StreamHashJoin { type: LeftOuter, predicate: e.ref_id = d.id, output: [e.id, d.v, e.ref_id, d.id] }
-            ├─StreamExchange { dist: HashShard(e.ref_id) }
-            │ └─StreamTableScan { table: e, columns: [e.id, e.ref_id], stream_scan_type: SnapshotBackfill, stream_key: [e.id], pk: [id], dist: UpstreamHashShard(e.id) }
-            └─StreamExchange { dist: HashShard(d.id) }
-              └─StreamTableScan { table: d, columns: [d.id, d.v], stream_scan_type: SnapshotBackfill, stream_key: [d.id], pk: [id], dist: UpstreamHashShard(d.id) }
+      └─StreamHashJoin { type: LeftOuter, predicate: e.ref_id = d.id, output: [e.payload, d.v, e.id, e.ref_id, d.id] }
+        ├─StreamExchange { dist: HashShard(e.ref_id) }
+        │ └─StreamFilter { predicate: IsNotNull(e.id) }
+        │   └─StreamTableScan { table: e, columns: [e.ref_id, e.payload, e.id], stream_scan_type: SnapshotBackfill, stream_key: [e.id], pk: [id], dist: UpstreamHashShard(e.id) }
+        └─StreamExchange { dist: HashShard(d.id) }
+          └─StreamTableScan { table: d, columns: [d.id, d.v], stream_scan_type: SnapshotBackfill, stream_key: [d.id], pk: [id], dist: UpstreamHashShard(d.id) }
 - name: batch lookup join on a view - key changed by the reductions
   before:
   - setup_rules
@@ -237,16 +231,21 @@
       join m1 on t.e_id = m1.id join m2 on t.e_id = m2.id join m3 on t.e_id = m3.id;
   batch_plan: |-
     BatchExchange { order: [], dist: Single }
-    └─BatchLookupJoin { type: Inner, predicate: t.e_id = m3.id, output: [t.id, m1.v, m2.n, m3.payload], lookup table: m3 }
-      └─BatchExchange { order: [], dist: UpstreamHashShard(t.e_id) }
-        └─BatchHashJoin { type: Inner, predicate: t.e_id = m2.id, output: [t.id, t.e_id, m1.v, m2.n] }
-          ├─BatchHashJoin { type: Inner, predicate: t.e_id = m1.id, output: [t.id, t.e_id, m1.v] }
-          │ ├─BatchExchange { order: [], dist: HashShard(t.e_id) }
-          │ │ └─BatchScan { table: t, columns: [t.id, t.e_id], distribution: UpstreamHashShard(t.id) }
-          │ └─BatchExchange { order: [], dist: HashShard(m1.id) }
-          │   └─BatchScan { table: m1, columns: [m1.id, m1.v], distribution: SomeShard }
-          └─BatchExchange { order: [], dist: HashShard(m2.id) }
-            └─BatchScan { table: m2, columns: [m2.id, m2.n], distribution: SomeShard }
+    └─BatchHashJoin { type: Inner, predicate: t.e_id = m3.id, output: [t.id, m1.v, m2.n, m3.payload] }
+      ├─BatchHashJoin { type: Inner, predicate: t.e_id = m2.id, output: [t.id, t.e_id, m1.v, m2.n] }
+      │ ├─BatchHashJoin { type: Inner, predicate: t.e_id = m1.id, output: [t.id, t.e_id, m1.v] }
+      │ │ ├─BatchExchange { order: [], dist: HashShard(t.e_id) }
+      │ │ │ └─BatchFilter { predicate: IsNotNull(t.e_id) }
+      │ │ │   └─BatchScan { table: t, columns: [t.id, t.e_id], distribution: UpstreamHashShard(t.id) }
+      │ │ └─BatchExchange { order: [], dist: HashShard(m1.id) }
+      │ │   └─BatchFilter { predicate: IsNotNull(m1.id) }
+      │ │     └─BatchScan { table: m1, columns: [m1.id, m1.v], distribution: SomeShard }
+      │ └─BatchExchange { order: [], dist: HashShard(m2.id) }
+      │   └─BatchFilter { predicate: IsNotNull(m2.id) }
+      │     └─BatchScan { table: m2, columns: [m2.id, m2.n], distribution: SomeShard }
+      └─BatchExchange { order: [], dist: HashShard(m3.id) }
+        └─BatchFilter { predicate: IsNotNull(m3.id) }
+          └─BatchScan { table: m3, columns: [m3.id, m3.payload], distribution: SomeShard }
 - name: batch lookup join on a view - key kept
   before:
   - setup_keep
@@ -269,7 +268,8 @@
           └─BatchExchange { order: [], dist: UpstreamHashShard(t.e_id) }
             └─BatchLookupJoin { type: Inner, predicate: t.e_id = m1.id, output: [t.id, t.e_id, m1.v], lookup table: m1 }
               └─BatchExchange { order: [], dist: UpstreamHashShard(t.e_id) }
-                └─BatchScan { table: t, columns: [t.id, t.e_id], distribution: UpstreamHashShard(t.id) }
+                └─BatchFilter { predicate: IsNotNull(t.e_id) }
+                  └─BatchScan { table: t, columns: [t.id, t.e_id], distribution: UpstreamHashShard(t.id) }
 - name: streaming join on a view - key changed by the reductions
   before:
   - setup_rules

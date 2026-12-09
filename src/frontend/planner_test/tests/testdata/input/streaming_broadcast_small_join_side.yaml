@@ -48,6 +48,7 @@
 - name: a left join with one constant row
   before: [setup]
   sql: |
+    set streaming_inline_values_join = false;
     select f.k, v.label from (select k, 1 as one from f) f left join (values (1, 'only')) v(one, label) on f.one = v.one;
   expected_outputs:
   - stream_plan
@@ -112,18 +113,21 @@
 - name: a side of 10 constant rows
   before: [setup]
   sql: |
+    set streaming_inline_values_join = false;
     select f.k, v.x from (select k, 1 as one from f) f join (values (1, 1), (1, 2), (1, 3), (1, 4), (1, 5), (1, 6), (1, 7), (1, 8), (1, 9), (1, 10)) v(one, x) on f.one = v.one;
   expected_outputs:
   - stream_plan
 - name: kept - a side of 11 constant rows
   before: [setup]
   sql: |
+    set streaming_inline_values_join = false;
     select f.k, v.x from (select k, 1 as one from f) f join (values (1, 1), (1, 2), (1, 3), (1, 4), (1, 5), (1, 6), (1, 7), (1, 8), (1, 9), (1, 10), (1, 11)) v(one, x) on f.one = v.one;
   expected_outputs:
   - stream_plan
 - name: kept - a side of 5 constant rows with a proven limit of 3
   before: [setup]
   sql: |
+    set streaming_inline_values_join = false;
     set streaming_broadcast_small_join_side_max_proven_rows = 3;
     select f.k, v.x from (select k, 1 as one from f) f join (values (1, 1), (1, 2), (1, 3), (1, 4), (1, 5)) v(one, x) on f.one = v.one;
   expected_outputs:
@@ -131,6 +135,7 @@
 - name: a side of 5 constant rows with a proven limit of 5
   before: [setup]
   sql: |
+    set streaming_inline_values_join = false;
     set streaming_broadcast_small_join_side_max_proven_rows = 5;
     select f.k, v.x from (select k, 1 as one from f) f join (values (1, 1), (1, 2), (1, 3), (1, 4), (1, 5)) v(one, x) on f.one = v.one;
   expected_outputs:
@@ -406,6 +411,7 @@
 - name: constant correlation - kept, a nullable inner column that nothing fixes
   before: [setup_gate]
   sql: |
+    set streaming_transitive_predicates = false;
     select f.k from (select k, x, 1 as one from f) f where exists (select 1 from s where s.val = f.one);
   expected_outputs:
   - stream_plan
@@ -463,6 +469,7 @@
 - name: column facts - kept, max of a constant without group key (NULL on an empty input)
   before: [setup_gate]
   sql: |
+    set streaming_transitive_predicates = false;
     select f.k, m.n from (select k, 1 as one from f) f join (select max(1) as one, count(*) as n from s) m on f.one = m.one;
   expected_outputs:
   - stream_plan

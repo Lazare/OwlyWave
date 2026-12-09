@@ -39,6 +39,9 @@ set streaming_merge_union_scans = false;
 statement ok
 set streaming_share_identical_subplans = false;
 
+statement ok
+set streaming_factor_union_join = false;
+
 # three branches over the same table become one CASE, one branch over another table
 
 statement ok
@@ -152,6 +155,9 @@ set streaming_merge_union_scans = false;
 
 statement ok
 set streaming_share_identical_subplans = false;
+
+statement ok
+set streaming_factor_union_join = false;
 
 # three branches over the same table become one CASE, one branch over another table
 
@@ -267,6 +273,9 @@ set streaming_merge_union_scans = true;
 statement ok
 set streaming_share_identical_subplans = false;
 
+statement ok
+set streaming_factor_union_join = false;
+
 # three branches over the same table become one CASE, one branch over another table
 
 statement ok
@@ -380,6 +389,9 @@ set streaming_merge_union_scans = true;
 
 statement ok
 set streaming_share_identical_subplans = false;
+
+statement ok
+set streaming_factor_union_join = false;
 
 # three branches over the same table become one CASE, one branch over another table
 
@@ -495,6 +507,9 @@ set streaming_merge_union_scans = false;
 statement ok
 set streaming_share_identical_subplans = true;
 
+statement ok
+set streaming_factor_union_join = true;
+
 # three branches over the same table become one CASE, one branch over another table
 
 statement ok
@@ -608,6 +623,9 @@ set streaming_merge_union_scans = false;
 
 statement ok
 set streaming_share_identical_subplans = false;
+
+statement ok
+set streaming_factor_union_join = false;
 
 # After the backfill: with and without the variables, every materialized view holds the same rows.
 

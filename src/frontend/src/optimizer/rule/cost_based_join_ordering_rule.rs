@@ -301,8 +301,11 @@ fn cost_based_join(
             lookup_join_enabled,
             learned: Some(&**CARDINALITY_LEARNING_STORE),
         };
-        if let Some(learned_graph) = learned_estimator.graph(join, required)
-            && let Some(candidate) = learned_graph.best_tree(heuristic)
+        if let Some(mut learned_graph) = learned_estimator.graph(join, required)
+            && let Some(candidate) = {
+                separate_implied(&mut learned_graph);
+                learned_graph.best_tree(heuristic)
+            }
             && candidate != tree
         {
             let current_cost = learned_graph.planned(&tree).cost;

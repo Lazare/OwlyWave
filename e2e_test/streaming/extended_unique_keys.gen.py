@@ -3,6 +3,7 @@
 through calls of functions declared `unsafe_assume_injective`, functional dependencies of outer
 joins on a unique side, and the unique keys proven for a materialized view, recorded in its
 catalog and used by the jobs that read it), with `streaming_simplify_on_unique_key` and
+`streaming_reduce_group_keys` on in both modes.
 
 Every query is materialized with and without the variable, and both materialized views must hold
 the same rows, with the same multiplicities, as the batch query (planned with
@@ -135,8 +136,11 @@ out.append(f"""# Differential test of `{VAR}`: every query is materialized twice
 """)
 stmt("SET RW_IMPLICIT_FLUSH TO true")
 stmt("set streaming_simplify_on_unique_key = true")
+stmt("set streaming_reduce_group_keys = true")
 # On by default, these would keep the aggregation that gives a view its key, and merge
 # the branches of a union over one input into an expand, before the extended keys are used.
+stmt("set streaming_preserve_mv_key = false")
+stmt("set streaming_merge_union_scans = false")
 for sql in FUNCTIONS:
     stmt(sql)
 for name, columns in TABLES:
@@ -156,6 +160,8 @@ for sfx in ('off', 'on'):
         stmt(f"create materialized view {P}{name}_{sfx} as {sql_of(sql, sfx)}")
 stmt(f"set {VAR} = false")
 stmt("set batch_extended_unique_keys = true")
+stmt("set batch_simplify_on_unique_key = true")
+stmt("set batch_reduce_group_keys = true")
 compare_all("After the backfill")
 
 for title, statements in ROUNDS[1:]:
@@ -175,6 +181,9 @@ for name, _ in reversed(TABLES):
     stmt(f"drop table {P}{name}")
 stmt(f"drop function {P}hid")
 stmt(f"drop function {P}hid_inner")
+for v in (VAR, 'batch_extended_unique_keys', 'batch_simplify_on_unique_key', 'batch_reduce_group_keys',
+          'streaming_simplify_on_unique_key', 'streaming_reduce_group_keys',
+          'streaming_preserve_mv_key', 'streaming_merge_union_scans'):
     stmt(f"set {v} = default")
 
 open(sys.argv[1], 'w').write("\n".join(out))

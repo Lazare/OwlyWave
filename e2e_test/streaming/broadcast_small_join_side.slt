@@ -410,6 +410,9 @@ statement ok
 create materialized view sbsj_sh_union_left_ref as select u.k, u.x from (select k, x, 1 as one from sbsj_f where g = 1 union all select k, x, 1 as one from sbsj_f where g = 2) u join (select lo - 1 as v, 1 as one from sbsj_c where name = 'main') c on u.one = c.one and u.x > c.v union all select n.g, n.x from (select g, x, 1 as one from sbsj_n) n join (select rate, 1 as one from sbsj_c where name = 'other') o on n.one = o.one;
 
 statement ok
+set streaming_share_union_scans = true;
+
+statement ok
 create materialized view sbsj_sh_dyn_on_sh as select f.k, f.x from sbsj_f f join (select lo - 1 as v from sbsj_c where name = 'main') c on f.x > c.v union all select f.k, f.g from sbsj_f f join (select rate from sbsj_c where name = 'other') o on true where o.rate > 4;
 
 statement ok
@@ -432,6 +435,9 @@ create materialized view sbsj_sh_union_left_shb as select u.k, u.x from (select 
 
 statement ok
 set streaming_broadcast_small_join_side = false;
+
+statement ok
+set streaming_share_union_scans = false;
 
 statement ok
 set streaming_allow_cross_join = false;

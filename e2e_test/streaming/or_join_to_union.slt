@@ -23,8 +23,14 @@ create table sojt_n (k int, v int);
 statement ok
 set streaming_or_join_to_union = false;
 
+statement ok
+set streaming_allow_cross_join = false;
+
 statement error nested-loop join
 create materialized view sojt_refused as select a.id, b.id as bid from sojt_a a join sojt_b b on a.id = b.id1 or a.id = b.id2;
+
+statement ok
+set streaming_allow_cross_join = true;
 
 # Rows present before the materialized views are created: they go through the backfill.
 

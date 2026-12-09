@@ -2686,6 +2686,7 @@ impl LogicalJoin {
         // that hold a constant, is within its join columns is keyed without them: the join then
         // keeps none of the key columns of that side in its own stream key.
         let (left, right) = if !eq_indexes.is_empty()
+            && broadcast_small_side_is_right.is_none()
             && !self.should_be_temporal_join()
         {
             let lhs: Vec<usize> = eq_indexes.iter().map(|(l, _)| *l).collect();
