@@ -396,6 +396,8 @@ pub(crate) fn gen_create_mv_graph(
             // planner/null-safe-equality-to-equality
             // planner/exists-subquery-simplification
             // planner/outer-join-reduction
+            // Rule `OuterJoinReduceRule`.
+            || config.streaming_reduce_outer_joins()
             // planner/covered-outer-joins
             // planner/null-contradictions-and-in-lists
             // planner/inline-values-join

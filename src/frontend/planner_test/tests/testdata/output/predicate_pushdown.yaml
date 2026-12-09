@@ -422,10 +422,9 @@
     create table t2(v1 int, v2 int);
     select * from t1 left join t2 on t1.v1 = t2.v1 where t2.v1 is not null and t1.v1 + 5 is not null;
   optimized_logical_plan_for_batch: |-
-    LogicalFilter { predicate: IsNotNull(t2.v1) }
-    └─LogicalJoin { type: LeftOuter, on: (t1.v1 = t2.v1), output: all }
-      ├─LogicalScan { table: t1, columns: [t1.v1, t1.v2], predicate: IsNotNull((t1.v1 + 5:Int32)) }
-      └─LogicalScan { table: t2, columns: [t2.v1, t2.v2], predicate: IsNotNull((t2.v1 + 5:Int32)) }
+    LogicalJoin { type: Inner, on: (t1.v1 = t2.v1), output: all }
+    ├─LogicalScan { table: t1, columns: [t1.v1, t1.v2], predicate: IsNotNull(t1.v1) AND IsNotNull((t1.v1 + 5:Int32)) }
+    └─LogicalScan { table: t2, columns: [t2.v1, t2.v2], predicate: IsNotNull(t2.v1) AND IsNotNull((t2.v1 + 5:Int32)) }
 - name: eq-predicate derived condition is banned for impure function e.g. `now()`
   sql: |
     create table t1(v1 timestamp with time zone);
