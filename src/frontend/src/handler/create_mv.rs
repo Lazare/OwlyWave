@@ -388,10 +388,14 @@ pub(crate) fn gen_create_mv_graph(
             // planner/subquery-agg-left-join
             // planner/narrow-join-inputs
             // planner/union-scans-merge-and-share
+            // Rule `UnionScanMergeRule`.
+            || config.streaming_merge_union_scans()
             // planner/shared-subplans-and-stacked-aggregations
             // planner/lateral-table-functions-and-key-self-joins
             // planner/group-key-star-joins
             // planner/union-scans-merge-and-share
+            // Rule `UnionScanShareRule`.
+            || config.streaming_share_union_scans()
             // planner/status-ladder-case
             // planner/null-join-keys
             // planner/narrow-value-aggregates
