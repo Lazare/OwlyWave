@@ -30,6 +30,7 @@ user batch_enable_lookup_join
 user batch_enable_sort_agg
 user batch_exchange_buffer_max_mb
 user batch_expr_strict_mode
+user batch_extended_unique_keys
 user batch_hnsw_ef_search
 user batch_parallelism
 user batch_phased_stages
@@ -90,6 +91,7 @@ user streaming_cache_refill_policy
 user streaming_enable_bushy_join
 user streaming_enable_delta_join
 user streaming_enable_unaligned_join
+user streaming_extended_unique_keys
 user streaming_force_filter_inside_join
 user streaming_join_encoding
 user streaming_max_parallelism
