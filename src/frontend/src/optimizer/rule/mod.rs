@@ -203,6 +203,49 @@ mod min_max_on_index_rule;
 pub use min_max_on_index_rule::*;
 mod always_false_filter_rule;
 pub use always_false_filter_rule::*;
+// planner/batch-empty-relation-pruning
+// planner/column-facts-and-empty-relations
+// planner/union-join-factoring
+// planner/subquery-unnesting
+// planner/null-safe-equality-to-equality
+// planner/exists-subquery-simplification
+// planner/outer-join-reduction
+// planner/covered-outer-joins
+// planner/restrict-optional-join-side
+// planner/null-join-keys
+// planner/narrow-value-aggregates
+// planner/batch-lag-duplicate-detection
+// planner/batch-cost-based-join-ordering-and-cardinality-feedback
+// planner/batch-inner-join-to-semi-join
+// planner/batch-join-keys-not-null
+// planner/batch-date-range-predicates
+// planner/batch-cost-based-join-ordering-and-cardinality-feedback
+// planner/union-scans-merge-and-share
+// planner/shared-subplans-and-stacked-aggregations
+// planner/share-table-scans
+// planner/lateral-table-functions-and-key-self-joins
+// planner/group-key-star-joins
+// planner/shared-subplans-and-stacked-aggregations
+// planner/status-ladder-case
+// planner/inline-values-join
+// planner/restrictions-from-or-conditions
+// planner/or-join-to-union
+// planner/repeated-lookup-merge
+// planner/lookups-under-dedup
+// planner/transitive-predicates
+// planner/stream-key-reduction
+// planner/unique-key-simplifications
+// planner/aggregation-below-join
+// planner/set-operation-to-count
+// planner/set-operation-filter-merge
+// planner/reduce-group-keys
+// planner/prune-null-union-branches
+// planner/preserve-materialized-view-key
+// planner/null-contradictions-and-in-lists
+// planner/broadcast-small-join-side-and-cross-joins
+// planner/join-below-group-ops
+// planner/push-filters-below-group-topn
+// planner/narrow-join-inputs
 mod join_project_transpose_rule;
 pub use join_project_transpose_rule::*;
 mod limit_push_down_rule;
@@ -341,6 +384,39 @@ macro_rules! for_all_rules {
             , { RewriteLikeExprRule }
             , { MinMaxOnIndexRule }
             , { AlwaysFalseFilterRule }
+            // planner/batch-empty-relation-pruning
+            // planner/column-facts-and-empty-relations
+            // planner/unique-key-simplifications
+            // planner/repeated-lookup-merge
+            // planner/lookups-under-dedup
+            // planner/union-join-factoring
+            // planner/subquery-unnesting
+            // planner/null-safe-equality-to-equality
+            // planner/narrow-join-inputs
+            // planner/exists-subquery-simplification
+            // planner/outer-join-reduction
+            // planner/covered-outer-joins
+            // planner/null-join-keys
+            // planner/narrow-value-aggregates
+            // planner/batch-lag-duplicate-detection
+            // planner/batch-cost-based-join-ordering-and-cardinality-feedback
+            // planner/batch-inner-join-to-semi-join
+            // planner/batch-join-keys-not-null
+            // planner/batch-date-range-predicates
+            // planner/batch-cost-based-join-ordering-and-cardinality-feedback
+            // planner/union-scans-merge-and-share
+            // planner/shared-subplans-and-stacked-aggregations
+            // planner/lateral-table-functions-and-key-self-joins
+            // planner/union-scans-merge-and-share
+            // planner/lateral-table-functions-and-key-self-joins
+            // planner/group-key-star-joins
+            // planner/shared-subplans-and-stacked-aggregations
+            // planner/status-ladder-case
+            // planner/inline-values-join
+            // planner/restrictions-from-or-conditions
+            // planner/or-join-to-union
+            // planner/transitive-predicates
+            // planner/aggregation-below-join
             , { BushyTreeJoinOrderingRule }
             , { StreamProjectMergeRule }
             , { StreamProjectSplitRule }
@@ -388,6 +464,14 @@ macro_rules! for_all_rules {
             , { TopNToVectorSearchRule }
             , { CorrelatedTopNToVectorSearchRule }
             , { MvSelectionRule }
+            // planner/set-operation-to-count
+            // planner/set-operation-filter-merge
+            // planner/reduce-group-keys
+            // planner/prune-null-union-branches
+            // planner/null-contradictions-and-in-lists
+            // planner/broadcast-small-join-side-and-cross-joins
+            // planner/join-below-group-ops
+            // planner/narrow-value-aggregates
         }
     };
 }

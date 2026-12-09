@@ -17,6 +17,7 @@ use risingwave_pb::batch_plan::GroupTopNNode;
 use risingwave_pb::batch_plan::plan_node::NodeBody;
 
 use super::batch::prelude::*;
+// planner/batch-distributed-union
 use super::utils::{Distill, childless_record};
 use super::{
     BatchPlanRef as PlanRef, ExprRewritable, PlanBase, PlanTreeNodeUnary, ToBatchPb,
