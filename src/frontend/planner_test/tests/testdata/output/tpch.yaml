@@ -3325,8 +3325,7 @@
         └─LogicalProject { exprs: [part.p_partkey, (0.2:Decimal * Case((count(lineitem.l_quantity) = 0:Int32), null:Decimal, (sum(lineitem.l_quantity) / count(lineitem.l_quantity)::Decimal))) as $expr1] }
           └─LogicalAgg { group_key: [part.p_partkey], aggs: [sum(lineitem.l_quantity), count(lineitem.l_quantity)] }
             └─LogicalJoin { type: LeftOuter, on: IsNotDistinctFrom(part.p_partkey, lineitem.l_partkey), output: [part.p_partkey, lineitem.l_quantity] }
-              ├─LogicalAgg { group_key: [part.p_partkey], aggs: [] }
-              │ └─LogicalScan { table: part, output_columns: [part.p_partkey], required_columns: [part.p_partkey, part.p_brand, part.p_container], predicate: (part.p_brand = 'Brand#13':Varchar) AND (part.p_container = 'JUMBO PKG':Varchar) }
+              ├─LogicalScan { table: part, output_columns: [part.p_partkey], required_columns: [part.p_partkey, part.p_brand, part.p_container], predicate: (part.p_brand = 'Brand#13':Varchar) AND (part.p_container = 'JUMBO PKG':Varchar) }
               └─LogicalScan { table: lineitem, columns: [lineitem.l_partkey, lineitem.l_quantity], predicate: IsNotNull(lineitem.l_partkey) }
   batch_plan: |-
     BatchProject { exprs: [(sum(sum(lineitem.l_extendedprice)) / 7.0:Decimal) as $expr2] }
@@ -3342,10 +3341,9 @@
               └─BatchHashAgg { group_key: [part.p_partkey], aggs: [sum(lineitem.l_quantity), count(lineitem.l_quantity)] }
                 └─BatchHashJoin { type: LeftOuter, predicate: part.p_partkey IS NOT DISTINCT FROM lineitem.l_partkey, output: [part.p_partkey, lineitem.l_quantity] }
                   ├─BatchExchange { order: [], dist: HashShard(part.p_partkey) }
-                  │ └─BatchSortAgg { group_key: [part.p_partkey], aggs: [] }
-                  │   └─BatchProject { exprs: [part.p_partkey] }
-                  │     └─BatchFilter { predicate: (part.p_brand = 'Brand#13':Varchar) AND (part.p_container = 'JUMBO PKG':Varchar) }
-                  │       └─BatchScan { table: part, columns: [part.p_partkey, part.p_brand, part.p_container], distribution: UpstreamHashShard(part.p_partkey) }
+                  │ └─BatchProject { exprs: [part.p_partkey] }
+                  │   └─BatchFilter { predicate: (part.p_brand = 'Brand#13':Varchar) AND (part.p_container = 'JUMBO PKG':Varchar) }
+                  │     └─BatchScan { table: part, columns: [part.p_partkey, part.p_brand, part.p_container], distribution: UpstreamHashShard(part.p_partkey) }
                   └─BatchExchange { order: [], dist: HashShard(lineitem.l_partkey) }
                     └─BatchFilter { predicate: IsNotNull(lineitem.l_partkey) }
                       └─BatchScan { table: lineitem, columns: [lineitem.l_partkey, lineitem.l_quantity], distribution: SomeShard }

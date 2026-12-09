@@ -617,6 +617,24 @@ static CONVERT_OVER_WINDOW_FOR_BATCH: LazyLock<OptimizationStage> = LazyLock::ne
     )
 });
 
+// `batch_over_window_to_topn`: `CONVERT_OVER_WINDOW_FOR_BATCH` with the batch variant of
+// `OverWindowToTopNRule` (`row_number()` only, small limits per group), for the queries that
+// DataFusion does not run.
+static BATCH_CONVERT_OVER_WINDOW_TO_TOPN: LazyLock<OptimizationStage> = LazyLock::new(|| {
+    OptimizationStage::new(
+        "Convert Over Window To TopN For Batch",
+        vec![
+            ProjectMergeRule::create(),
+            ProjectEliminateRule::create(),
+            TrivialProjectToValuesRule::create(),
+            UnionInputValuesMergeRule::create(),
+            OverWindowToAggAndJoinRule::create(),
+            OverWindowToTopNRule::create_for_batch(),
+        ],
+        ApplyOrder::TopDown,
+    )
+});
+
 static MERGE_OVER_WINDOW: LazyLock<OptimizationStage> = LazyLock::new(|| {
     OptimizationStage::new(
         "Merge Over Window",
@@ -1513,6 +1531,13 @@ impl LogicalOptimizer {
 
     // planner/null-contradictions-and-in-lists
     // planner/batch-second-pass-and-window-topn
+    /// Whether the plan reads an Iceberg table, which the DataFusion engine may run
+    /// (`batch_over_window_to_topn`).
+    fn reads_iceberg_table(plan: &LogicalPlanRef) -> bool {
+        plan.as_logical_iceberg_intermediate_scan().is_some()
+            || plan.inputs().iter().any(Self::reads_iceberg_table)
+    }
+
     pub fn gen_optimized_logical_plan_for_batch(
         mut plan: LogicalPlanRef,
     ) -> Result<LogicalPlanRef> {
@@ -1665,7 +1690,21 @@ impl LogicalOptimizer {
             last_total_rule_applied_before_predicate_pushdown = ctx.total_rule_applied();
             plan = Self::predicate_pushdown(plan, explain_trace, &ctx);
         }
-        plan = plan.optimize_by_rules(&CONVERT_OVER_WINDOW_FOR_BATCH)?;
+        // Rule `OverWindowToTopNRule` (`batch_over_window_to_topn`): `row_number() <= n` per
+        // partition becomes a top-n per group, for small limits only (see the batch variant of
+        // the rule). Not for a query that reads an Iceberg table while the DataFusion engine is
+        // on: DataFusion cannot run a top-n per group, and the query would fall back to the batch
+        // engine.
+        let over_window_to_topn = {
+            let config = ctx.session_ctx().config();
+            config.batch_over_window_to_topn()
+                && !(config.enable_datafusion_engine() && Self::reads_iceberg_table(&plan))
+        };
+        if over_window_to_topn {
+            plan = plan.optimize_by_rules(&BATCH_CONVERT_OVER_WINDOW_TO_TOPN)?;
+        } else {
+            plan = plan.optimize_by_rules(&CONVERT_OVER_WINDOW_FOR_BATCH)?;
+        }
         plan = plan.optimize_by_rules(&MERGE_OVER_WINDOW)?;
 
         // Convert distinct aggregates.
@@ -1691,6 +1730,32 @@ impl LogicalOptimizer {
         }
 
         // planner/batch-second-pass-and-window-topn
+        // Second pass of the reductions on keys (`batch_reduce_keys_after_conversions`): the lag
+        // rewrite, the window conversions (and their top-n) and the conversion of `UNION` and of
+        // distinct aggregates ran after the first pass and created aggregations and top-n that it
+        // never saw. Here every set operation is a `UNION ALL` (the others became aggregations or
+        // joins), so the column pruning of the pass cannot change what a set operation removes.
+        // A second round catches what the first one exposes (an aggregation removed leaves a left
+        // join unused, a merged lookup gives a key to the aggregation above it); the bound keeps
+        // the planning time in check.
+        if ctx
+            .session_ctx()
+            .config()
+            .batch_reduce_keys_after_conversions()
+        {
+            for _ in 0..2 {
+                let (reduced_plan, reduced) =
+                    Self::reduce_batch_on_keys_and_report(plan, explain_trace, &ctx)?;
+                plan = reduced_plan;
+                if !reduced {
+                    break;
+                }
+                plan = Self::predicate_pushdown(plan, explain_trace, &ctx);
+                plan = Self::column_pruning(plan, explain_trace, &ctx);
+                plan = plan.optimize_by_rules(&PROJECT_REMOVE)?;
+            }
+        }
+
         // planner/null-contradictions-and-in-lists
         // planner/broadcast-small-join-side-and-cross-joins
         // planner/batch-empty-relation-pruning
