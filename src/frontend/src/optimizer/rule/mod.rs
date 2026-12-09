@@ -246,6 +246,9 @@ pub use always_false_filter_rule::*;
 // planner/join-below-group-ops
 // planner/push-filters-below-group-topn
 // planner/narrow-join-inputs
+// Rule `NarrowJoinInputsRule` (`streaming_narrow_join_inputs`).
+mod narrow_join_inputs_rule;
+pub use narrow_join_inputs_rule::*;
 mod join_project_transpose_rule;
 pub use join_project_transpose_rule::*;
 mod limit_push_down_rule;
@@ -393,6 +396,7 @@ macro_rules! for_all_rules {
             // planner/subquery-unnesting
             // planner/null-safe-equality-to-equality
             // planner/narrow-join-inputs
+            , { NarrowJoinInputsRule }
             // planner/exists-subquery-simplification
             // planner/outer-join-reduction
             // planner/covered-outer-joins

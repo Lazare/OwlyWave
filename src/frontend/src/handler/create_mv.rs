@@ -382,8 +382,10 @@ pub(crate) fn gen_create_mv_graph(
             // planner/union-join-factoring
             // planner/subquery-unnesting
             // planner/narrow-join-inputs
+            // The variant on expressions of `PullUpCorrelatedPredicateAggRule`, and `NarrowJoinInputsRule`.
             // planner/subquery-agg-left-join
             // planner/narrow-join-inputs
+            || config.streaming_narrow_join_inputs()
             // planner/union-scans-merge-and-share
             // planner/shared-subplans-and-stacked-aggregations
             // planner/lateral-table-functions-and-key-self-joins
