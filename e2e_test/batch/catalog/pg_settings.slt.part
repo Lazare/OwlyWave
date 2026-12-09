@@ -33,6 +33,7 @@ user batch_expr_strict_mode
 user batch_hnsw_ef_search
 user batch_parallelism
 user batch_phased_stages
+user batch_push_down_limit
 user batch_scan_adaptive_vnode_iterators
 user batch_scan_max_open_vnode_iterators
 user batch_scan_prefetch_budget_mb
