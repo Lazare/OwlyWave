@@ -220,6 +220,9 @@ pub use constant_row_join_rule::*;
 // planner/union-join-factoring
 // planner/subquery-unnesting
 // planner/null-safe-equality-to-equality
+// Rule `NullSafeEqToEqRule` (`batch_null_safe_eq_to_eq`, `streaming_null_safe_eq_to_eq`).
+mod null_safe_eq_to_eq_rule;
+pub use null_safe_eq_to_eq_rule::*;
 // planner/exists-subquery-simplification
 // planner/outer-join-reduction
 // planner/covered-outer-joins
@@ -410,6 +413,7 @@ macro_rules! for_all_rules {
             // planner/union-join-factoring
             // planner/subquery-unnesting
             // planner/null-safe-equality-to-equality
+            , { NullSafeEqToEqRule }
             // planner/narrow-join-inputs
             // planner/exists-subquery-simplification
             // planner/outer-join-reduction
