@@ -219,6 +219,8 @@ mod constant_row_join_rule;
 pub use constant_row_join_rule::*;
 // planner/union-join-factoring
 // planner/subquery-unnesting
+mod apply_one_row_join_split_rule;
+pub use apply_one_row_join_split_rule::*;
 // planner/null-safe-equality-to-equality
 // planner/exists-subquery-simplification
 // planner/outer-join-reduction
@@ -409,6 +411,7 @@ macro_rules! for_all_rules {
             // planner/lookups-under-dedup
             // planner/union-join-factoring
             // planner/subquery-unnesting
+            , { ApplyOneRowJoinSplitRule }
             // planner/null-safe-equality-to-equality
             // planner/narrow-join-inputs
             // planner/exists-subquery-simplification

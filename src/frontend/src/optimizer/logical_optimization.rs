@@ -239,12 +239,42 @@ static SIMPLE_UNNESTING: LazyLock<OptimizationStage> = LazyLock::new(|| {
 });
 
 // planner/subquery-unnesting
+static STREAM_SIMPLE_UNNESTING_AGG: LazyLock<OptimizationStage> = LazyLock::new(|| {
+    OptimizationStage::new(
+        "Stream Simple Unnesting of Aggregations",
+        vec![
+            ApplyOneRowJoinSplitRule::create(),
+            PullUpCorrelatedPredicateAggRule::create_for_stream(),
+        ],
+        ApplyOrder::BottomUp,
+    )
+});
+
 // planner/covered-outer-joins
 // planner/outer-join-reduction
 // planner/null-safe-equality-to-equality
 // planner/exists-subquery-simplification
 // planner/batch-column-facts-and-unique-keys
 // planner/subquery-unnesting
+// Batch counterparts of stages of the streaming plan reduction prototype, each behind its own
+// batch variable: the same rules, or their variants for batch plans.
+// `batch_simplify_subquery_unnesting`: the variant of `PullUpCorrelatedPredicateAggRule` named
+// "for stream" has nothing specific to streaming (no retraction is involved).
+static BATCH_SIMPLE_UNNESTING_AGG: LazyLock<OptimizationStage> = LazyLock::new(|| {
+    OptimizationStage::new(
+        "Batch Simple Unnesting of Aggregations",
+        vec![
+            // Split only when every subquery is then unnested alone: a batch plan copies the
+            // domain of each apply that goes through the general unnesting.
+            ApplyOneRowJoinSplitRule::create_for_batch(
+                PullUpCorrelatedPredicateAggRule::create_for_stream(),
+            ),
+            PullUpCorrelatedPredicateAggRule::create_for_stream(),
+        ],
+        ApplyOrder::BottomUp,
+    )
+});
+
 // planner/subquery-agg-left-join
 // planner/narrow-join-inputs
 // planner/batch-column-facts-and-unique-keys
@@ -705,8 +735,29 @@ impl LogicalOptimizer {
         // Simple Unnesting.
         plan = plan.optimize_by_rules(&SIMPLE_UNNESTING)?;
         // planner/subquery-unnesting
+        if for_stream
+            && ctx
+                .session_ctx()
+                .config()
+                .streaming_simplify_subquery_unnesting()
+        {
+            // A subquery that aggregates the rows equal to columns of the outer row becomes a left
+            // join with the aggregation grouped by those columns, without the domain (the distinct
+            // values of the outer columns, read again from the outer side) of the general way.
+            plan = plan.optimize_by_rules_until_fix_point(&STREAM_SIMPLE_UNNESTING_AGG)?;
+        }
         // planner/lateral-table-functions-and-key-self-joins
         // planner/subquery-unnesting
+        // The same two stages for batch queries, each behind its own batch variable. In batch the
+        // domain of the general way is read again from the outer side for every query.
+        if !for_stream
+            && ctx
+                .session_ctx()
+                .config()
+                .batch_simplify_subquery_unnesting()
+        {
+            plan = plan.optimize_by_rules_until_fix_point(&BATCH_SIMPLE_UNNESTING_AGG)?;
+        }
         // planner/subquery-agg-left-join
         // planner/lateral-table-functions-and-key-self-joins
         debug_assert!(!HasMaxOneRowApply().visit(plan.clone()));

@@ -382,6 +382,7 @@ pub(crate) fn gen_create_mv_graph(
             // planner/lookups-under-dedup
             // planner/union-join-factoring
             // planner/subquery-unnesting
+            || config.streaming_simplify_subquery_unnesting()
             // planner/narrow-join-inputs
             // planner/subquery-agg-left-join
             // planner/narrow-join-inputs

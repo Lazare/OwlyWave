@@ -500,7 +500,13 @@ statement ok
 create materialized view cfs_g2 as select x from cfs_ga where greatest(x, null) > 5;
 
 statement ok
+set streaming_simplify_subquery_unnesting = true;
+
+statement ok
 create materialized view cfs_g3 as select x, (select greatest(max(y), 0) from cfs_gb where cfs_gb.x = cfs_ga.x) as g from cfs_ga;
+
+statement ok
+set streaming_simplify_subquery_unnesting = false;
 
 statement ok
 insert into cfs_ga values (0, 1), (10, 2), (3, null);
