@@ -12,10 +12,10 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-use risingwave_common::array::{Array, ArrayImpl, BoolArray, I64Array};
-use risingwave_common::bitmap::Bitmap;
+use risingwave_common::array::{Array, ArrayImpl, BoolArray, I64Array, Op};
+use risingwave_common::bitmap::{Bitmap, BitmapBuilder};
 
-use super::filter::{FilterExecutor, UpsertFilterExecutor};
+use super::filter::UpsertFilterExecutor;
 use crate::executor::prelude::*;
 
 pub struct ExpandExecutor {
@@ -77,9 +77,7 @@ impl ExpandExecutor {
                         if kept.count_ones() == 0 && !self.upsert {
                             continue;
                         }
-                        let len = kept.len();
-                        let kept = BoolArray::new(kept, Bitmap::ones(len));
-                        Some(Arc::new(ArrayImpl::Bool(kept)))
+                        Some(kept)
                     }
                     None => None,
                 };
@@ -94,9 +92,11 @@ impl ExpandExecutor {
                     // becomes a `-` or a `+`.
                     Some(kept) => {
                         if self.upsert {
-                            UpsertFilterExecutor::filter(chunk, kept)?
+                            let len = kept.len();
+                            let kept = BoolArray::new(kept, Bitmap::ones(len));
+                            UpsertFilterExecutor::filter(chunk, Arc::new(ArrayImpl::Bool(kept)))?
                         } else {
-                            FilterExecutor::filter(chunk, kept)?
+                            keep_rows(chunk, &kept)
                         }
                     }
                     None => Some(chunk),
@@ -107,6 +107,53 @@ impl ExpandExecutor {
             }
         }
     }
+}
+
+/// The rows of a copy whose bit is set in `kept` (which holds the visibility of the input), as a
+/// filter keeps them: an update pair of which only one row is kept becomes a `-` or a `+`. Unlike
+/// the filter executor, any sequence of operations is accepted: a filter below may have left an
+/// update pair with one invisible row followed by a `-` or a `+`, or the reverse.
+fn keep_rows(chunk: StreamChunk, kept: &Bitmap) -> Option<StreamChunk> {
+    let (data, ops) = chunk.into_parts();
+    let (columns, _) = data.into_parts();
+    let n = ops.len();
+    let mut new_ops = Vec::with_capacity(n);
+    let mut visibility = BitmapBuilder::with_capacity(n);
+    let mut row = 0;
+    while row < n {
+        if ops[row] == Op::UpdateDelete && row + 1 < n && ops[row + 1] == Op::UpdateInsert {
+            match (kept.is_set(row), kept.is_set(row + 1)) {
+                (true, false) => {
+                    new_ops.extend([Op::Delete, Op::UpdateInsert]);
+                    visibility.append(true);
+                    visibility.append(false);
+                }
+                (false, true) => {
+                    new_ops.extend([Op::UpdateDelete, Op::Insert]);
+                    visibility.append(false);
+                    visibility.append(true);
+                }
+                (old, new) => {
+                    new_ops.extend([Op::UpdateDelete, Op::UpdateInsert]);
+                    visibility.append(old);
+                    visibility.append(new);
+                }
+            }
+            row += 2;
+            continue;
+        }
+        // A row of an update pair alone: its partner is not in the chunk or not a partner.
+        new_ops.push(match ops[row] {
+            Op::UpdateDelete => Op::Delete,
+            Op::UpdateInsert => Op::Insert,
+            op => op,
+        });
+        visibility.append(kept.is_set(row));
+        row += 1;
+    }
+    let visibility = visibility.finish();
+    (visibility.count_ones() > 0)
+        .then(|| StreamChunk::with_visibility(new_ops, columns, visibility))
 }
 
 impl Debug for ExpandExecutor {
@@ -195,7 +242,11 @@ mod tests {
             U+ 4 f t
             U- 5 t t
             U+ 5 t .
-            +  6 t t D",
+            +  6 t t D
+            U- 7 t t D
+            U+ 7 t f
+            U- 8 t t
+            U+ 8 t t D",
         );
         let source = MockSource::with_chunks(vec![chunk]).into_executor(
             Schema::new(vec![
@@ -224,7 +275,9 @@ mod tests {
                 -  3 . . 3 t t 0
                 -  4 . . 4 t f 0
                 U- 5 . . 5 t t 0
-                U+ 5 . . 5 t . 0"
+                U+ 5 . . 5 t . 0
+                +  7 . . 7 t f 0
+                -  8 . . 8 t t 0"
             )
         );
         // The second copy: a `U+` whose `U-` is dropped becomes a `+`.
@@ -236,7 +289,8 @@ mod tests {
                 +  2 . . 2 . t 1
                 -  3 . . 3 t t 1
                 +  4 . . 4 f t 1
-                -  5 . . 5 t t 1"
+                -  5 . . 5 t t 1
+                -  8 . . 8 t t 1"
             )
         );
     }

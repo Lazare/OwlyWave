@@ -122,9 +122,12 @@ are the changes of one row of the table, in the order of the table.
 
 **2, conditional copies.** A copy of the branch `i` is emitted for a row exactly when its
 condition is `TRUE`, which is what the filter `CASE WHEN flag = i THEN ci END` kept. For update
-pairs the executor rewrites the operations as the filter executor does (the same function is
-used): in the copy of branch 0, `U-` kept and `U+` dropped becomes a `-`; in the copy of branch
-1, `U-` dropped and `U+` kept becomes a `+`; both kept stay a pair. The stream key `(key, flag)`
+pairs the executor rewrites the operations as the filter executor does: in the copy of branch 0, `U-` kept and `U+` dropped becomes a `-`; in the copy of branch
+1, `U-` dropped and `U+` kept becomes a `+`; both kept stay a pair. Unlike the filter executor,
+any sequence of operations is accepted: the filter of the scan below may already have turned a
+pair into an invisible `U-` followed by a `+` (or a `-` followed by an invisible `U+`); an
+unpaired `U-` or `U+` is handled as a `-` or a `+`. (The first validation run, which reused the
+filter executor's function, crashed on exactly that sequence.) The stream key `(key, flag)`
 is unchanged. Upsert inputs use the upsert filter (every input row with a false condition becomes
 a delete of its copy).
 
