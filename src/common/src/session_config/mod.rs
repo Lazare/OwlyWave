@@ -302,6 +302,13 @@ pub struct SessionConfig {
     // planner/subquery-unnesting
     // planner/batch-column-facts-and-unique-keys
     // planner/batch-lag-duplicate-detection
+    /// In a batch query, find the duplicates of a column compared with its `lag` over a window
+    /// ordered by it (`x = lag(x) OVER (ORDER BY x)`) by counting the rows of each value, grouped
+    /// and distributed by the column, instead of sorting each window partition on one node. Only
+    /// when nothing else of the rows is read. Defaults to true.
+    #[parameter(default = true, flags = "SESSION_INIT")]
+    batch_rewrite_lag_duplicates: bool,
+
     // planner/subquery-unnesting
     // planner/lateral-table-functions-and-key-self-joins
     // planner/group-key-star-joins
