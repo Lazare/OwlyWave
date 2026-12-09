@@ -1450,6 +1450,16 @@ impl LogicalOptimizer {
             ctx.trace(plan.explain_to_string());
         }
 
+        // Filters on group columns below a top-n per group or a deduplication
+        // (`streaming_push_filters_below_group_topn`): read by every predicate pushdown of the
+        // plan (`LogicalTopN`, `LogicalDedup`). Not for the plan without the reductions.
+        ctx.set_filters_below_group_topn(
+            ctx.session_ctx()
+                .config()
+                .streaming_push_filters_below_group_topn()
+                && !ctx.is_stream_prune_baseline(),
+        );
+
         // Convert grouping sets at first because other agg rule can't handle grouping sets.
         plan = plan.optimize_by_rules(&GROUPING_SETS)?;
         // Remove nodes with constant output.
@@ -2335,6 +2345,15 @@ impl LogicalOptimizer {
             Self::register_batch_mview_candidates(ctx.session_ctx(), &ctx, &query_relations);
             plan = plan.optimize_by_rules(&BATCH_MV_SELECTION)?;
         }
+
+        // Filters on group columns below a top-n per group or a deduplication
+        // (`batch_push_filters_below_group_topn`): read by every predicate pushdown of the plan
+        // (`LogicalTopN`, `LogicalDedup`).
+        ctx.set_filters_below_group_topn(
+            ctx.session_ctx()
+                .config()
+                .batch_push_filters_below_group_topn(),
+        );
 
         // Inline `NOW()` and `PROCTIME()`, only for batch queries.
         plan = Self::inline_now_proc_time(plan, &ctx);

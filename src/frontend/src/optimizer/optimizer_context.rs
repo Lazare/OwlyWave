@@ -71,6 +71,10 @@ pub struct OptimizerContext {
     /// that narrow a value below a join are then kept there.
     values_narrowed: Cell<bool>,
     // planner/push-filters-below-group-topn
+    /// `batch_push_filters_below_group_topn` / `streaming_push_filters_below_group_topn`, set by
+    /// the pipeline that plans the query: the predicate pushdown moves the conjuncts that read
+    /// only group columns below a top-n per group or a deduplication.
+    filters_below_group_topn: Cell<bool>,
     // planner/preserve-materialized-view-key
     /// `streaming_preserve_mv_key`: the distribution key (names of visible columns) that the
     /// materialized view would have without the plan reductions, kept if still valid.
@@ -134,6 +138,7 @@ impl OptimizerContext {
             // planner/narrow-value-aggregates
             values_narrowed: Cell::new(false),
             // planner/push-filters-below-group-topn
+            filters_below_group_topn: Cell::new(false),
             // planner/preserve-materialized-view-key
             preferred_mv_distribution: RefCell::new(None),
             // planner/stream-key-reduction
@@ -170,6 +175,7 @@ impl OptimizerContext {
             // planner/narrow-value-aggregates
             values_narrowed: Cell::new(false),
             // planner/push-filters-below-group-topn
+            filters_below_group_topn: Cell::new(false),
             // planner/preserve-materialized-view-key
             preferred_mv_distribution: RefCell::new(None),
             // planner/stream-key-reduction
@@ -269,6 +275,15 @@ impl OptimizerContext {
     }
 
     // planner/push-filters-below-group-topn
+    /// See `filters_below_group_topn`.
+    pub fn set_filters_below_group_topn(&self, enabled: bool) {
+        self.filters_below_group_topn.set(enabled);
+    }
+
+    pub fn filters_below_group_topn(&self) -> bool {
+        self.filters_below_group_topn.get()
+    }
+
     // planner/preserve-materialized-view-key
     /// A new context for the same statement, that plans the job again without the plan
     /// reductions (`stream_prune_baseline`), e.g. to find the key it would have without them.
