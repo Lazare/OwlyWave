@@ -251,6 +251,18 @@ static STREAM_SIMPLE_UNNESTING_AGG: LazyLock<OptimizationStage> = LazyLock::new(
 });
 
 // planner/covered-outer-joins
+// Rule `CoveredOuterJoinRule` (`streaming_reduce_covered_outer_joins`,
+// `batch_reduce_covered_outer_joins`): an outer join below a filter on its optional side, whose
+// preserved rows are all proven to match (the optional side covers the relation that the compared
+// columns of the preserved side come from), becomes an inner join. Bottom-up.
+static REDUCE_COVERED_OUTER_JOINS: LazyLock<OptimizationStage> = LazyLock::new(|| {
+    OptimizationStage::new(
+        "Reduce Covered Outer Joins",
+        vec![CoveredOuterJoinRule::create()],
+        ApplyOrder::BottomUp,
+    )
+});
+
 // planner/outer-join-reduction
 // Rule `OuterJoinReduceRule` (`streaming_reduce_outer_joins`, `batch_reduce_outer_joins`): an
 // outer join whose padded rows a filter or a join above rejects becomes an inner join, and one
@@ -1797,6 +1809,26 @@ impl LogicalOptimizer {
         // conditions into a filter above the multijoin.
         plan = Self::predicate_pushdown(plan, explain_trace, &ctx);
 
+        // Rule `CoveredOuterJoinRule` (`streaming_reduce_covered_outer_joins`): after join
+        // ordering and its pushdown, which leaves right above an outer join the conjuncts on its
+        // optional side. The reduced join keeps its place (no other order, no new exchange); the
+        // pushdown then moves these conjuncts below it. On demand only: the plan of a streaming
+        // job is frozen when the job is created.
+        if ctx
+            .session_ctx()
+            .config()
+            .streaming_reduce_covered_outer_joins()
+            && !ctx.is_stream_prune_baseline()
+        {
+            let applied_before = ctx.total_rule_applied();
+            plan = plan.optimize_by_rules(&REDUCE_COVERED_OUTER_JOINS)?;
+            let applied = ctx.total_rule_applied() - applied_before;
+            if applied > 0 {
+                ctx.add_stream_prune_rule_applied(applied);
+                plan = Self::predicate_pushdown(plan, explain_trace, &ctx);
+            }
+        }
+
         // For stream, push down predicates with now into a left-semi join
         plan = plan.optimize_by_rules(&FILTER_WITH_NOW_TO_JOIN)?;
 
@@ -2792,6 +2824,22 @@ impl LogicalOptimizer {
         }
 
         // planner/covered-outer-joins
+        // Rule `CoveredOuterJoinRule` (`batch_reduce_covered_outer_joins`): after join ordering
+        // and its pushdown, as for a streaming job; the tables of a batch query are all read in
+        // one snapshot.
+        if ctx
+            .session_ctx()
+            .config()
+            .batch_reduce_covered_outer_joins()
+        {
+            let applied_before = ctx.total_rule_applied();
+            plan = plan.optimize_by_rules(&REDUCE_COVERED_OUTER_JOINS)?;
+            if ctx.total_rule_applied() != applied_before {
+                last_total_rule_applied_before_predicate_pushdown = ctx.total_rule_applied();
+                plan = Self::predicate_pushdown(plan, explain_trace, &ctx);
+            }
+        }
+
         // planner/aggregation-below-join
         // Aggregations pushed below joins and into the branches of a `UNION ALL`, each behind its
         // own variable: after join ordering, which then orders the joins as written, and before
