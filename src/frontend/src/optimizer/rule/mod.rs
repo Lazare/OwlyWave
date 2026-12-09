@@ -258,6 +258,13 @@ pub use repeated_lookup_merge_rule::*;
 mod unique_key_simplify_rule;
 pub use unique_key_simplify_rule::*;
 // planner/aggregation-below-join
+// Aggregation pushed below a join (`streaming_push_agg_below_join`, `batch_push_agg_below_join`,
+// `batch_partial_agg_below_join`) and into the branches of a `UNION ALL`
+// (`batch_partial_agg_into_union`).
+mod agg_join_transpose_rule;
+pub use agg_join_transpose_rule::*;
+mod agg_union_transpose_rule;
+pub use agg_union_transpose_rule::*;
 // planner/set-operation-to-count
 // planner/set-operation-filter-merge
 // planner/reduce-group-keys
@@ -452,6 +459,8 @@ macro_rules! for_all_rules {
             // planner/or-join-to-union
             // planner/transitive-predicates
             // planner/aggregation-below-join
+            , { AggJoinTransposeRule }
+            , { AggUnionTransposeRule }
             , { BushyTreeJoinOrderingRule }
             , { StreamProjectMergeRule }
             , { StreamProjectSplitRule }
