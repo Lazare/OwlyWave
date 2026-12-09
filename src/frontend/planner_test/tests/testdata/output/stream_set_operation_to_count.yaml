@@ -374,19 +374,8 @@
             └─BatchExchange { order: [], dist: HashShard(1:Int32) }
               └─BatchValues { rows: [[1:Int32]] }
   stream_plan: |-
-    StreamMaterialize { columns: [?column?], stream_key: [?column?], pk_columns: [?column?], pk_conflict: NoCheck }
-    └─StreamProject { exprs: [1:Int32], noop_update_hint: true }
-      └─StreamHashAgg { group_key: [1:Int32], aggs: [count] }
-        └─StreamHashJoin { type: LeftAnti, predicate: 1:Int32 IS NOT DISTINCT FROM 2:Int32, output: all }
-          ├─StreamExchange { dist: HashShard(1:Int32) }
-          │ └─StreamValues { rows: [[1:Int32, 0:Int64]] }
-          └─StreamProject { exprs: [2:Int32], noop_update_hint: true }
-            └─StreamHashAgg { group_key: [2:Int32], aggs: [count] }
-              └─StreamHashJoin { type: LeftAnti, predicate: 2:Int32 IS NOT DISTINCT FROM 1:Int32, output: all }
-                ├─StreamExchange { dist: HashShard(2:Int32) }
-                │ └─StreamValues { rows: [[2:Int32, 0:Int64]] }
-                └─StreamExchange { dist: HashShard(1:Int32) }
-                  └─StreamValues { rows: [[1:Int32, 0:Int64]] }
+    StreamMaterialize { columns: [?column?, _row_id(hidden)], stream_key: [_row_id], pk_columns: [_row_id], pk_conflict: NoCheck }
+    └─StreamValues { rows: [[1:Int32, 0:Int64]] }
 - name: stacked intersect of constant rows only
   before:
   - setup
@@ -413,26 +402,8 @@
         └─BatchExchange { order: [], dist: HashShard(5:Int32) }
           └─BatchValues { rows: [[5:Int32]] }
   stream_plan: |-
-    StreamMaterialize { columns: [?column?], stream_key: [?column?], pk_columns: [?column?], pk_conflict: NoCheck }
-    └─StreamProject { exprs: [1:Int32], noop_update_hint: true }
-      └─StreamHashAgg { group_key: [1:Int32], aggs: [count] }
-        └─StreamHashJoin { type: LeftSemi, predicate: 1:Int32 IS NOT DISTINCT FROM 5:Int32, output: all }
-          ├─StreamHashJoin { type: LeftSemi, predicate: 1:Int32 IS NOT DISTINCT FROM 5:Int32, output: all }
-          │ ├─StreamHashJoin { type: LeftSemi, predicate: 1:Int32 IS NOT DISTINCT FROM 4:Int32, output: all }
-          │ │ ├─StreamHashJoin { type: LeftSemi, predicate: 1:Int32 IS NOT DISTINCT FROM 3:Int32, output: all }
-          │ │ │ ├─StreamHashJoin { type: LeftSemi, predicate: 1:Int32 IS NOT DISTINCT FROM 2:Int32, output: all }
-          │ │ │ │ ├─StreamExchange { dist: HashShard(1:Int32) }
-          │ │ │ │ │ └─StreamValues { rows: [[1:Int32, 0:Int64]] }
-          │ │ │ │ └─StreamExchange { dist: HashShard(2:Int32) }
-          │ │ │ │   └─StreamValues { rows: [[2:Int32, 0:Int64]] }
-          │ │ │ └─StreamExchange { dist: HashShard(3:Int32) }
-          │ │ │   └─StreamValues { rows: [[3:Int32, 0:Int64]] }
-          │ │ └─StreamExchange { dist: HashShard(4:Int32) }
-          │ │   └─StreamValues { rows: [[4:Int32, 0:Int64]] }
-          │ └─StreamExchange { dist: HashShard(5:Int32) }
-          │   └─StreamValues { rows: [[5:Int32, 0:Int64]] }
-          └─StreamExchange { dist: HashShard(5:Int32) }
-            └─StreamValues { rows: [[5:Int32, 0:Int64]] }
+    StreamMaterialize { columns: [?column?, _row_id(hidden)], stream_key: [_row_id], pk_columns: [_row_id], pk_conflict: NoCheck }
+    └─StreamValues { rows: [] }
 - name: stacked except of constant rows only
   before:
   - setup

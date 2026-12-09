@@ -322,6 +322,9 @@ pub use agg_union_transpose_rule::*;
 mod set_operation_to_count_rule;
 pub use set_operation_to_count_rule::*;
 // planner/set-operation-filter-merge
+// Rule `SetOperationFilterMergeRule` (`*_merge_set_operation_filters`).
+mod set_operation_filter_merge_rule;
+pub use set_operation_filter_merge_rule::*;
 // planner/reduce-group-keys
 // planner/prune-null-union-branches
 // planner/preserve-materialized-view-key
@@ -592,6 +595,7 @@ macro_rules! for_all_rules {
             // planner/set-operation-to-count
             , { SetOperationToCountRule }
             // planner/set-operation-filter-merge
+            , { SetOperationFilterMergeRule }
             // planner/reduce-group-keys
             // planner/prune-null-union-branches
             // planner/null-contradictions-and-in-lists

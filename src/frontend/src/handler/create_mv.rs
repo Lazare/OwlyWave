@@ -438,6 +438,8 @@ pub(crate) fn gen_create_mv_graph(
             // Rule `SetOperationToCountRule`.
             || config.streaming_set_operation_to_count()
             // planner/set-operation-filter-merge
+            // Rule `SetOperationFilterMergeRule`.
+            || config.streaming_merge_set_operation_filters()
             // planner/reduce-group-keys
             // planner/prune-null-union-branches
             // planner/streaming-distributed-union
