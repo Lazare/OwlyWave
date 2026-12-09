@@ -68,6 +68,10 @@ pub struct OptimizerContext {
     stream_prune_rule_applied: Cell<usize>,
     // planner/narrow-value-aggregates
     // planner/push-filters-below-group-topn
+    /// `batch_push_filters_below_group_topn` / `streaming_push_filters_below_group_topn`, set by
+    /// the pipeline that plans the query: the predicate pushdown moves the conjuncts that read
+    /// only group columns below a top-n per group or a deduplication.
+    filters_below_group_topn: Cell<bool>,
     // planner/preserve-materialized-view-key
 
     /// Last assigned plan node ID.
@@ -127,6 +131,7 @@ impl OptimizerContext {
             stream_prune_rule_applied: Cell::new(0),
             // planner/narrow-value-aggregates
             // planner/push-filters-below-group-topn
+            filters_below_group_topn: Cell::new(false),
             // planner/preserve-materialized-view-key
             // planner/stream-key-reduction
             // planner/extended-unique-keys
@@ -161,6 +166,7 @@ impl OptimizerContext {
             stream_prune_rule_applied: Cell::new(0),
             // planner/narrow-value-aggregates
             // planner/push-filters-below-group-topn
+            filters_below_group_topn: Cell::new(false),
             // planner/preserve-materialized-view-key
             // planner/stream-key-reduction
             // planner/extended-unique-keys
@@ -250,6 +256,15 @@ impl OptimizerContext {
 
     // planner/narrow-value-aggregates
     // planner/push-filters-below-group-topn
+    /// See `filters_below_group_topn`.
+    pub fn set_filters_below_group_topn(&self, enabled: bool) {
+        self.filters_below_group_topn.set(enabled);
+    }
+
+    pub fn filters_below_group_topn(&self) -> bool {
+        self.filters_below_group_topn.get()
+    }
+
     // planner/preserve-materialized-view-key
     // planner/extended-unique-keys
     // planner/materialized-view-functional-dependencies
