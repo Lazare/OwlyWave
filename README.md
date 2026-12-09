@@ -14,7 +14,7 @@ OwlyWave is a fork of [RisingWave](https://github.com/risingwavelabs/risingwave)
 
 Each evolution lives on its own `fork/*` branch that starts from the upstream tag, so that it can be carried to a new RisingWave version on its own. The branch `integration/v3.1.2` merges all of them. Optimizer rules and most new behaviours are behind a session variable or a configuration option that is off by default.
 
-The detailed documentation of every evolution (purpose, configuration, status) is in [`docs/fork/`](https://github.com/Lazare/risingwave/tree/fork/docs/docs/fork) on the `fork/docs` branch.
+The detailed documentation of every evolution (purpose, configuration, status) is in [`docs/fork/`](https://github.com/Lazare/owlywave/tree/fork/docs/docs/fork) on the `fork/docs` branch.
 
 ## Evolutions
 
