@@ -265,6 +265,9 @@ pub use inner_join_to_semi_join_rule::*;
 mod join_key_not_null_rule;
 pub use join_key_not_null_rule::*;
 // planner/batch-date-range-predicates
+// Range form of date predicates (`batch_date_range_predicates`).
+mod date_range_predicate_rule;
+pub use date_range_predicate_rule::*;
 // planner/batch-cost-based-join-ordering-and-cardinality-feedback
 // Semi and anti joins placed by the cost-based ordering (`batch_semi_join_ordering`).
 mod semi_join_placement_rule;
@@ -534,6 +537,7 @@ macro_rules! for_all_rules {
             // planner/batch-join-keys-not-null
             , { JoinKeyNotNullRule }
             // planner/batch-date-range-predicates
+            , { DateRangePredicateRule }
             // planner/batch-cost-based-join-ordering-and-cardinality-feedback
             , { SemiJoinPlacementRule }
             // planner/union-scans-merge-and-share
