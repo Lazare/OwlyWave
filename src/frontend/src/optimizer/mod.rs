@@ -51,6 +51,7 @@ mod optimizer_context;
 pub mod plan_expr_rewriter;
 mod plan_expr_visitor;
 mod rule;
+pub mod selectivity_estimator;
 pub mod variant_key;
 
 use std::collections::{BTreeMap, HashMap};

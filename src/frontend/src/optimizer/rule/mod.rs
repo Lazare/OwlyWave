@@ -230,6 +230,9 @@ pub use apply_one_row_join_split_rule::*;
 mod covered_outer_join_rule;
 pub use covered_outer_join_rule::*;
 // planner/restrict-optional-join-side
+// `restrict_optional_sides` (`streaming_restrict_optional_side`).
+mod restrict_optional_side;
+pub use restrict_optional_side::*;
 // planner/null-join-keys
 // planner/narrow-value-aggregates
 // planner/batch-lag-duplicate-detection
