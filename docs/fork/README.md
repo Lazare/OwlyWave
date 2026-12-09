@@ -23,13 +23,13 @@ Every `fork/*` branch starts from the tag `v3.1.2` and holds one theme in one to
 (code, tests, docs), so that it can be carried alone to a new upstream version
 (`git rebase --onto <new tag> <old tag> fork/<name>`).
 
-`integration/v3.1.2` is the tag plus the 16 `fork/*` branches merged `--no-ff` in the fixed order
+`integration/v3.1.2` is the tag plus the `fork/*` branches merged `--no-ff` in the fixed order
 of `scripts/fork/rebuild-integration.sh <tag> <integration branch> [remote]` (on
 `fork/ci-validation`): fixes of upstream code first (`fork/fix-snapshot-backfill`,
 `fork/fix-batch-hash-agg-spill`, `fork/fix-last-seen-value-null`, `fork/fix-webhook-unready-worker`,
 `fork/optimizer`), then features (`fork/selective-barriers`, `fork/pg-cdc-native-engine`,
 `fork/postgres-sink-group`, `fork/sink-append-only-force-compaction`, `fork/upstream-udf-purity`,
-`fork/batch-resource-governance`, `fork/resource-journal-and-nofile-limit`, `fork/license`), then
+`fork/batch-resource-governance`, `fork/resource-journal-and-nofile-limit`), then
 tooling (`fork/ci-multiarch-image`, `fork/ci-validation`), and this documentation (`fork/docs`)
 last. Between two upstream versions, a change is committed on the `fork/*` branch concerned and
 merged again into the integration branch.
@@ -240,7 +240,6 @@ in any image), **in progress** (no published code).
 | [Snapshot backfill lag warning](evolutions/snapshot-backfill-lag-warning.md) | operations | `fork/fix-snapshot-backfill` | candidate | `[meta.developer] snapshot_backfill_lag_warn_threshold_secs` (300, 0 disables), `snapshot_backfill_lag_warn_max_interval_secs` (1800) |
 | [Block cache read buffers](evolutions/block-cache-read-buffers.md) | engine | `fork/block-cache-exact-buffers` | candidate | none |
 | [Memory manager exhausted warning](evolutions/memory-manager-exhausted-warning.md) | operations | `fork/memory-manager-exhausted-warning` | candidate | `[streaming.developer] memory_manager_exhausted_warn_threshold_secs` (60, 0 disables) |
-| [Default license](evolutions/license.md) | operations | `fork/license` | integrated | none |
 | [Multi-arch image workflow](evolutions/ci-multiarch-image.md) | tooling | `fork/ci-multiarch-image` | integrated | workflow inputs |
 | [Validation workflows and rebuild script](evolutions/ci-validation.md) | tooling | `fork/ci-validation` | integrated | `check/**`, `validate/**` |
 | [Column facts and empty relations](evolutions/column-facts-and-empty-relations.md) | optimizer rule | `proto/streaming-prune-empty-relation`, `proto/plan-reduction-batch-keys` | prototype in rc4 (batch rc5), facts through `ProjectSet` in rc18 | `streaming_prune_empty_relation`, `batch_simplify_column_facts` (true since rc16) |
