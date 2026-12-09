@@ -992,6 +992,16 @@ pub struct SessionConfig {
 
     // planner/join-stream-key-constant-side
     // planner/materialized-view-distribution-guard
+    // `StreamMaterialize::rewrite_input` (`streaming_mv_distribution_guard`).
+    /// In the plan of a new materialized view whose rows keep the hash distribution of a join
+    /// through projections, filters and other row-wise operators, shuffle them by the stream key
+    /// of the view, as for a view whose input is the join itself, unless the columns of that
+    /// distribution are a unique key of the rows: a join key with few values (a constant, a status,
+    /// a reference to a small table) would otherwise put the view, and every backfill that reads it,
+    /// on a few virtual nodes. Defaults to false.
+    #[parameter(default = false, flags = "SESSION_INIT")]
+    streaming_mv_distribution_guard: bool,
+
     // planner/null-contradictions-and-in-lists
     // Rules `NullContradictionRule` (`*_fold_null_contradictions`) and
     // `InListCoalesceSimplifyRule` (`*_simplify_in_lists_and_coalesce`).

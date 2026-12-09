@@ -100,6 +100,7 @@ user streaming_force_filter_inside_join
 user streaming_full_outer_join_keys
 user streaming_join_encoding
 user streaming_max_parallelism
+user streaming_mv_distribution_guard
 user streaming_mv_functional_dependencies
 user streaming_over_window_cache_policy
 user streaming_parallelism
