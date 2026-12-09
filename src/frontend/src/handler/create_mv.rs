@@ -386,6 +386,7 @@ pub(crate) fn gen_create_mv_graph(
             // planner/union-join-factoring
             || config.streaming_factor_union_join()
             // planner/subquery-unnesting
+            || config.streaming_simplify_subquery_unnesting()
             // planner/narrow-join-inputs
             // planner/subquery-agg-left-join
             // planner/narrow-join-inputs

@@ -250,6 +250,13 @@
     select x from ga where x in (select greatest(max(y), min(y)) from gb where gb.x = ga.x);
   expected_outputs:
   - batch_plan
+- name: greatest - scalar subquery with the streaming unnesting of the prototype
+  before: [greatest_setup]
+  sql: |
+    set streaming_simplify_subquery_unnesting = true;
+    select x, (select greatest(max(y), 0) from gb where gb.x = ga.x) as g from ga;
+  expected_outputs:
+  - stream_plan
 
 # `MvSelectionRule` (`enable_mv_selection`) reads the visible columns of the table of the selected
 # materialized view: a hidden column (here the row id of `t`, part of the stream key) may come
