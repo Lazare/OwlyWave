@@ -181,6 +181,8 @@ impl StreamVectorIndexWrite {
             watermark_columns,
             dist_key_in_pk: vec![],
             cardinality,
+            proven_unique_keys: vec![],
+            proven_functional_dependencies: vec![],
             created_at_epoch: None,
             initialized_at_epoch: None,
             create_type,
