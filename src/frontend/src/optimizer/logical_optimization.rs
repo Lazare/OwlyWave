@@ -631,6 +631,38 @@ static STREAM_PRUNE_EMPTY_RELATION: LazyLock<OptimizationStage> = LazyLock::new(
 
 // planner/null-join-keys
 // planner/narrow-value-aggregates
+// Rules `NarrowValueAggRule` and `NarrowValuePushRule` (`streaming_narrow_value_aggregates`,
+// `batch_narrow_value_aggregates`): the functions that read the result of `first_value` /
+// `last_value` are aggregated instead of the whole value, and moved into the branches of a union
+// and into the side of a join that the value comes from.
+static NARROW_VALUE_AGGREGATES: LazyLock<OptimizationStage> = LazyLock::new(|| {
+    OptimizationStage::new(
+        "Narrow Value Aggregates",
+        vec![NarrowValueAggRule::create(), NarrowValuePushRule::create()],
+        ApplyOrder::TopDown,
+    )
+});
+
+// The same with `*_narrow_values_through_filters`: also through a filter that reads the value.
+static NARROW_VALUE_AGGREGATES_THROUGH_FILTERS: LazyLock<OptimizationStage> = LazyLock::new(|| {
+    OptimizationStage::new(
+        "Narrow Value Aggregates Through Filters",
+        vec![
+            NarrowValueAggRule::create(),
+            NarrowValuePushRule::create_through_filters(),
+        ],
+        ApplyOrder::TopDown,
+    )
+});
+
+static NARROW_VALUE_MERGE_PROJECTS: LazyLock<OptimizationStage> = LazyLock::new(|| {
+    OptimizationStage::new(
+        "Narrow Value Merge Projects",
+        vec![NarrowValueProjectMergeRule::create()],
+        ApplyOrder::TopDown,
+    )
+});
+
 // planner/union-join-factoring
 // planner/repeated-lookup-merge
 static STREAM_MERGE_REPEATED_LOOKUPS: LazyLock<OptimizationStage> = LazyLock::new(|| {
@@ -832,6 +864,47 @@ impl LogicalOptimizer {
         Ok(plan)
     }
 
+    /// Rules `NarrowValueAggRule` and `NarrowValuePushRule` (`streaming_narrow_value_aggregates`,
+    /// `batch_narrow_value_aggregates`). Each round moves the narrowing functions one level down:
+    /// the whole value that a rewrite leaves unused is pruned, and the projection that it creates
+    /// is merged with the one below, before the next round looks at them. Returns the number of
+    /// rewrites.
+    ///
+    /// With `through_filters` (`*_narrow_values_through_filters`), also through the filters that
+    /// read the value right above a top-n, a deduplication or a window (`NarrowValueFilterRule`).
+    fn narrow_value_aggregates(
+        mut plan: LogicalPlanRef,
+        explain_trace: bool,
+        ctx: &OptimizerContextRef,
+        through_filters: bool,
+    ) -> Result<(LogicalPlanRef, usize)> {
+        let mut total = 0;
+        for _ in 0..6 {
+            let applied_before = ctx.total_rule_applied();
+            if through_filters {
+                plan = plan.optimize_by_rules(&NARROW_VALUE_AGGREGATES_THROUGH_FILTERS)?;
+                // The columns that each node reads, collected again after the stage above.
+                let required = Arc::new(required_output_columns(&plan));
+                plan = plan.optimize_by_rules(&OptimizationStage::new(
+                    "Narrow Value Filters",
+                    vec![NarrowValueFilterRule::create(required)],
+                    ApplyOrder::TopDown,
+                ))?;
+            } else {
+                plan = plan.optimize_by_rules(&NARROW_VALUE_AGGREGATES)?;
+            }
+            let applied = ctx.total_rule_applied() - applied_before;
+            if applied == 0 {
+                break;
+            }
+            total += applied;
+            ctx.set_values_narrowed();
+            plan = Self::column_pruning(plan, explain_trace, ctx);
+            plan = plan.optimize_by_rules(&NARROW_VALUE_MERGE_PROJECTS)?;
+        }
+        Ok((plan, total))
+    }
+
     pub fn column_pruning(
         mut plan: LogicalPlanRef,
         explain_trace: bool,
@@ -998,6 +1071,25 @@ impl LogicalOptimizer {
 
         // planner/prune-unread-first-last-value
         // planner/narrow-value-aggregates
+        // Rules `NarrowValueAggRule` and `NarrowValuePushRule` (`streaming_narrow_value_aggregates`):
+        // after the pruning above, so that the result of an aggregate is only read where it is
+        // used, and before `UnifyFirstLastValueRule`, which packs the narrowed calls. On demand
+        // only: the plan of a streaming job is frozen when the job is created.
+        if ctx
+            .session_ctx()
+            .config()
+            .streaming_narrow_value_aggregates()
+            && !ctx.is_stream_prune_baseline()
+        {
+            let through_filters = ctx
+                .session_ctx()
+                .config()
+                .streaming_narrow_values_through_filters();
+            let (narrowed, applied) =
+                Self::narrow_value_aggregates(plan, explain_trace, &ctx, through_filters)?;
+            plan = narrowed;
+            ctx.add_stream_prune_rule_applied(applied);
+        }
         plan = plan.optimize_by_rules(&SIMPLIFY_AGG)?;
 
         plan = plan.optimize_by_rules(&JOIN_COMMUTE)?;
@@ -1378,6 +1470,15 @@ impl LogicalOptimizer {
 
         // planner/prune-unread-first-last-value
         // planner/narrow-value-aggregates
+        // Rules `NarrowValueAggRule` and `NarrowValuePushRule` (`batch_narrow_value_aggregates`):
+        // after the pruning above and before `UnifyFirstLastValueRule`, as for streaming.
+        if ctx.session_ctx().config().batch_narrow_value_aggregates() {
+            let through_filters = ctx
+                .session_ctx()
+                .config()
+                .batch_narrow_values_through_filters();
+            plan = Self::narrow_value_aggregates(plan, explain_trace, &ctx, through_filters)?.0;
+        }
         plan = plan.optimize_by_rules(&SIMPLIFY_AGG)?;
 
         plan = plan.optimize_by_rules(&JOIN_COMMUTE)?;

@@ -226,6 +226,10 @@ pub use constant_row_join_rule::*;
 // planner/restrict-optional-join-side
 // planner/null-join-keys
 // planner/narrow-value-aggregates
+// Rules `NarrowValueAggRule` and `NarrowValuePushRule` (`batch_narrow_value_aggregates`,
+// `streaming_narrow_value_aggregates`).
+mod narrow_value_agg_rule;
+pub use narrow_value_agg_rule::*;
 // planner/batch-lag-duplicate-detection
 // planner/batch-cost-based-join-ordering-and-cardinality-feedback
 // Cost-based ordering of the inner joins of batch queries (`batch_cost_based_join_ordering`).
@@ -429,6 +433,9 @@ macro_rules! for_all_rules {
             // planner/covered-outer-joins
             // planner/null-join-keys
             // planner/narrow-value-aggregates
+            , { NarrowValueAggRule }
+            , { NarrowValuePushRule }
+            , { NarrowValueProjectMergeRule }
             // planner/batch-lag-duplicate-detection
             // planner/batch-cost-based-join-ordering-and-cardinality-feedback
             , { CostBasedJoinOrderingRule }
@@ -507,6 +514,7 @@ macro_rules! for_all_rules {
             // planner/broadcast-small-join-side-and-cross-joins
             // planner/join-below-group-ops
             // planner/narrow-value-aggregates
+            , { NarrowValueFilterRule }
         }
     };
 }

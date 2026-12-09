@@ -67,6 +67,9 @@ pub struct OptimizerContext {
     /// Number of rules applied by the pruning of the sub-plans proven empty of a streaming plan.
     stream_prune_rule_applied: Cell<usize>,
     // planner/narrow-value-aggregates
+    /// Whether `NarrowValueAggRule` or `NarrowValuePushRule` applied to the plan: the projections
+    /// that narrow a value below a join are then kept there.
+    values_narrowed: Cell<bool>,
     // planner/push-filters-below-group-topn
     // planner/preserve-materialized-view-key
 
@@ -126,6 +129,7 @@ impl OptimizerContext {
             stream_prune_baseline: Cell::new(false),
             stream_prune_rule_applied: Cell::new(0),
             // planner/narrow-value-aggregates
+            values_narrowed: Cell::new(false),
             // planner/push-filters-below-group-topn
             // planner/preserve-materialized-view-key
             // planner/stream-key-reduction
@@ -160,6 +164,7 @@ impl OptimizerContext {
             stream_prune_baseline: Cell::new(false),
             stream_prune_rule_applied: Cell::new(0),
             // planner/narrow-value-aggregates
+            values_narrowed: Cell::new(false),
             // planner/push-filters-below-group-topn
             // planner/preserve-materialized-view-key
             // planner/stream-key-reduction
@@ -249,6 +254,15 @@ impl OptimizerContext {
     }
 
     // planner/narrow-value-aggregates
+    /// See `values_narrowed`.
+    pub fn set_values_narrowed(&self) {
+        self.values_narrowed.set(true);
+    }
+
+    pub fn values_narrowed(&self) -> bool {
+        self.values_narrowed.get()
+    }
+
     // planner/push-filters-below-group-topn
     // planner/preserve-materialized-view-key
     // planner/extended-unique-keys
