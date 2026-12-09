@@ -330,6 +330,9 @@ pub use set_operation_filter_merge_rule::*;
 mod agg_group_key_reduce_rule;
 pub use agg_group_key_reduce_rule::*;
 // planner/prune-null-union-branches
+// Rule `AggUnionNullBranchRule` (`*_prune_null_union_branches`).
+mod agg_union_null_branch_rule;
+pub use agg_union_null_branch_rule::*;
 // planner/preserve-materialized-view-key
 // planner/null-contradictions-and-in-lists
 // planner/broadcast-small-join-side-and-cross-joins
@@ -602,6 +605,7 @@ macro_rules! for_all_rules {
             // planner/reduce-group-keys
             , { AggGroupKeyReduceRule }
             // planner/prune-null-union-branches
+            , { AggUnionNullBranchRule }
             // planner/null-contradictions-and-in-lists
             // planner/broadcast-small-join-side-and-cross-joins
             // planner/join-below-group-ops

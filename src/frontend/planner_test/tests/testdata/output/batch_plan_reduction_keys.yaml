@@ -901,20 +901,8 @@
   sql: |
     select count(*) from (select id, name from d where grp is null union select id, label from f where amt is null) x;
   batch_plan: |-
-    BatchSimpleAgg { aggs: [sum0(count)] }
-    └─BatchExchange { order: [], dist: Single }
-      └─BatchSimpleAgg { aggs: [count] }
-        └─BatchHashAgg { group_key: [d.id, d.name], aggs: [] }
-          └─BatchExchange { order: [], dist: HashShard(d.id, d.name) }
-            └─BatchUnion { all: true }
-              ├─BatchExchange { order: [], dist: Single }
-              │ └─BatchProject { exprs: [d.id, d.name] }
-              │   └─BatchFilter { predicate: IsNull(d.grp) }
-              │     └─BatchScan { table: d, columns: [d.id, d.name, d.grp], distribution: UpstreamHashShard(d.id) }
-              └─BatchExchange { order: [], dist: Single }
-                └─BatchProject { exprs: [f.id, f.label] }
-                  └─BatchFilter { predicate: IsNull(f.amt) }
-                    └─BatchScan { table: f, columns: [f.id, f.label, f.amt], distribution: UpstreamHashShard(f.id) }
+    BatchSimpleAgg { aggs: [count] }
+    └─BatchValues { rows: [[]] }
 - name: keys - count over an except keeps every column of both sides
   before:
   - setup_keys

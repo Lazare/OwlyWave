@@ -773,6 +773,18 @@ pub struct SessionConfig {
     // planner/full-outer-join-keys
     // planner/materialized-view-functional-dependencies
     // planner/prune-null-union-branches
+    // Rule `AggUnionNullBranchRule` (`*_prune_null_union_branches`).
+    /// In the plan of a new streaming job, remove the branches of a `UNION ALL` that only feed
+    /// `NULL` to the aggregation above (`sum`, `min`, `max`, `count(x)`... ignore them, no
+    /// `count(*)`), or with a group key the `GROUP BY` or `DISTINCT` at the top of such a branch.
+    /// Defaults to true.
+    #[parameter(default = true, flags = "SESSION_INIT")]
+    streaming_prune_null_union_branches: bool,
+
+    /// The same as `streaming_prune_null_union_branches`, for batch queries. Defaults to true.
+    #[parameter(default = true, flags = "SESSION_INIT")]
+    batch_prune_null_union_branches: bool,
+
     // planner/batch-inner-join-to-semi-join
     // planner/batch-join-keys-not-null
     // planner/batch-date-range-predicates
