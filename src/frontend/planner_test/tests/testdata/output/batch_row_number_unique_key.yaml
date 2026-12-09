@@ -302,7 +302,8 @@
           └─BatchOverWindow { window_functions: [row_number() OVER(PARTITION BY t.k ORDER BY t.v ASC ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW)] }
             └─BatchExchange { order: [t.k ASC, t.v ASC], dist: HashShard(t.k) }
               └─BatchSort { order: [t.k ASC, t.v ASC] }
-                └─BatchScan { table: t, columns: [t.k, t.v], distribution: SomeShard }
+                └─BatchFilter { predicate: IsNotNull(t.k) }
+                  └─BatchScan { table: t, columns: [t.k, t.v], distribution: SomeShard }
 - name: row_number() without partition <= 2 keeps two rows
   before:
   - setup
