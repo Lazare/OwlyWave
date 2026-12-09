@@ -233,6 +233,9 @@ pub use null_safe_eq_to_eq_rule::*;
 mod exists_subquery_simplify_rule;
 pub use exists_subquery_simplify_rule::*;
 // planner/outer-join-reduction
+// Rule `OuterJoinReduceRule` (`batch_reduce_outer_joins`, `streaming_reduce_outer_joins`).
+mod outer_join_reduce_rule;
+pub use outer_join_reduce_rule::*;
 // planner/covered-outer-joins
 // planner/restrict-optional-join-side
 // planner/null-join-keys
@@ -476,6 +479,7 @@ macro_rules! for_all_rules {
             // planner/exists-subquery-simplification
             , { ExistsSubquerySimplifyRule }
             // planner/outer-join-reduction
+            , { OuterJoinReduceRule }
             // planner/covered-outer-joins
             // planner/null-join-keys
             , { NullKeyJoinRule }
