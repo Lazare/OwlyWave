@@ -241,6 +241,28 @@ static SIMPLE_UNNESTING: LazyLock<OptimizationStage> = LazyLock::new(|| {
 // planner/subquery-unnesting
 // planner/covered-outer-joins
 // planner/outer-join-reduction
+// Rule `OuterJoinReduceRule` (`streaming_reduce_outer_joins`, `batch_reduce_outer_joins`): an
+// outer join whose padded rows a filter or a join above rejects becomes an inner join, and one
+// filtered on `r.c IS NULL` for a column never `NULL` in a matched row becomes an anti join.
+// Top-down: a join reduced above lets the conditions it pushes down reach the joins below.
+// Before join ordering, an outer join whose padded side is an inner join is not made inner: it is
+// reduced by `REDUCE_OUTER_JOINS_AFTER_JOIN_ORDERING`, which keeps the join order.
+static REDUCE_OUTER_JOINS: LazyLock<OptimizationStage> = LazyLock::new(|| {
+    OptimizationStage::new(
+        "Reduce Outer Joins",
+        vec![OuterJoinReduceRule::create_before_join_ordering()],
+        ApplyOrder::TopDown,
+    )
+});
+
+static REDUCE_OUTER_JOINS_AFTER_JOIN_ORDERING: LazyLock<OptimizationStage> = LazyLock::new(|| {
+    OptimizationStage::new(
+        "Reduce Outer Joins After Join Ordering",
+        vec![OuterJoinReduceRule::create()],
+        ApplyOrder::TopDown,
+    )
+});
+
 // planner/null-safe-equality-to-equality
 // planner/exists-subquery-simplification
 // planner/batch-column-facts-and-unique-keys
@@ -844,6 +866,26 @@ impl LogicalOptimizer {
         plan = Self::predicate_pushdown(plan, explain_trace, &ctx);
 
         // planner/outer-join-reduction
+        // Rule `OuterJoinReduceRule` (`streaming_reduce_outer_joins`): after the predicate pushdown,
+        // which leaves right above an outer join the conjuncts that it could not push into it, and
+        // before join ordering, which then sees the inner joins. Each round pushes down again the
+        // conjuncts that a reduced join lets through, which may reduce the joins below. On demand
+        // only: the plan of a streaming job is frozen when the job is created.
+        if ctx.session_ctx().config().streaming_reduce_outer_joins()
+            && !ctx.is_stream_prune_baseline()
+        {
+            for _ in 0..3 {
+                let applied_before = ctx.total_rule_applied();
+                plan = plan.optimize_by_rules(&REDUCE_OUTER_JOINS)?;
+                let applied = ctx.total_rule_applied() - applied_before;
+                if applied == 0 {
+                    break;
+                }
+                ctx.add_stream_prune_rule_applied(applied);
+                plan = Self::predicate_pushdown(plan, explain_trace, &ctx);
+            }
+        }
+
         // planner/null-contradictions-and-in-lists
         // planner/null-safe-equality-to-equality
         // planner/inline-values-join
@@ -866,6 +908,24 @@ impl LogicalOptimizer {
                 plan = plan.optimize_by_rules(&BUSHY_TREE_JOIN_ORDERING)?;
             } else {
                 plan = plan.optimize_by_rules(&LEFT_DEEP_JOIN_ORDERING)?;
+            }
+        }
+
+        // Rule `OuterJoinReduceRule` (`streaming_reduce_outer_joins`), second pass: the outer joins
+        // whose padded side is an inner join, left by the pass before join ordering so that they
+        // keep their order. Each round pushes down the conjuncts that a reduced join lets through.
+        if ctx.session_ctx().config().streaming_reduce_outer_joins()
+            && !ctx.is_stream_prune_baseline()
+        {
+            for _ in 0..3 {
+                let applied_before = ctx.total_rule_applied();
+                plan = plan.optimize_by_rules(&REDUCE_OUTER_JOINS_AFTER_JOIN_ORDERING)?;
+                let applied = ctx.total_rule_applied() - applied_before;
+                if applied == 0 {
+                    break;
+                }
+                ctx.add_stream_prune_rule_applied(applied);
+                plan = Self::predicate_pushdown(plan, explain_trace, &ctx);
             }
         }
 
@@ -1016,6 +1076,21 @@ impl LogicalOptimizer {
         plan = Self::predicate_pushdown(plan, explain_trace, &ctx);
 
         // planner/outer-join-reduction
+        // Rule `OuterJoinReduceRule` (`batch_reduce_outer_joins`): after the predicate pushdown,
+        // which leaves right above an outer join the conjuncts that it could not push into it, and
+        // before join ordering, which then sees the inner joins. Each round pushes down again the
+        // conjuncts that a reduced join lets through, which may reduce the joins below.
+        if ctx.session_ctx().config().batch_reduce_outer_joins() {
+            for _ in 0..3 {
+                let applied_before = ctx.total_rule_applied();
+                plan = plan.optimize_by_rules(&REDUCE_OUTER_JOINS)?;
+                if ctx.total_rule_applied() == applied_before {
+                    break;
+                }
+                plan = Self::predicate_pushdown(plan, explain_trace, &ctx);
+            }
+        }
+
         // planner/null-safe-equality-to-equality
         // planner/batch-date-range-predicates
         // planner/batch-column-facts-and-unique-keys
@@ -1060,6 +1135,19 @@ impl LogicalOptimizer {
 
             // Reorder multijoin into left-deep join tree.
             plan = plan.optimize_by_rules(&LEFT_DEEP_JOIN_ORDERING)?;
+        }
+
+        // Rule `OuterJoinReduceRule` (`batch_reduce_outer_joins`), second pass: the outer joins
+        // whose padded side is an inner join, which keep their order (see streaming).
+        if ctx.session_ctx().config().batch_reduce_outer_joins() {
+            for _ in 0..3 {
+                let applied_before = ctx.total_rule_applied();
+                plan = plan.optimize_by_rules(&REDUCE_OUTER_JOINS_AFTER_JOIN_ORDERING)?;
+                if ctx.total_rule_applied() == applied_before {
+                    break;
+                }
+                plan = Self::predicate_pushdown(plan, explain_trace, &ctx);
+            }
         }
 
         // Predicate Push-down: apply filter pushdown rules again since we pullup all join

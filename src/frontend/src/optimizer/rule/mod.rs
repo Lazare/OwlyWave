@@ -222,6 +222,9 @@ pub use constant_row_join_rule::*;
 // planner/null-safe-equality-to-equality
 // planner/exists-subquery-simplification
 // planner/outer-join-reduction
+// Rule `OuterJoinReduceRule` (`batch_reduce_outer_joins`, `streaming_reduce_outer_joins`).
+mod outer_join_reduce_rule;
+pub use outer_join_reduce_rule::*;
 // planner/covered-outer-joins
 // planner/restrict-optional-join-side
 // planner/null-join-keys
@@ -413,6 +416,7 @@ macro_rules! for_all_rules {
             // planner/narrow-join-inputs
             // planner/exists-subquery-simplification
             // planner/outer-join-reduction
+            , { OuterJoinReduceRule }
             // planner/covered-outer-joins
             // planner/null-join-keys
             // planner/narrow-value-aggregates
