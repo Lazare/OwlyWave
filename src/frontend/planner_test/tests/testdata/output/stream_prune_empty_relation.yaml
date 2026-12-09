@@ -533,8 +533,8 @@
     LogicalProject { exprs: [count, count(t.v1), sum(t.v1), min(t.v3), max(t.ts), null:Decimal, bool_and(t.b), string_agg(t.v3, ',':Varchar order_by(t.v3 ASC))] }
     └─LogicalValues { rows: [[0:Int64, 0:Int64, null:Int64, null:Varchar, null:Timestamp, null:Boolean, null:Varchar]], schema: Schema { fields: [count:Int64, count(t.v1):Int64, sum(t.v1):Int64, min(t.v3):Varchar, max(t.ts):Timestamp, bool_and(t.b):Boolean, string_agg(t.v3, ',':Varchar order_by(t.v3 ASC)):Varchar] } }
   stream_plan: |-
-    StreamMaterialize { columns: [c1, c2, s1, m1, m2, a1, b1, sa, _row_id(hidden)], stream_key: [_row_id], pk_columns: [_row_id], pk_conflict: NoCheck }
-    └─StreamProject { exprs: [count, count(t.v1), sum(t.v1), min(t.v3), max(t.ts), null:Decimal, bool_and(t.b), string_agg(t.v3, ',':Varchar order_by(t.v3 ASC)), _row_id] }
+    StreamMaterialize { columns: [c1, c2, s1, m1, m2, a1, b1, sa], stream_key: [s1], pk_columns: [s1], pk_conflict: NoCheck }
+    └─StreamProject { exprs: [count, count(t.v1), sum(t.v1), min(t.v3), max(t.ts), null:Decimal, bool_and(t.b), string_agg(t.v3, ',':Varchar order_by(t.v3 ASC))] }
       └─StreamValues { rows: [[0:Int64, 0:Int64, null:Int64, null:Varchar, null:Timestamp, null:Boolean, null:Varchar, 0:Int64]] }
 - name: distinct agg without group key over an empty input
   before:
@@ -542,8 +542,9 @@
   sql: |
     select count(distinct v1) as c, sum(distinct v2) as s from t where v1 = 1 and v1 = 2;
   stream_plan: |-
-    StreamMaterialize { columns: [c, s, _row_id(hidden)], stream_key: [_row_id], pk_columns: [_row_id], pk_conflict: NoCheck }
-    └─StreamValues { rows: [[0:Int64, null:Int64, 0:Int64]] }
+    StreamMaterialize { columns: [c, s], stream_key: [s], pk_columns: [s], pk_conflict: NoCheck }
+    └─StreamProject { exprs: [count(t.v1_expanded) filter((flag = 0:Int64)), sum(t.v2_expanded) filter((flag = 1:Int64))] }
+      └─StreamValues { rows: [[0:Int64, null:Int64, 0:Int64]] }
 - name: kept - agg without group key and an aggregate whose empty result is not known
   before:
   - setup
