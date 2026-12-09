@@ -447,6 +447,8 @@ pub(crate) fn gen_create_mv_graph(
             // Rule `AggUnionNullBranchRule`.
             || config.streaming_prune_null_union_branches()
             // planner/streaming-distributed-union
+            // `LogicalUnion::to_stream_with_dist_required`.
+            || config.streaming_distributed_union()
             // planner/null-contradictions-and-in-lists
             // planner/push-filters-below-group-topn
             // planner/narrow-value-aggregates
