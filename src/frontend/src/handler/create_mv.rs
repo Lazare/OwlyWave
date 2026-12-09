@@ -132,6 +132,47 @@ pub fn gen_create_mv_plan_bound(
         context.warn_to_user("The session variable CREATE_COMPACTION_GROUP_FOR_MV has been deprecated. It will not take effect.");
     }
 
+    // `streaming_preserve_mv_key`: the view is planned once without the plan reductions, to find
+    // the distribution key it would have; `StreamMaterialize` keeps it if it is still valid.
+    if session.config().streaming_preserve_mv_key() && !context.is_stream_prune_baseline() {
+        let baseline: OptimizerContextRef = context.new_stream_prune_baseline().into();
+        if let Ok((_, table)) = gen_create_mv_plan_bound(
+            session,
+            baseline,
+            query.clone(),
+            name.clone(),
+            columns.clone(),
+            emit_mode.clone(),
+            refresh_interval_sec,
+        ) {
+            // Only visible columns: the hidden ones may differ between the two plans.
+            let names: Option<Vec<String>> = table
+                .distribution_key
+                .iter()
+                .map(|&index| {
+                    let column = &table.columns[index];
+                    (!column.is_hidden).then(|| column.name().to_owned())
+                })
+                .collect();
+            if let Some(names) = names {
+                context.set_preferred_mv_distribution(names);
+            }
+            // `streaming_reduce_stream_key`: the primary key of the view without the plan
+            // reductions, if its columns are all visible.
+            let key_names: Option<Vec<String>> = table
+                .pk
+                .iter()
+                .map(|order| {
+                    let column = &table.columns[order.column_index];
+                    (!column.is_hidden).then(|| column.name().to_owned())
+                })
+                .collect();
+            if let Some(key_names) = key_names {
+                context.set_preferred_mv_key(key_names);
+            }
+        }
+    }
+
     let db_name = &session.database();
     let (schema_name, table_name) = Binder::resolve_schema_qualified_name(db_name, &name)?;
 
@@ -403,6 +444,8 @@ pub(crate) fn gen_create_mv_graph(
             // planner/exists-subquery-simplification
             // planner/outer-join-reduction
             // planner/covered-outer-joins
+            // Rule `CoveredOuterJoinRule`.
+            || config.streaming_reduce_covered_outer_joins()
             // planner/null-contradictions-and-in-lists
             // planner/inline-values-join
             // planner/restrictions-from-or-conditions
@@ -416,8 +459,12 @@ pub(crate) fn gen_create_mv_graph(
             // planner/streaming-distributed-union
             // planner/null-contradictions-and-in-lists
             // planner/push-filters-below-group-topn
+            // Filters on group columns below a top-n per group, narrowing through filters.
+            || config.streaming_push_filters_below_group_topn()
             // planner/narrow-value-aggregates
             // planner/extended-unique-keys
+            // Extended unique keys and functional dependencies.
+            || config.streaming_extended_unique_keys()
     };
     let baseline_args = prune_enabled.then(|| {
         (
