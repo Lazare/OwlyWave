@@ -244,6 +244,9 @@ pub use constant_row_join_rule::*;
 mod values_join_inline_rule;
 pub use values_join_inline_rule::*;
 // planner/restrictions-from-or-conditions
+// Rule `OrRestrictionDeriveRule` (`batch_derive_or_restrictions`, `streaming_derive_or_restrictions`).
+mod or_restriction_derive_rule;
+pub use or_restriction_derive_rule::*;
 // planner/or-join-to-union
 // planner/repeated-lookup-merge
 // planner/lookups-under-dedup
@@ -436,6 +439,7 @@ macro_rules! for_all_rules {
             // planner/inline-values-join
             , { ValuesJoinInlineRule }
             // planner/restrictions-from-or-conditions
+            , { OrRestrictionDeriveRule }
             // planner/or-join-to-union
             // planner/transitive-predicates
             // planner/aggregation-below-join
