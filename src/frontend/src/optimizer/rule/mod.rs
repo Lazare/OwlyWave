@@ -256,6 +256,10 @@ pub use lag_duplicates_rule::*;
 mod cost_based_join_ordering_rule;
 pub use cost_based_join_ordering_rule::*;
 // planner/batch-inner-join-to-semi-join
+// Batch join rules of the survey of Calcite and PostgreSQL rules, each behind its own variable.
+// Inner join to semi join (`batch_inner_join_to_semi_join`).
+mod inner_join_to_semi_join_rule;
+pub use inner_join_to_semi_join_rule::*;
 // planner/batch-join-keys-not-null
 // planner/batch-date-range-predicates
 // planner/batch-cost-based-join-ordering-and-cardinality-feedback
@@ -522,6 +526,8 @@ macro_rules! for_all_rules {
             , { CostBasedJoinSidesRule }
             , { CostBasedOuterJoinSidesRule }
             // planner/batch-inner-join-to-semi-join
+            , { InnerJoinToSemiJoinRule }
+            , { SemiJoinDistinctRemoveRule }
             // planner/batch-join-keys-not-null
             // planner/batch-date-range-predicates
             // planner/batch-cost-based-join-ordering-and-cardinality-feedback
