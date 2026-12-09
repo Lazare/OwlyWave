@@ -851,6 +851,17 @@ pub struct SessionConfig {
     // planner/broadcast-small-join-side-and-cross-joins
     // planner/sink-fragment-reduction
     // planner/join-below-group-ops
+    // Rule `JoinBelowGroupOpRule` (`batch_push_join_below_group_ops`).
+    /// In a batch query, compute an inner or semi join on the group columns of a top-n per group
+    /// (`DISTINCT ON`), a deduplication, a window partitioned by them or an aggregation below that
+    /// operator, when the other side is unique on the compared columns (not needed for a semi
+    /// join): the operator then only sees the groups that the join keeps. Through filters, projections
+    /// and the branches of a `UNION ALL`, into the operators below on the same columns. When the
+    /// estimates say that the join keeps at most a quarter of the rows, or without estimates when
+    /// the other side is filtered and the join compares all the group columns. Defaults to false.
+    #[parameter(default = false, flags = "SESSION_INIT")]
+    batch_push_join_below_group_ops: bool,
+
     // Batch top-n per group (`group_top_n.rs`, `LogicalTopN::to_batch`).
     /// In a batch query, drop from the order of a top-n per group (`DISTINCT ON`, `row_number() <=
     /// n` per partition) the columns of its group key, which are equal within a group. A top-n per
@@ -888,6 +899,18 @@ pub struct SessionConfig {
     batch_admission_by_estimate: bool,
 
     // planner/join-below-group-ops
+    // Follow-ups of the per-group operators: `JoinBelowGroupOpRule` (semi join copy), the filters
+    // on group columns below a top-n per group, the narrowing through filters.
+    /// In a batch query, an inner join on the group columns of a top-n per group (`DISTINCT ON`),
+    /// a deduplication, a window partitioned by them or an aggregation, whose other side is not
+    /// unique on the compared columns, stays where it is, and a semi join with the other side on
+    /// the same equalities is computed below the operator (through filters, projections and the
+    /// branches of a `UNION ALL`, into the operators below on the same columns): the operator then
+    /// only sees the groups that the join can keep. Under the same conditions of selectivity as
+    /// `batch_push_join_below_group_ops`. Defaults to false.
+    #[parameter(default = false, flags = "SESSION_INIT")]
+    batch_semi_join_below_group_ops: bool,
+
     // planner/push-filters-below-group-topn
     // planner/narrow-value-aggregates
     /// With `batch_narrow_value_aggregates`, also narrow a wide value that a filter right above a
