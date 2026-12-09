@@ -469,6 +469,8 @@ pub(crate) fn gen_create_mv_graph(
             // Rule `OuterJoinReduceRule`.
             || config.streaming_reduce_outer_joins()
             // planner/covered-outer-joins
+            // Rule `CoveredOuterJoinRule`.
+            || config.streaming_reduce_covered_outer_joins()
             // planner/null-contradictions-and-in-lists
             // Rules `NullContradictionRule` and `InListCoalesceSimplifyRule`.
             || config.streaming_fold_null_contradictions()
