@@ -1155,6 +1155,7 @@ impl StageRunner {
                     NodeBody::Exchange(exchange_node) => PbPlanNode {
                         children: vec![],
                         identity,
+                        cardinality_feedback_id: None,
                         node_body: Some(NodeBody::Exchange(ExchangeNode {
                             sources: exchange_sources,
                             sequential: exchange_node.sequential,
@@ -1164,6 +1165,7 @@ impl StageRunner {
                     NodeBody::MergeSortExchange(sort_merge_exchange_node) => PbPlanNode {
                         children: vec![],
                         identity,
+                        cardinality_feedback_id: None,
                         node_body: Some(NodeBody::MergeSortExchange(MergeSortExchangeNode {
                             exchange: Some(ExchangeNode {
                                 sources: exchange_sources,
@@ -1190,6 +1192,7 @@ impl StageRunner {
                 PbPlanNode {
                     children: vec![],
                     identity,
+                    cardinality_feedback_id: None,
                     node_body: Some(NodeBody::RowSeqScan(scan_node)),
                 }
             }
@@ -1206,6 +1209,7 @@ impl StageRunner {
                 PbPlanNode {
                     children: vec![],
                     identity,
+                    cardinality_feedback_id: None,
                     node_body: Some(NodeBody::LogRowSeqScan(scan_node)),
                 }
             }
@@ -1226,6 +1230,7 @@ impl StageRunner {
                 PbPlanNode {
                     children: vec![],
                     identity,
+                    cardinality_feedback_id: None,
                     node_body: Some(NodeBody::Source(source_node)),
                 }
             }
@@ -1246,6 +1251,7 @@ impl StageRunner {
                 PbPlanNode {
                     children: vec![],
                     identity,
+                    cardinality_feedback_id: None,
                     node_body: Some(NodeBody::IcebergScan(iceberg_scan_node)),
                 }
             }
@@ -1259,6 +1265,7 @@ impl StageRunner {
                 PbPlanNode {
                     children,
                     identity,
+                    cardinality_feedback_id: None,
                     node_body: Some(execution_plan_node.node.clone()),
                 }
             }

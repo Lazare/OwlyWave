@@ -489,7 +489,7 @@
     BatchProject { exprs: [t.v1, t.v2] }
     └─BatchExchange { order: [t.v3 ASC, t.v1 ASC], dist: Single }
       └─BatchSort { order: [t.v3 ASC, t.v1 ASC] }
-        └─BatchGroupTopN { order: [t.v3 ASC, t.v1 ASC], limit: 1, offset: 0, group_key: [t.v1, t.v3] }
+        └─BatchGroupTopN { order: [], limit: 1, offset: 0, group_key: [t.v1, t.v3] }
           └─BatchExchange { order: [], dist: HashShard(t.v1, t.v3) }
             └─BatchScan { table: t, columns: [t.v1, t.v2, t.v3], distribution: SomeShard }
 - name: distinct on order by distinct columns
@@ -505,7 +505,7 @@
     BatchProject { exprs: [t.v1, t.v2] }
     └─BatchExchange { order: [t.v1 ASC, t.v3 ASC], dist: Single }
       └─BatchSort { order: [t.v1 ASC, t.v3 ASC] }
-        └─BatchGroupTopN { order: [t.v1 ASC, t.v3 ASC], limit: 1, offset: 0, group_key: [t.v1, t.v3] }
+        └─BatchGroupTopN { order: [], limit: 1, offset: 0, group_key: [t.v1, t.v3] }
           └─BatchExchange { order: [], dist: HashShard(t.v1, t.v3) }
             └─BatchScan { table: t, columns: [t.v1, t.v2, t.v3], distribution: SomeShard }
 - name: distinct on order by part of the distinct columns
@@ -537,7 +537,7 @@
     BatchProject { exprs: [$expr1] }
     └─BatchExchange { order: [t.v1 ASC], dist: Single }
       └─BatchSort { order: [t.v1 ASC] }
-        └─BatchGroupTopN { order: [t.v1 ASC], limit: 1, offset: 0, group_key: [t.v1] }
+        └─BatchGroupTopN { order: [], limit: 1, offset: 0, group_key: [t.v1] }
           └─BatchExchange { order: [], dist: HashShard(t.v1) }
             └─BatchProject { exprs: [(t.v2 + t.v3) as $expr1, t.v1] }
               └─BatchScan { table: t, columns: [t.v1, t.v2, t.v3], distribution: SomeShard }
