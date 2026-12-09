@@ -34,6 +34,7 @@ user batch_enable_sort_agg
 user batch_exchange_buffer_max_mb
 user batch_expr_strict_mode
 user batch_hnsw_ef_search
+user batch_join_keys_not_null
 user batch_merge_repeated_lookups
 user batch_over_window_to_topn
 user batch_parallelism

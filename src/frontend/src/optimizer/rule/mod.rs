@@ -233,6 +233,9 @@ mod cost_based_join_ordering_rule;
 pub use cost_based_join_ordering_rule::*;
 // planner/batch-inner-join-to-semi-join
 // planner/batch-join-keys-not-null
+// `IS NOT NULL` on equi-join keys (`batch_join_keys_not_null`).
+mod join_key_not_null_rule;
+pub use join_key_not_null_rule::*;
 // planner/batch-date-range-predicates
 // planner/batch-cost-based-join-ordering-and-cardinality-feedback
 // Semi and anti joins placed by the cost-based ordering (`batch_semi_join_ordering`).
@@ -436,6 +439,7 @@ macro_rules! for_all_rules {
             , { CostBasedOuterJoinSidesRule }
             // planner/batch-inner-join-to-semi-join
             // planner/batch-join-keys-not-null
+            , { JoinKeyNotNullRule }
             // planner/batch-date-range-predicates
             // planner/batch-cost-based-join-ordering-and-cardinality-feedback
             , { SemiJoinPlacementRule }
