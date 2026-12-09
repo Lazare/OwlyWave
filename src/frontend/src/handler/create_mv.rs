@@ -422,6 +422,8 @@ pub(crate) fn gen_create_mv_graph(
             // planner/covered-outer-joins
             // planner/null-contradictions-and-in-lists
             // planner/inline-values-join
+            // Rule `ValuesJoinInlineRule`.
+            || config.streaming_inline_values_join()
             // planner/restrictions-from-or-conditions
             // planner/or-join-to-union
             // planner/transitive-predicates

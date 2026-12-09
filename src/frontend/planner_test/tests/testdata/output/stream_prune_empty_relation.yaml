@@ -995,26 +995,19 @@
   sql: |
     select t.v1, c.x from t join (values (1), (2)) as c(x) on t.v1 = c.x;
   stream_plan: |-
-    StreamMaterialize { columns: [v1, x, t._row_id(hidden), _row_id(hidden)], stream_key: [t._row_id, _row_id, v1], pk_columns: [t._row_id, _row_id, v1], pk_conflict: NoCheck }
-    └─StreamExchange { dist: HashShard(t.v1, t._row_id, _row_id) }
-      └─StreamHashJoin { type: Inner, predicate: t.v1 = *VALUES*_0.column_0, output: [t.v1, *VALUES*_0.column_0, t._row_id, _row_id] }
-        ├─StreamExchange { dist: HashShard(t.v1) }
-        │ └─StreamTableScan { table: t, columns: [t.v1, t._row_id], stream_scan_type: SnapshotBackfill, stream_key: [t._row_id], pk: [_row_id], dist: UpstreamHashShard(t._row_id) }
-        └─StreamExchange { dist: HashShard(*VALUES*_0.column_0) }
-          └─StreamValues { rows: [[1:Int32, 0:Int64], [2:Int32, 1:Int64]] }
+    StreamMaterialize { columns: [v1, x, t._row_id(hidden)], stream_key: [t._row_id], pk_columns: [t._row_id], pk_conflict: NoCheck }
+    └─StreamProject { exprs: [t.v1, t.v1, t._row_id] }
+      └─StreamFilter { predicate: In(t.v1, 1:Int32, 2:Int32) }
+        └─StreamTableScan { table: t, columns: [t.v1, t._row_id], stream_scan_type: SnapshotBackfill, stream_key: [t._row_id], pk: [_row_id], dist: UpstreamHashShard(t._row_id) }
 - name: kept - left join with a constant row
   before:
   - setup
   sql: |
     select t.v1, c.x from t left join (values (1)) as c(x) on t.v1 = c.x;
   stream_plan: |-
-    StreamMaterialize { columns: [v1, x, t._row_id(hidden), _row_id(hidden)], stream_key: [t._row_id, _row_id, v1], pk_columns: [t._row_id, _row_id, v1], pk_conflict: NoCheck }
-    └─StreamExchange { dist: HashShard(t.v1, t._row_id, _row_id) }
-      └─StreamHashJoin { type: LeftOuter, predicate: t.v1 = *VALUES*_0.column_0, output: [t.v1, *VALUES*_0.column_0, t._row_id, _row_id] }
-        ├─StreamExchange { dist: HashShard(t.v1) }
-        │ └─StreamTableScan { table: t, columns: [t.v1, t._row_id], stream_scan_type: SnapshotBackfill, stream_key: [t._row_id], pk: [_row_id], dist: UpstreamHashShard(t._row_id) }
-        └─StreamExchange { dist: HashShard(*VALUES*_0.column_0) }
-          └─StreamValues { rows: [[1:Int32, 0:Int64]] }
+    StreamMaterialize { columns: [v1, x, t._row_id(hidden)], stream_key: [t._row_id], pk_columns: [t._row_id], pk_conflict: NoCheck }
+    └─StreamProject { exprs: [t.v1, Case((t.v1 = 1:Int32), 1:Int32) as $expr1, t._row_id] }
+      └─StreamTableScan { table: t, columns: [t.v1, t._row_id], stream_scan_type: SnapshotBackfill, stream_key: [t._row_id], pk: [_row_id], dist: UpstreamHashShard(t._row_id) }
 - name: last_value of a constant, packed by the planner with another last_value
   before:
   - setup

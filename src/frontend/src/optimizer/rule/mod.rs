@@ -283,6 +283,9 @@ pub use widened_subplan_share::*;
 mod status_ladder_case_rule;
 pub use status_ladder_case_rule::*;
 // planner/inline-values-join
+// Rule `ValuesJoinInlineRule` (`batch_inline_values_join`, `streaming_inline_values_join`).
+mod values_join_inline_rule;
+pub use values_join_inline_rule::*;
 // planner/restrictions-from-or-conditions
 // planner/or-join-to-union
 // planner/repeated-lookup-merge
@@ -512,6 +515,7 @@ macro_rules! for_all_rules {
             // planner/status-ladder-case
             , { StatusLadderCaseRule }
             // planner/inline-values-join
+            , { ValuesJoinInlineRule }
             // planner/restrictions-from-or-conditions
             // planner/or-join-to-union
             // planner/transitive-predicates

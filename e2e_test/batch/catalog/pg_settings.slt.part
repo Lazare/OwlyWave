@@ -31,6 +31,7 @@ user batch_enable_sort_agg
 user batch_exchange_buffer_max_mb
 user batch_expr_strict_mode
 user batch_hnsw_ef_search
+user batch_inline_values_join
 user batch_parallelism
 user batch_phased_stages
 user batch_reduce_outer_joins
@@ -93,6 +94,7 @@ user streaming_enable_delta_join
 user streaming_enable_unaligned_join
 user streaming_exact_not_in_without_equality
 user streaming_force_filter_inside_join
+user streaming_inline_values_join
 user streaming_join_encoding
 user streaming_max_parallelism
 user streaming_over_window_cache_policy
