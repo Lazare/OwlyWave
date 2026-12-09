@@ -63,12 +63,11 @@
     left join mv_order on mv_order.k = t_probe.k;
   stream_plan: |-
     StreamMaterialize { columns: [k, v, mv_order.k(hidden)], stream_key: [k], pk_columns: [k], pk_conflict: NoCheck }
-    └─StreamExchange { dist: HashShard(t_probe.k) }
-      └─StreamHashJoin { type: LeftOuter, predicate: t_probe.k = mv_order.k, output: [t_probe.k, mv_order.v, mv_order.k] }
-        ├─StreamExchange { dist: HashShard(t_probe.k) }
-        │ └─StreamTableScan { table: t_probe, columns: [t_probe.k], stream_scan_type: SnapshotBackfill, stream_key: [t_probe.k], pk: [k], dist: UpstreamHashShard(t_probe.k) }
-        └─StreamExchange { dist: HashShard(mv_order.k) }
-          └─StreamTableScan { table: mv_order, columns: [mv_order.k, mv_order.v], stream_scan_type: SnapshotBackfill, stream_key: [mv_order.k], pk: [k], dist: UpstreamHashShard(mv_order.k) }
+    └─StreamHashJoin { type: LeftOuter, predicate: t_probe.k = mv_order.k, output: [t_probe.k, mv_order.v, mv_order.k] }
+      ├─StreamExchange { dist: HashShard(t_probe.k) }
+      │ └─StreamTableScan { table: t_probe, columns: [t_probe.k], stream_scan_type: SnapshotBackfill, stream_key: [t_probe.k], pk: [k], dist: UpstreamHashShard(t_probe.k) }
+      └─StreamExchange { dist: HashShard(mv_order.k) }
+        └─StreamTableScan { table: mv_order, columns: [mv_order.k, mv_order.v], stream_scan_type: SnapshotBackfill, stream_key: [mv_order.k], pk: [k], dist: UpstreamHashShard(mv_order.k) }
 - name: snapshot backfill keeps scan unchanged when stream key is already table pk
   sql: |
     set streaming_use_snapshot_backfill = true;

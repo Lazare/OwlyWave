@@ -246,6 +246,8 @@ pub use constant_row_join_rule::*;
 // planner/lookups-under-dedup
 // planner/transitive-predicates
 // planner/stream-key-reduction
+mod stream_key_reduction;
+pub(crate) use stream_key_reduction::*;
 // planner/unique-key-simplifications
 mod unique_key_simplify_rule;
 pub use unique_key_simplify_rule::*;
