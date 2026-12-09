@@ -228,6 +228,10 @@ pub use apply_one_row_join_split_rule::*;
 mod null_safe_eq_to_eq_rule;
 pub use null_safe_eq_to_eq_rule::*;
 // planner/exists-subquery-simplification
+// Rule `ExistsSubquerySimplifyRule` (`batch_simplify_exists_subquery`,
+// `streaming_simplify_exists_subquery`).
+mod exists_subquery_simplify_rule;
+pub use exists_subquery_simplify_rule::*;
 // planner/outer-join-reduction
 // planner/covered-outer-joins
 // planner/restrict-optional-join-side
@@ -470,6 +474,7 @@ macro_rules! for_all_rules {
             , { NullSafeEqToEqRule }
             // planner/narrow-join-inputs
             // planner/exists-subquery-simplification
+            , { ExistsSubquerySimplifyRule }
             // planner/outer-join-reduction
             // planner/covered-outer-joins
             // planner/null-join-keys
