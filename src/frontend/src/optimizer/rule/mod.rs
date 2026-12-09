@@ -344,6 +344,9 @@ pub use agg_group_key_reduce_rule::*;
 mod agg_union_null_branch_rule;
 pub use agg_union_null_branch_rule::*;
 // planner/preserve-materialized-view-key
+// The operator that gives a streaming job its key is kept (`streaming_preserve_mv_key`).
+mod key_operator_guard;
+pub use key_operator_guard::*;
 // planner/null-contradictions-and-in-lists
 // planner/broadcast-small-join-side-and-cross-joins
 // planner/join-below-group-ops
