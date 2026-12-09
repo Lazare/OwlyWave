@@ -213,6 +213,9 @@ pub fn move_stateful_operators_out_of_root_stage(plan: PlanRef) -> PlanRef {
             BatchExchange => return true,
             BatchHashJoin | BatchHashAgg | BatchSort | BatchNestedLoopJoin | BatchTopN
             | BatchGroupTopN => *stateful = true,
+            // Batch spool (`batch_share_identical_subplans`): the producer keeps the rows of its
+            // sub-plan, a reader has no input.
+            BatchSpool => *stateful = true,
             BatchSimpleAgg | BatchSortAgg | BatchProject | BatchFilter | BatchLimit
             | BatchUnion | BatchHopWindow | BatchExpand | BatchProjectSet | BatchOverWindow
             | BatchMaxOneRow | BatchValues => {}
@@ -875,6 +878,9 @@ impl StageGraph {
             );
             // `batch_spill_group_topn`: a top-n per group that spills.
             own |= matches!(&node.node, NodeBody::GroupTopN(top_n) if top_n.spill);
+            // Batch spool (`batch_share_identical_subplans`): the producer spills.
+            own |=
+                node.plan_node_type == BatchPlanNodeType::BatchSpool && !node.children.is_empty();
             let own = own as u32;
             own + node.children.iter().map(count).sum::<u32>()
         }
