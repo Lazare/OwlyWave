@@ -5,10 +5,12 @@
 - id: setup
   sql: |
     set batch_streaming_unordered_group_topn = true;
+    set batch_over_window_to_topn = true;
     create table t (k int, v int, w varchar, j jsonb);
 - id: setup_spill
   sql: |
     set batch_spill_group_topn = true;
+    set batch_over_window_to_topn = true;
     create table t (k int, v int, w varchar, j jsonb);
 - name: off - distinct on ordered by its key
   before:
@@ -27,15 +29,13 @@
   - setup_off
   sql: |
     set batch_streaming_unordered_group_topn = false;
+    set batch_over_window_to_topn = true;
     select k, v from (select k, v, row_number() over (partition by k order by k) as rn from t) s where rn = 1;
   batch_plan: |-
     BatchExchange { order: [], dist: Single }
-    └─BatchProject { exprs: [t.k, t.v] }
-      └─BatchFilter { predicate: (row_number = 1:Int32) }
-        └─BatchOverWindow { window_functions: [row_number() OVER(PARTITION BY t.k ORDER BY t.k ASC ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW)] }
-          └─BatchExchange { order: [t.k ASC, t.k ASC], dist: HashShard(t.k) }
-            └─BatchSort { order: [t.k ASC, t.k ASC] }
-              └─BatchScan { table: t, columns: [t.k, t.v], distribution: SomeShard }
+    └─BatchGroupTopN { order: [t.k ASC], limit: 1, offset: 0, group_key: [t.k] }
+      └─BatchExchange { order: [], dist: HashShard(t.k) }
+        └─BatchScan { table: t, columns: [t.k, t.v], distribution: SomeShard }
 - name: distinct on ordered by its key only
   before:
   - setup
@@ -77,12 +77,9 @@
     select k, v from (select k, v, row_number() over (partition by k order by k) as rn from t) s where rn = 1;
   batch_plan: |-
     BatchExchange { order: [], dist: Single }
-    └─BatchProject { exprs: [t.k, t.v] }
-      └─BatchFilter { predicate: (row_number = 1:Int32) }
-        └─BatchOverWindow { window_functions: [row_number() OVER(PARTITION BY t.k ORDER BY t.k ASC ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW)] }
-          └─BatchExchange { order: [t.k ASC, t.k ASC], dist: HashShard(t.k) }
-            └─BatchSort { order: [t.k ASC, t.k ASC] }
-              └─BatchScan { table: t, columns: [t.k, t.v], distribution: SomeShard }
+    └─BatchGroupTopN { order: [], limit: 1, offset: 0, group_key: [t.k] }
+      └─BatchExchange { order: [], dist: HashShard(t.k) }
+        └─BatchScan { table: t, columns: [t.k, t.v], distribution: SomeShard }
 - name: window ordered by its partition key, three first rows
   before:
   - setup
@@ -90,12 +87,9 @@
     select k, v from (select k, v, row_number() over (partition by k order by k) as rn from t) s where rn <= 3;
   batch_plan: |-
     BatchExchange { order: [], dist: Single }
-    └─BatchProject { exprs: [t.k, t.v] }
-      └─BatchFilter { predicate: (row_number <= 3:Int32) }
-        └─BatchOverWindow { window_functions: [row_number() OVER(PARTITION BY t.k ORDER BY t.k ASC ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW)] }
-          └─BatchExchange { order: [t.k ASC, t.k ASC], dist: HashShard(t.k) }
-            └─BatchSort { order: [t.k ASC, t.k ASC] }
-              └─BatchScan { table: t, columns: [t.k, t.v], distribution: SomeShard }
+    └─BatchGroupTopN { order: [], limit: 3, offset: 0, group_key: [t.k] }
+      └─BatchExchange { order: [], dist: HashShard(t.k) }
+        └─BatchScan { table: t, columns: [t.k, t.v], distribution: SomeShard }
 - name: window with an offset, ordered by its partition key (order dropped, still not unordered)
   before:
   - setup
@@ -103,12 +97,9 @@
     select k, v from (select k, v, row_number() over (partition by k order by k) as rn from t) s where rn between 2 and 3;
   batch_plan: |-
     BatchExchange { order: [], dist: Single }
-    └─BatchProject { exprs: [t.k, t.v] }
-      └─BatchFilter { predicate: (row_number >= 2:Int32) AND (row_number <= 3:Int32) }
-        └─BatchOverWindow { window_functions: [row_number() OVER(PARTITION BY t.k ORDER BY t.k ASC ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW)] }
-          └─BatchExchange { order: [t.k ASC, t.k ASC], dist: HashShard(t.k) }
-            └─BatchSort { order: [t.k ASC, t.k ASC] }
-              └─BatchScan { table: t, columns: [t.k, t.v], distribution: SomeShard }
+    └─BatchGroupTopN { order: [], limit: 2, offset: 1, group_key: [t.k] }
+      └─BatchExchange { order: [], dist: HashShard(t.k) }
+        └─BatchScan { table: t, columns: [t.k, t.v], distribution: SomeShard }
 - name: unordered top-n per group under a limit
   before:
   - setup
@@ -161,12 +152,9 @@
     select k, v from (select k, v, row_number() over (partition by k order by v desc) as rn from t) s where rn <= 2;
   batch_plan: |-
     BatchExchange { order: [], dist: Single }
-    └─BatchProject { exprs: [t.k, t.v] }
-      └─BatchFilter { predicate: (row_number <= 2:Int32) }
-        └─BatchOverWindow { window_functions: [row_number() OVER(PARTITION BY t.k ORDER BY t.v DESC ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW)] }
-          └─BatchExchange { order: [t.k ASC, t.v DESC], dist: HashShard(t.k) }
-            └─BatchSort { order: [t.k ASC, t.v DESC] }
-              └─BatchScan { table: t, columns: [t.k, t.v], distribution: SomeShard }
+    └─BatchGroupTopN { order: [t.v DESC], limit: 2, offset: 0, group_key: [t.k] }
+      └─BatchExchange { order: [], dist: HashShard(t.k) }
+        └─BatchScan { table: t, columns: [t.k, t.v], distribution: SomeShard }
 - name: streaming plans are not changed
   before:
   - setup
@@ -185,12 +173,9 @@
     select k, v from (select k, v, row_number() over (partition by k order by v desc) as rn from t) s where rn <= 2;
   batch_plan: |-
     BatchExchange { order: [], dist: Single }
-    └─BatchProject { exprs: [t.k, t.v] }
-      └─BatchFilter { predicate: (row_number <= 2:Int32) }
-        └─BatchOverWindow { window_functions: [row_number() OVER(PARTITION BY t.k ORDER BY t.v DESC ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW)] }
-          └─BatchExchange { order: [t.k ASC, t.v DESC], dist: HashShard(t.k) }
-            └─BatchSort { order: [t.k ASC, t.v DESC] }
-              └─BatchScan { table: t, columns: [t.k, t.v], distribution: SomeShard }
+    └─BatchGroupTopN { order: [t.v DESC], limit: 2, offset: 0, group_key: [t.k], spill: true }
+      └─BatchExchange { order: [], dist: HashShard(t.k) }
+        └─BatchScan { table: t, columns: [t.k, t.v], distribution: SomeShard }
 - name: spill - distinct on ordered by another column
   before:
   - setup_spill

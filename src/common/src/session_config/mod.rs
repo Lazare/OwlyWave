@@ -291,11 +291,47 @@ pub struct SessionConfig {
     streaming_prune_empty_relation: bool,
 
     // planner/unique-key-simplifications
+    /// Remove from the plan of a new streaming job the operators that the unique keys of their
+    /// inputs make useless: an outer join whose optional side is not used and is unique on the
+    /// join columns, an aggregation, top-n or dedup whose groups hold exactly one row. The
+    /// result then relies on these keys being exact. Defaults to true.
+    #[parameter(default = true, flags = "SESSION_INIT")]
+    streaming_simplify_on_unique_key: bool,
+
     // planner/repeated-lookup-merge
+    /// Remove from the plan of a new streaming job a join that looks up, by its key, a row of a
+    /// table that the other side of the join already carries: several joins of the same table on
+    /// its key from the same columns become one. The result then relies on the key of the table
+    /// being exact. Defaults to false.
+    #[parameter(default = false, flags = "SESSION_INIT")]
+    streaming_merge_repeated_lookups: bool,
+
     // planner/lookups-under-dedup
     // planner/union-join-factoring
     // planner/subquery-unnesting
     // planner/batch-column-facts-and-unique-keys
+    // Batch counterparts of `streaming_prune_empty_relation`, `streaming_simplify_on_unique_key`
+    // and `streaming_merge_repeated_lookups` (rules `ColumnFactsSimplifyRule`,
+    // `UnusedOuterJoinEliminateRule`, `AggOnKeyEliminateRule` and `RepeatedLookupMergeRule`).
+    /// In the plan of a batch query, simplify the predicates and projections with what is known
+    /// about the columns (constants, columns that are never `NULL`, `NOT NULL` constraints of
+    /// tables), and remove the sub-plans whose predicates can never be true. Defaults to true.
+    #[parameter(default = true, flags = "SESSION_INIT")]
+    batch_simplify_column_facts: bool,
+
+    /// In the plan of a batch query, remove the operators that the unique keys of their inputs
+    /// make useless: an outer join whose optional side is not used and is unique on the join
+    /// columns, an aggregation, `DISTINCT`, `DISTINCT ON` or dedup whose groups hold exactly one
+    /// row. Defaults to true.
+    #[parameter(default = true, flags = "SESSION_INIT")]
+    batch_simplify_on_unique_key: bool,
+
+    /// In the plan of a batch query, remove a join that looks up, by its key, a row of a table that
+    /// the other side of the join already carries: several joins of the same table on its key from
+    /// the same columns become one. Defaults to false.
+    #[parameter(default = false, flags = "SESSION_INIT")]
+    batch_merge_repeated_lookups: bool,
+
     // planner/batch-lag-duplicate-detection
     // planner/subquery-unnesting
     // planner/lateral-table-functions-and-key-self-joins
@@ -311,6 +347,23 @@ pub struct SessionConfig {
     // planner/share-table-scans
     // planner/status-ladder-case
     // planner/batch-second-pass-and-window-topn
+    // Late reductions of batch plans: the key reductions run again after the stages that create
+    // aggregations, and `row_number()` top-n windows become group top-n.
+    /// In a batch query, run the simplifications enabled by `batch_simplify_column_facts`,
+    /// `batch_simplify_on_unique_key` and `batch_merge_repeated_lookups` a second time, after the
+    /// window functions, `UNION` and distinct aggregates are converted (they create aggregations
+    /// that the first pass never sees), for at most two rounds. Defaults to false.
+    #[parameter(default = false, flags = "SESSION_INIT")]
+    batch_reduce_keys_after_conversions: bool,
+
+    /// In a batch query, turn `row_number() OVER (PARTITION BY .. ORDER BY ..) <= n` (or `= 1`)
+    /// into a top-n per group instead of sorting all the rows and numbering them. Only for a
+    /// small `n` (at most 10 rows per group), because the top-n keeps its groups in memory and
+    /// cannot spill, unlike the sort. Not when the query reads an Iceberg table that the DataFusion
+    /// engine runs. Defaults to false.
+    #[parameter(default = false, flags = "SESSION_INIT")]
+    batch_over_window_to_topn: bool,
+
     // planner/null-join-keys
     // planner/narrow-value-aggregates
     // planner/batch-distributed-union
