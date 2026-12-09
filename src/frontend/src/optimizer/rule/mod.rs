@@ -227,6 +227,9 @@ pub use constant_row_join_rule::*;
 // planner/null-join-keys
 // planner/narrow-value-aggregates
 // planner/batch-lag-duplicate-detection
+// Duplicates found with `lag` over a window ordered by the column (`batch_rewrite_lag_duplicates`).
+mod lag_duplicates_rule;
+pub use lag_duplicates_rule::*;
 // planner/batch-cost-based-join-ordering-and-cardinality-feedback
 // planner/batch-inner-join-to-semi-join
 // planner/batch-join-keys-not-null
@@ -424,6 +427,7 @@ macro_rules! for_all_rules {
             // planner/null-join-keys
             // planner/narrow-value-aggregates
             // planner/batch-lag-duplicate-detection
+            , { LagDuplicatesRule }
             // planner/batch-cost-based-join-ordering-and-cardinality-feedback
             // planner/batch-inner-join-to-semi-join
             // planner/batch-join-keys-not-null
