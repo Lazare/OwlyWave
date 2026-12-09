@@ -63,8 +63,8 @@ Planner `batch_narrow_value_aggregates.yaml`, `stream_narrow_value_aggregates.ya
 values and order keys, missing fields, ties, unions, joins, updates and deletes of the last rows).
 
 Validation set (planner-level counts, see the README; rc20, all rules on with and without this
-one): aggregations of whole JSON values drop by about 80% in the batch data tests and by about 99%
-in the streaming jobs with this rule.
+one): aggregations of whole JSON values drop by about 80% in the batch data tests and by about 98%
+in the streaming jobs with this rule (each shared sub-plan counted once).
 
 ## Limits and risks
 
