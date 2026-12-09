@@ -786,6 +786,14 @@ pub struct SessionConfig {
     batch_prune_null_union_branches: bool,
 
     // planner/batch-inner-join-to-semi-join
+    // Batch join rules of the survey of Calcite and PostgreSQL rules.
+    /// In a batch query, turn an inner join into a semi join when no column of one side is read
+    /// above it and that side is unique on the compared columns (a `DISTINCT` subquery, a table
+    /// joined on its key), and drop the `DISTINCT` of the side that a semi or anti join only
+    /// tests when the estimates say it removes few rows. Defaults to false.
+    #[parameter(default = false, flags = "SESSION_INIT")]
+    batch_inner_join_to_semi_join: bool,
+
     // planner/batch-join-keys-not-null
     // planner/batch-date-range-predicates
     // planner/batch-cost-based-join-ordering-and-cardinality-feedback
