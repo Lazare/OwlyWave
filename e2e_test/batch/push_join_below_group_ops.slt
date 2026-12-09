@@ -380,7 +380,13 @@ statement ok
 delete from pjg_topn_union_narrow;
 
 statement ok
+set batch_narrow_value_aggregates = true;
+
+statement ok
 insert into pjg_topn_union_narrow select d.u, d.w, vu.doc->'a'->>'b' as x, vu.ts from pjg_vu vu join pjg_d d on vu.k = d.u where d.state = 'open';
+
+statement ok
+set batch_narrow_value_aggregates = false;
 
 statement ok
 delete from pjg_topn_union_both;
@@ -389,10 +395,16 @@ statement ok
 set batch_push_join_below_group_ops = true;
 
 statement ok
+set batch_narrow_value_aggregates = true;
+
+statement ok
 insert into pjg_topn_union_both select d.u, d.w, vu.doc->'a'->>'b' as x, vu.ts from pjg_vu vu join pjg_d d on vu.k = d.u where d.state = 'open';
 
 statement ok
 set batch_push_join_below_group_ops = false;
+
+statement ok
+set batch_narrow_value_aggregates = false;
 
 statement ok
 delete from pjg_semi_not_unique_off;
@@ -416,7 +428,13 @@ statement ok
 delete from pjg_semi_not_unique_narrow;
 
 statement ok
+set batch_narrow_value_aggregates = true;
+
+statement ok
 insert into pjg_semi_not_unique_narrow select vu.k, vu.doc->'a'->>'b' as x from pjg_vu vu where vu.k in (select u from pjg_dn where state = 'open');
+
+statement ok
+set batch_narrow_value_aggregates = false;
 
 statement ok
 delete from pjg_semi_not_unique_both;
@@ -425,10 +443,16 @@ statement ok
 set batch_push_join_below_group_ops = true;
 
 statement ok
+set batch_narrow_value_aggregates = true;
+
+statement ok
 insert into pjg_semi_not_unique_both select vu.k, vu.doc->'a'->>'b' as x from pjg_vu vu where vu.k in (select u from pjg_dn where state = 'open');
 
 statement ok
 set batch_push_join_below_group_ops = false;
+
+statement ok
+set batch_narrow_value_aggregates = false;
 
 statement ok
 delete from pjg_right_side_off;
@@ -452,7 +476,13 @@ statement ok
 delete from pjg_right_side_narrow;
 
 statement ok
+set batch_narrow_value_aggregates = true;
+
+statement ok
 insert into pjg_right_side_narrow select d.w, vt.ts from pjg_d d join pjg_vt vt on vt.k = d.u where d.state = 'open';
+
+statement ok
+set batch_narrow_value_aggregates = false;
 
 statement ok
 delete from pjg_right_side_both;
@@ -461,10 +491,16 @@ statement ok
 set batch_push_join_below_group_ops = true;
 
 statement ok
+set batch_narrow_value_aggregates = true;
+
+statement ok
 insert into pjg_right_side_both select d.w, vt.ts from pjg_d d join pjg_vt vt on vt.k = d.u where d.state = 'open';
 
 statement ok
 set batch_push_join_below_group_ops = false;
+
+statement ok
+set batch_narrow_value_aggregates = false;
 
 statement ok
 delete from pjg_join_side_off;
@@ -488,7 +524,13 @@ statement ok
 delete from pjg_join_side_narrow;
 
 statement ok
+set batch_narrow_value_aggregates = true;
+
+statement ok
 insert into pjg_join_side_narrow select sel.x, vu.doc->>'c' as c from pjg_vu vu join pjg_sel sel on vu.k = sel.aid;
+
+statement ok
+set batch_narrow_value_aggregates = false;
 
 statement ok
 delete from pjg_join_side_both;
@@ -497,10 +539,16 @@ statement ok
 set batch_push_join_below_group_ops = true;
 
 statement ok
+set batch_narrow_value_aggregates = true;
+
+statement ok
 insert into pjg_join_side_both select sel.x, vu.doc->>'c' as c from pjg_vu vu join pjg_sel sel on vu.k = sel.aid;
 
 statement ok
 set batch_push_join_below_group_ops = false;
+
+statement ok
+set batch_narrow_value_aggregates = false;
 
 statement ok
 delete from pjg_window_rn_off;
@@ -524,7 +572,13 @@ statement ok
 delete from pjg_window_rn_narrow;
 
 statement ok
+set batch_narrow_value_aggregates = true;
+
+statement ok
 insert into pjg_window_rn_narrow select d.u, s.doc->>'c' as c from (select k, doc, row_number() over (partition by k order by ts desc) as rn from pjg_ea) s join pjg_d d on s.k = d.u where d.state = 'open' and s.rn = 1;
+
+statement ok
+set batch_narrow_value_aggregates = false;
 
 statement ok
 delete from pjg_window_rn_both;
@@ -533,10 +587,16 @@ statement ok
 set batch_push_join_below_group_ops = true;
 
 statement ok
+set batch_narrow_value_aggregates = true;
+
+statement ok
 insert into pjg_window_rn_both select d.u, s.doc->>'c' as c from (select k, doc, row_number() over (partition by k order by ts desc) as rn from pjg_ea) s join pjg_d d on s.k = d.u where d.state = 'open' and s.rn = 1;
 
 statement ok
 set batch_push_join_below_group_ops = false;
+
+statement ok
+set batch_narrow_value_aggregates = false;
 
 statement ok
 delete from pjg_window_count_off;
@@ -560,7 +620,13 @@ statement ok
 delete from pjg_window_count_narrow;
 
 statement ok
+set batch_narrow_value_aggregates = true;
+
+statement ok
 insert into pjg_window_count_narrow select d.u, s.ts, s.n from (select k, ts, count(*) over (partition by k) as n from pjg_ea) s join pjg_d d on s.k = d.u where d.state = 'open';
+
+statement ok
+set batch_narrow_value_aggregates = false;
 
 statement ok
 delete from pjg_window_count_both;
@@ -569,10 +635,16 @@ statement ok
 set batch_push_join_below_group_ops = true;
 
 statement ok
+set batch_narrow_value_aggregates = true;
+
+statement ok
 insert into pjg_window_count_both select d.u, s.ts, s.n from (select k, ts, count(*) over (partition by k) as n from pjg_ea) s join pjg_d d on s.k = d.u where d.state = 'open';
 
 statement ok
 set batch_push_join_below_group_ops = false;
+
+statement ok
+set batch_narrow_value_aggregates = false;
 
 statement ok
 delete from pjg_dedup_off;
@@ -596,7 +668,13 @@ statement ok
 delete from pjg_dedup_narrow;
 
 statement ok
+set batch_narrow_value_aggregates = true;
+
+statement ok
 insert into pjg_dedup_narrow select d.w, vd.k from pjg_vd vd join pjg_d d on vd.k = d.u where d.state = 'open';
+
+statement ok
+set batch_narrow_value_aggregates = false;
 
 statement ok
 delete from pjg_dedup_both;
@@ -605,10 +683,16 @@ statement ok
 set batch_push_join_below_group_ops = true;
 
 statement ok
+set batch_narrow_value_aggregates = true;
+
+statement ok
 insert into pjg_dedup_both select d.w, vd.k from pjg_vd vd join pjg_d d on vd.k = d.u where d.state = 'open';
 
 statement ok
 set batch_push_join_below_group_ops = false;
+
+statement ok
+set batch_narrow_value_aggregates = false;
 
 statement ok
 delete from pjg_agg_off;
@@ -632,7 +716,13 @@ statement ok
 delete from pjg_agg_narrow;
 
 statement ok
+set batch_narrow_value_aggregates = true;
+
+statement ok
 insert into pjg_agg_narrow select va.k, d.w, va.doc->>'c' as c from pjg_va va join pjg_d d on va.k = d.u where d.state = 'open';
+
+statement ok
+set batch_narrow_value_aggregates = false;
 
 statement ok
 delete from pjg_agg_both;
@@ -641,10 +731,16 @@ statement ok
 set batch_push_join_below_group_ops = true;
 
 statement ok
+set batch_narrow_value_aggregates = true;
+
+statement ok
 insert into pjg_agg_both select va.k, d.w, va.doc->>'c' as c from pjg_va va join pjg_d d on va.k = d.u where d.state = 'open';
 
 statement ok
 set batch_push_join_below_group_ops = false;
+
+statement ok
+set batch_narrow_value_aggregates = false;
 
 statement ok
 delete from pjg_agg_semi_off;
@@ -668,7 +764,13 @@ statement ok
 delete from pjg_agg_semi_narrow;
 
 statement ok
+set batch_narrow_value_aggregates = true;
+
+statement ok
 insert into pjg_agg_semi_narrow select va.k, va.doc->>'c' as c from pjg_va va where exists (select 1 from pjg_dn dn where dn.u = va.k and dn.state = 'open');
+
+statement ok
+set batch_narrow_value_aggregates = false;
 
 statement ok
 delete from pjg_agg_semi_both;
@@ -677,10 +779,16 @@ statement ok
 set batch_push_join_below_group_ops = true;
 
 statement ok
+set batch_narrow_value_aggregates = true;
+
+statement ok
 insert into pjg_agg_semi_both select va.k, va.doc->>'c' as c from pjg_va va where exists (select 1 from pjg_dn dn where dn.u = va.k and dn.state = 'open');
 
 statement ok
 set batch_push_join_below_group_ops = false;
+
+statement ok
+set batch_narrow_value_aggregates = false;
 
 statement ok
 delete from pjg_group_and_other_off;
@@ -704,7 +812,13 @@ statement ok
 delete from pjg_group_and_other_narrow;
 
 statement ok
+set batch_narrow_value_aggregates = true;
+
+statement ok
 insert into pjg_group_and_other_narrow select vu.k, vu.ts from pjg_vu vu join pjg_d d on vu.k = d.u and d.w > vu.k where d.state = 'open';
+
+statement ok
+set batch_narrow_value_aggregates = false;
 
 statement ok
 delete from pjg_group_and_other_both;
@@ -713,10 +827,16 @@ statement ok
 set batch_push_join_below_group_ops = true;
 
 statement ok
+set batch_narrow_value_aggregates = true;
+
+statement ok
 insert into pjg_group_and_other_both select vu.k, vu.ts from pjg_vu vu join pjg_d d on vu.k = d.u and d.w > vu.k where d.state = 'open';
 
 statement ok
 set batch_push_join_below_group_ops = false;
+
+statement ok
+set batch_narrow_value_aggregates = false;
 
 statement ok
 delete from pjg_part_of_key_off;
@@ -740,7 +860,13 @@ statement ok
 delete from pjg_part_of_key_narrow;
 
 statement ok
+set batch_narrow_value_aggregates = true;
+
+statement ok
 insert into pjg_part_of_key_narrow select d.u, vg.g, vg.doc->>'c' as c from pjg_vg vg join pjg_d d on vg.k = d.u where d.state = 'open';
+
+statement ok
+set batch_narrow_value_aggregates = false;
 
 statement ok
 delete from pjg_part_of_key_both;
@@ -749,10 +875,16 @@ statement ok
 set batch_push_join_below_group_ops = true;
 
 statement ok
+set batch_narrow_value_aggregates = true;
+
+statement ok
 insert into pjg_part_of_key_both select d.u, vg.g, vg.doc->>'c' as c from pjg_vg vg join pjg_d d on vg.k = d.u where d.state = 'open';
 
 statement ok
 set batch_push_join_below_group_ops = false;
+
+statement ok
+set batch_narrow_value_aggregates = false;
 
 statement ok
 delete from pjg_left_join_off;
@@ -776,7 +908,13 @@ statement ok
 delete from pjg_left_join_narrow;
 
 statement ok
+set batch_narrow_value_aggregates = true;
+
+statement ok
 insert into pjg_left_join_narrow select d.u, vu.ts from pjg_d d left join pjg_vu vu on vu.k = d.u where d.state = 'open';
+
+statement ok
+set batch_narrow_value_aggregates = false;
 
 statement ok
 delete from pjg_left_join_both;
@@ -785,10 +923,16 @@ statement ok
 set batch_push_join_below_group_ops = true;
 
 statement ok
+set batch_narrow_value_aggregates = true;
+
+statement ok
 insert into pjg_left_join_both select d.u, vu.ts from pjg_d d left join pjg_vu vu on vu.k = d.u where d.state = 'open';
 
 statement ok
 set batch_push_join_below_group_ops = false;
+
+statement ok
+set batch_narrow_value_aggregates = false;
 
 statement ok
 delete from pjg_not_unique_off;
@@ -812,7 +956,13 @@ statement ok
 delete from pjg_not_unique_narrow;
 
 statement ok
+set batch_narrow_value_aggregates = true;
+
+statement ok
 insert into pjg_not_unique_narrow select dn.u, vu.ts from pjg_vu vu join pjg_dn dn on vu.k = dn.u where dn.state = 'open';
+
+statement ok
+set batch_narrow_value_aggregates = false;
 
 statement ok
 delete from pjg_not_unique_both;
@@ -821,10 +971,16 @@ statement ok
 set batch_push_join_below_group_ops = true;
 
 statement ok
+set batch_narrow_value_aggregates = true;
+
+statement ok
 insert into pjg_not_unique_both select dn.u, vu.ts from pjg_vu vu join pjg_dn dn on vu.k = dn.u where dn.state = 'open';
 
 statement ok
 set batch_push_join_below_group_ops = false;
+
+statement ok
+set batch_narrow_value_aggregates = false;
 
 statement ok
 delete from pjg_other_column_off;
@@ -848,7 +1004,13 @@ statement ok
 delete from pjg_other_column_narrow;
 
 statement ok
+set batch_narrow_value_aggregates = true;
+
+statement ok
 insert into pjg_other_column_narrow select d.u, vu.ts from pjg_vu vu join pjg_d d on vu.k = d.u and vu.ts = d.w where d.state = 'open';
+
+statement ok
+set batch_narrow_value_aggregates = false;
 
 statement ok
 delete from pjg_other_column_both;
@@ -857,10 +1019,16 @@ statement ok
 set batch_push_join_below_group_ops = true;
 
 statement ok
+set batch_narrow_value_aggregates = true;
+
+statement ok
 insert into pjg_other_column_both select d.u, vu.ts from pjg_vu vu join pjg_d d on vu.k = d.u and vu.ts = d.w where d.state = 'open';
 
 statement ok
 set batch_push_join_below_group_ops = false;
+
+statement ok
+set batch_narrow_value_aggregates = false;
 
 statement ok
 delete from pjg_narrow_fields_off;
@@ -884,7 +1052,13 @@ statement ok
 delete from pjg_narrow_fields_narrow;
 
 statement ok
+set batch_narrow_value_aggregates = true;
+
+statement ok
 insert into pjg_narrow_fields_narrow select k, doc->>'c' as c, doc->'a'->>'b' as b, (doc->>'n')::int as n from pjg_vu;
+
+statement ok
+set batch_narrow_value_aggregates = false;
 
 statement ok
 delete from pjg_narrow_fields_both;
@@ -893,10 +1067,16 @@ statement ok
 set batch_push_join_below_group_ops = true;
 
 statement ok
+set batch_narrow_value_aggregates = true;
+
+statement ok
 insert into pjg_narrow_fields_both select k, doc->>'c' as c, doc->'a'->>'b' as b, (doc->>'n')::int as n from pjg_vu;
 
 statement ok
 set batch_push_join_below_group_ops = false;
+
+statement ok
+set batch_narrow_value_aggregates = false;
 
 statement ok
 delete from pjg_narrow_ordered_by_field_off;
@@ -920,7 +1100,13 @@ statement ok
 delete from pjg_narrow_ordered_by_field_narrow;
 
 statement ok
+set batch_narrow_value_aggregates = true;
+
+statement ok
 insert into pjg_narrow_ordered_by_field_narrow select distinct on (k) k, doc->>'c' as c from pjg_vab order by k, doc->>'o', ts;
+
+statement ok
+set batch_narrow_value_aggregates = false;
 
 statement ok
 delete from pjg_narrow_ordered_by_field_both;
@@ -929,10 +1115,16 @@ statement ok
 set batch_push_join_below_group_ops = true;
 
 statement ok
+set batch_narrow_value_aggregates = true;
+
+statement ok
 insert into pjg_narrow_ordered_by_field_both select distinct on (k) k, doc->>'c' as c from pjg_vab order by k, doc->>'o', ts;
 
 statement ok
 set batch_push_join_below_group_ops = false;
+
+statement ok
+set batch_narrow_value_aggregates = false;
 
 statement ok
 delete from pjg_narrow_top_n_off;
@@ -956,7 +1148,13 @@ statement ok
 delete from pjg_narrow_top_n_narrow;
 
 statement ok
+set batch_narrow_value_aggregates = true;
+
+statement ok
 insert into pjg_narrow_top_n_narrow select k, doc->>'c' as c from pjg_vab order by ts desc limit 3;
+
+statement ok
+set batch_narrow_value_aggregates = false;
 
 statement ok
 delete from pjg_narrow_top_n_both;
@@ -965,10 +1163,16 @@ statement ok
 set batch_push_join_below_group_ops = true;
 
 statement ok
+set batch_narrow_value_aggregates = true;
+
+statement ok
 insert into pjg_narrow_top_n_both select k, doc->>'c' as c from pjg_vab order by ts desc limit 3;
 
 statement ok
 set batch_push_join_below_group_ops = false;
+
+statement ok
+set batch_narrow_value_aggregates = false;
 
 statement ok
 delete from pjg_narrow_dedup_off;
@@ -992,7 +1196,13 @@ statement ok
 delete from pjg_narrow_dedup_narrow;
 
 statement ok
+set batch_narrow_value_aggregates = true;
+
+statement ok
 insert into pjg_narrow_dedup_narrow select distinct on (k) k, doc->>'c' as c from pjg_va;
+
+statement ok
+set batch_narrow_value_aggregates = false;
 
 statement ok
 delete from pjg_narrow_dedup_both;
@@ -1001,10 +1211,16 @@ statement ok
 set batch_push_join_below_group_ops = true;
 
 statement ok
+set batch_narrow_value_aggregates = true;
+
+statement ok
 insert into pjg_narrow_dedup_both select distinct on (k) k, doc->>'c' as c from pjg_va;
 
 statement ok
 set batch_push_join_below_group_ops = false;
+
+statement ok
+set batch_narrow_value_aggregates = false;
 
 statement ok
 delete from pjg_narrow_window_rn_off;
@@ -1028,7 +1244,13 @@ statement ok
 delete from pjg_narrow_window_rn_narrow;
 
 statement ok
+set batch_narrow_value_aggregates = true;
+
+statement ok
 insert into pjg_narrow_window_rn_narrow select k, c from (select k, doc->>'c' as c, row_number() over (partition by k order by ts desc) as rn from pjg_vab) s where rn = 1;
+
+statement ok
+set batch_narrow_value_aggregates = false;
 
 statement ok
 delete from pjg_narrow_window_rn_both;
@@ -1037,10 +1259,16 @@ statement ok
 set batch_push_join_below_group_ops = true;
 
 statement ok
+set batch_narrow_value_aggregates = true;
+
+statement ok
 insert into pjg_narrow_window_rn_both select k, c from (select k, doc->>'c' as c, row_number() over (partition by k order by ts desc) as rn from pjg_vab) s where rn = 1;
 
 statement ok
 set batch_push_join_below_group_ops = false;
+
+statement ok
+set batch_narrow_value_aggregates = false;
 
 statement ok
 delete from pjg_narrow_window_count_off;
@@ -1064,7 +1292,13 @@ statement ok
 delete from pjg_narrow_window_count_narrow;
 
 statement ok
+set batch_narrow_value_aggregates = true;
+
+statement ok
 insert into pjg_narrow_window_count_narrow select k, doc->>'c' as c, count(*) over (partition by k) as n from pjg_vab;
+
+statement ok
+set batch_narrow_value_aggregates = false;
 
 statement ok
 delete from pjg_narrow_window_count_both;
@@ -1073,10 +1307,16 @@ statement ok
 set batch_push_join_below_group_ops = true;
 
 statement ok
+set batch_narrow_value_aggregates = true;
+
+statement ok
 insert into pjg_narrow_window_count_both select k, doc->>'c' as c, count(*) over (partition by k) as n from pjg_vab;
 
 statement ok
 set batch_push_join_below_group_ops = false;
+
+statement ok
+set batch_narrow_value_aggregates = false;
 
 statement ok
 delete from pjg_narrow_window_reads_value_off;
@@ -1100,7 +1340,13 @@ statement ok
 delete from pjg_narrow_window_reads_value_narrow;
 
 statement ok
+set batch_narrow_value_aggregates = true;
+
+statement ok
 insert into pjg_narrow_window_reads_value_narrow select k, doc->>'c' as c, first_value(doc) over (partition by k order by ts) ->> 'c' as f from pjg_vab;
+
+statement ok
+set batch_narrow_value_aggregates = false;
 
 statement ok
 delete from pjg_narrow_window_reads_value_both;
@@ -1109,10 +1355,16 @@ statement ok
 set batch_push_join_below_group_ops = true;
 
 statement ok
+set batch_narrow_value_aggregates = true;
+
+statement ok
 insert into pjg_narrow_window_reads_value_both select k, doc->>'c' as c, first_value(doc) over (partition by k order by ts) ->> 'c' as f from pjg_vab;
 
 statement ok
 set batch_push_join_below_group_ops = false;
+
+statement ok
+set batch_narrow_value_aggregates = false;
 
 # With the first rows: every mode holds the rows of the plan without the rules.
 
@@ -1673,7 +1925,13 @@ statement ok
 delete from pjg_topn_union_narrow;
 
 statement ok
+set batch_narrow_value_aggregates = true;
+
+statement ok
 insert into pjg_topn_union_narrow select d.u, d.w, vu.doc->'a'->>'b' as x, vu.ts from pjg_vu vu join pjg_d d on vu.k = d.u where d.state = 'open';
+
+statement ok
+set batch_narrow_value_aggregates = false;
 
 statement ok
 delete from pjg_topn_union_both;
@@ -1682,10 +1940,16 @@ statement ok
 set batch_push_join_below_group_ops = true;
 
 statement ok
+set batch_narrow_value_aggregates = true;
+
+statement ok
 insert into pjg_topn_union_both select d.u, d.w, vu.doc->'a'->>'b' as x, vu.ts from pjg_vu vu join pjg_d d on vu.k = d.u where d.state = 'open';
 
 statement ok
 set batch_push_join_below_group_ops = false;
+
+statement ok
+set batch_narrow_value_aggregates = false;
 
 statement ok
 delete from pjg_semi_not_unique_off;
@@ -1709,7 +1973,13 @@ statement ok
 delete from pjg_semi_not_unique_narrow;
 
 statement ok
+set batch_narrow_value_aggregates = true;
+
+statement ok
 insert into pjg_semi_not_unique_narrow select vu.k, vu.doc->'a'->>'b' as x from pjg_vu vu where vu.k in (select u from pjg_dn where state = 'open');
+
+statement ok
+set batch_narrow_value_aggregates = false;
 
 statement ok
 delete from pjg_semi_not_unique_both;
@@ -1718,10 +1988,16 @@ statement ok
 set batch_push_join_below_group_ops = true;
 
 statement ok
+set batch_narrow_value_aggregates = true;
+
+statement ok
 insert into pjg_semi_not_unique_both select vu.k, vu.doc->'a'->>'b' as x from pjg_vu vu where vu.k in (select u from pjg_dn where state = 'open');
 
 statement ok
 set batch_push_join_below_group_ops = false;
+
+statement ok
+set batch_narrow_value_aggregates = false;
 
 statement ok
 delete from pjg_right_side_off;
@@ -1745,7 +2021,13 @@ statement ok
 delete from pjg_right_side_narrow;
 
 statement ok
+set batch_narrow_value_aggregates = true;
+
+statement ok
 insert into pjg_right_side_narrow select d.w, vt.ts from pjg_d d join pjg_vt vt on vt.k = d.u where d.state = 'open';
+
+statement ok
+set batch_narrow_value_aggregates = false;
 
 statement ok
 delete from pjg_right_side_both;
@@ -1754,10 +2036,16 @@ statement ok
 set batch_push_join_below_group_ops = true;
 
 statement ok
+set batch_narrow_value_aggregates = true;
+
+statement ok
 insert into pjg_right_side_both select d.w, vt.ts from pjg_d d join pjg_vt vt on vt.k = d.u where d.state = 'open';
 
 statement ok
 set batch_push_join_below_group_ops = false;
+
+statement ok
+set batch_narrow_value_aggregates = false;
 
 statement ok
 delete from pjg_join_side_off;
@@ -1781,7 +2069,13 @@ statement ok
 delete from pjg_join_side_narrow;
 
 statement ok
+set batch_narrow_value_aggregates = true;
+
+statement ok
 insert into pjg_join_side_narrow select sel.x, vu.doc->>'c' as c from pjg_vu vu join pjg_sel sel on vu.k = sel.aid;
+
+statement ok
+set batch_narrow_value_aggregates = false;
 
 statement ok
 delete from pjg_join_side_both;
@@ -1790,10 +2084,16 @@ statement ok
 set batch_push_join_below_group_ops = true;
 
 statement ok
+set batch_narrow_value_aggregates = true;
+
+statement ok
 insert into pjg_join_side_both select sel.x, vu.doc->>'c' as c from pjg_vu vu join pjg_sel sel on vu.k = sel.aid;
 
 statement ok
 set batch_push_join_below_group_ops = false;
+
+statement ok
+set batch_narrow_value_aggregates = false;
 
 statement ok
 delete from pjg_window_rn_off;
@@ -1817,7 +2117,13 @@ statement ok
 delete from pjg_window_rn_narrow;
 
 statement ok
+set batch_narrow_value_aggregates = true;
+
+statement ok
 insert into pjg_window_rn_narrow select d.u, s.doc->>'c' as c from (select k, doc, row_number() over (partition by k order by ts desc) as rn from pjg_ea) s join pjg_d d on s.k = d.u where d.state = 'open' and s.rn = 1;
+
+statement ok
+set batch_narrow_value_aggregates = false;
 
 statement ok
 delete from pjg_window_rn_both;
@@ -1826,10 +2132,16 @@ statement ok
 set batch_push_join_below_group_ops = true;
 
 statement ok
+set batch_narrow_value_aggregates = true;
+
+statement ok
 insert into pjg_window_rn_both select d.u, s.doc->>'c' as c from (select k, doc, row_number() over (partition by k order by ts desc) as rn from pjg_ea) s join pjg_d d on s.k = d.u where d.state = 'open' and s.rn = 1;
 
 statement ok
 set batch_push_join_below_group_ops = false;
+
+statement ok
+set batch_narrow_value_aggregates = false;
 
 statement ok
 delete from pjg_window_count_off;
@@ -1853,7 +2165,13 @@ statement ok
 delete from pjg_window_count_narrow;
 
 statement ok
+set batch_narrow_value_aggregates = true;
+
+statement ok
 insert into pjg_window_count_narrow select d.u, s.ts, s.n from (select k, ts, count(*) over (partition by k) as n from pjg_ea) s join pjg_d d on s.k = d.u where d.state = 'open';
+
+statement ok
+set batch_narrow_value_aggregates = false;
 
 statement ok
 delete from pjg_window_count_both;
@@ -1862,10 +2180,16 @@ statement ok
 set batch_push_join_below_group_ops = true;
 
 statement ok
+set batch_narrow_value_aggregates = true;
+
+statement ok
 insert into pjg_window_count_both select d.u, s.ts, s.n from (select k, ts, count(*) over (partition by k) as n from pjg_ea) s join pjg_d d on s.k = d.u where d.state = 'open';
 
 statement ok
 set batch_push_join_below_group_ops = false;
+
+statement ok
+set batch_narrow_value_aggregates = false;
 
 statement ok
 delete from pjg_dedup_off;
@@ -1889,7 +2213,13 @@ statement ok
 delete from pjg_dedup_narrow;
 
 statement ok
+set batch_narrow_value_aggregates = true;
+
+statement ok
 insert into pjg_dedup_narrow select d.w, vd.k from pjg_vd vd join pjg_d d on vd.k = d.u where d.state = 'open';
+
+statement ok
+set batch_narrow_value_aggregates = false;
 
 statement ok
 delete from pjg_dedup_both;
@@ -1898,10 +2228,16 @@ statement ok
 set batch_push_join_below_group_ops = true;
 
 statement ok
+set batch_narrow_value_aggregates = true;
+
+statement ok
 insert into pjg_dedup_both select d.w, vd.k from pjg_vd vd join pjg_d d on vd.k = d.u where d.state = 'open';
 
 statement ok
 set batch_push_join_below_group_ops = false;
+
+statement ok
+set batch_narrow_value_aggregates = false;
 
 statement ok
 delete from pjg_agg_off;
@@ -1925,7 +2261,13 @@ statement ok
 delete from pjg_agg_narrow;
 
 statement ok
+set batch_narrow_value_aggregates = true;
+
+statement ok
 insert into pjg_agg_narrow select va.k, d.w, va.doc->>'c' as c from pjg_va va join pjg_d d on va.k = d.u where d.state = 'open';
+
+statement ok
+set batch_narrow_value_aggregates = false;
 
 statement ok
 delete from pjg_agg_both;
@@ -1934,10 +2276,16 @@ statement ok
 set batch_push_join_below_group_ops = true;
 
 statement ok
+set batch_narrow_value_aggregates = true;
+
+statement ok
 insert into pjg_agg_both select va.k, d.w, va.doc->>'c' as c from pjg_va va join pjg_d d on va.k = d.u where d.state = 'open';
 
 statement ok
 set batch_push_join_below_group_ops = false;
+
+statement ok
+set batch_narrow_value_aggregates = false;
 
 statement ok
 delete from pjg_agg_semi_off;
@@ -1961,7 +2309,13 @@ statement ok
 delete from pjg_agg_semi_narrow;
 
 statement ok
+set batch_narrow_value_aggregates = true;
+
+statement ok
 insert into pjg_agg_semi_narrow select va.k, va.doc->>'c' as c from pjg_va va where exists (select 1 from pjg_dn dn where dn.u = va.k and dn.state = 'open');
+
+statement ok
+set batch_narrow_value_aggregates = false;
 
 statement ok
 delete from pjg_agg_semi_both;
@@ -1970,10 +2324,16 @@ statement ok
 set batch_push_join_below_group_ops = true;
 
 statement ok
+set batch_narrow_value_aggregates = true;
+
+statement ok
 insert into pjg_agg_semi_both select va.k, va.doc->>'c' as c from pjg_va va where exists (select 1 from pjg_dn dn where dn.u = va.k and dn.state = 'open');
 
 statement ok
 set batch_push_join_below_group_ops = false;
+
+statement ok
+set batch_narrow_value_aggregates = false;
 
 statement ok
 delete from pjg_group_and_other_off;
@@ -1997,7 +2357,13 @@ statement ok
 delete from pjg_group_and_other_narrow;
 
 statement ok
+set batch_narrow_value_aggregates = true;
+
+statement ok
 insert into pjg_group_and_other_narrow select vu.k, vu.ts from pjg_vu vu join pjg_d d on vu.k = d.u and d.w > vu.k where d.state = 'open';
+
+statement ok
+set batch_narrow_value_aggregates = false;
 
 statement ok
 delete from pjg_group_and_other_both;
@@ -2006,10 +2372,16 @@ statement ok
 set batch_push_join_below_group_ops = true;
 
 statement ok
+set batch_narrow_value_aggregates = true;
+
+statement ok
 insert into pjg_group_and_other_both select vu.k, vu.ts from pjg_vu vu join pjg_d d on vu.k = d.u and d.w > vu.k where d.state = 'open';
 
 statement ok
 set batch_push_join_below_group_ops = false;
+
+statement ok
+set batch_narrow_value_aggregates = false;
 
 statement ok
 delete from pjg_part_of_key_off;
@@ -2033,7 +2405,13 @@ statement ok
 delete from pjg_part_of_key_narrow;
 
 statement ok
+set batch_narrow_value_aggregates = true;
+
+statement ok
 insert into pjg_part_of_key_narrow select d.u, vg.g, vg.doc->>'c' as c from pjg_vg vg join pjg_d d on vg.k = d.u where d.state = 'open';
+
+statement ok
+set batch_narrow_value_aggregates = false;
 
 statement ok
 delete from pjg_part_of_key_both;
@@ -2042,10 +2420,16 @@ statement ok
 set batch_push_join_below_group_ops = true;
 
 statement ok
+set batch_narrow_value_aggregates = true;
+
+statement ok
 insert into pjg_part_of_key_both select d.u, vg.g, vg.doc->>'c' as c from pjg_vg vg join pjg_d d on vg.k = d.u where d.state = 'open';
 
 statement ok
 set batch_push_join_below_group_ops = false;
+
+statement ok
+set batch_narrow_value_aggregates = false;
 
 statement ok
 delete from pjg_left_join_off;
@@ -2069,7 +2453,13 @@ statement ok
 delete from pjg_left_join_narrow;
 
 statement ok
+set batch_narrow_value_aggregates = true;
+
+statement ok
 insert into pjg_left_join_narrow select d.u, vu.ts from pjg_d d left join pjg_vu vu on vu.k = d.u where d.state = 'open';
+
+statement ok
+set batch_narrow_value_aggregates = false;
 
 statement ok
 delete from pjg_left_join_both;
@@ -2078,10 +2468,16 @@ statement ok
 set batch_push_join_below_group_ops = true;
 
 statement ok
+set batch_narrow_value_aggregates = true;
+
+statement ok
 insert into pjg_left_join_both select d.u, vu.ts from pjg_d d left join pjg_vu vu on vu.k = d.u where d.state = 'open';
 
 statement ok
 set batch_push_join_below_group_ops = false;
+
+statement ok
+set batch_narrow_value_aggregates = false;
 
 statement ok
 delete from pjg_not_unique_off;
@@ -2105,7 +2501,13 @@ statement ok
 delete from pjg_not_unique_narrow;
 
 statement ok
+set batch_narrow_value_aggregates = true;
+
+statement ok
 insert into pjg_not_unique_narrow select dn.u, vu.ts from pjg_vu vu join pjg_dn dn on vu.k = dn.u where dn.state = 'open';
+
+statement ok
+set batch_narrow_value_aggregates = false;
 
 statement ok
 delete from pjg_not_unique_both;
@@ -2114,10 +2516,16 @@ statement ok
 set batch_push_join_below_group_ops = true;
 
 statement ok
+set batch_narrow_value_aggregates = true;
+
+statement ok
 insert into pjg_not_unique_both select dn.u, vu.ts from pjg_vu vu join pjg_dn dn on vu.k = dn.u where dn.state = 'open';
 
 statement ok
 set batch_push_join_below_group_ops = false;
+
+statement ok
+set batch_narrow_value_aggregates = false;
 
 statement ok
 delete from pjg_other_column_off;
@@ -2141,7 +2549,13 @@ statement ok
 delete from pjg_other_column_narrow;
 
 statement ok
+set batch_narrow_value_aggregates = true;
+
+statement ok
 insert into pjg_other_column_narrow select d.u, vu.ts from pjg_vu vu join pjg_d d on vu.k = d.u and vu.ts = d.w where d.state = 'open';
+
+statement ok
+set batch_narrow_value_aggregates = false;
 
 statement ok
 delete from pjg_other_column_both;
@@ -2150,10 +2564,16 @@ statement ok
 set batch_push_join_below_group_ops = true;
 
 statement ok
+set batch_narrow_value_aggregates = true;
+
+statement ok
 insert into pjg_other_column_both select d.u, vu.ts from pjg_vu vu join pjg_d d on vu.k = d.u and vu.ts = d.w where d.state = 'open';
 
 statement ok
 set batch_push_join_below_group_ops = false;
+
+statement ok
+set batch_narrow_value_aggregates = false;
 
 statement ok
 delete from pjg_narrow_fields_off;
@@ -2177,7 +2597,13 @@ statement ok
 delete from pjg_narrow_fields_narrow;
 
 statement ok
+set batch_narrow_value_aggregates = true;
+
+statement ok
 insert into pjg_narrow_fields_narrow select k, doc->>'c' as c, doc->'a'->>'b' as b, (doc->>'n')::int as n from pjg_vu;
+
+statement ok
+set batch_narrow_value_aggregates = false;
 
 statement ok
 delete from pjg_narrow_fields_both;
@@ -2186,10 +2612,16 @@ statement ok
 set batch_push_join_below_group_ops = true;
 
 statement ok
+set batch_narrow_value_aggregates = true;
+
+statement ok
 insert into pjg_narrow_fields_both select k, doc->>'c' as c, doc->'a'->>'b' as b, (doc->>'n')::int as n from pjg_vu;
 
 statement ok
 set batch_push_join_below_group_ops = false;
+
+statement ok
+set batch_narrow_value_aggregates = false;
 
 statement ok
 delete from pjg_narrow_ordered_by_field_off;
@@ -2213,7 +2645,13 @@ statement ok
 delete from pjg_narrow_ordered_by_field_narrow;
 
 statement ok
+set batch_narrow_value_aggregates = true;
+
+statement ok
 insert into pjg_narrow_ordered_by_field_narrow select distinct on (k) k, doc->>'c' as c from pjg_vab order by k, doc->>'o', ts;
+
+statement ok
+set batch_narrow_value_aggregates = false;
 
 statement ok
 delete from pjg_narrow_ordered_by_field_both;
@@ -2222,10 +2660,16 @@ statement ok
 set batch_push_join_below_group_ops = true;
 
 statement ok
+set batch_narrow_value_aggregates = true;
+
+statement ok
 insert into pjg_narrow_ordered_by_field_both select distinct on (k) k, doc->>'c' as c from pjg_vab order by k, doc->>'o', ts;
 
 statement ok
 set batch_push_join_below_group_ops = false;
+
+statement ok
+set batch_narrow_value_aggregates = false;
 
 statement ok
 delete from pjg_narrow_top_n_off;
@@ -2249,7 +2693,13 @@ statement ok
 delete from pjg_narrow_top_n_narrow;
 
 statement ok
+set batch_narrow_value_aggregates = true;
+
+statement ok
 insert into pjg_narrow_top_n_narrow select k, doc->>'c' as c from pjg_vab order by ts desc limit 3;
+
+statement ok
+set batch_narrow_value_aggregates = false;
 
 statement ok
 delete from pjg_narrow_top_n_both;
@@ -2258,10 +2708,16 @@ statement ok
 set batch_push_join_below_group_ops = true;
 
 statement ok
+set batch_narrow_value_aggregates = true;
+
+statement ok
 insert into pjg_narrow_top_n_both select k, doc->>'c' as c from pjg_vab order by ts desc limit 3;
 
 statement ok
 set batch_push_join_below_group_ops = false;
+
+statement ok
+set batch_narrow_value_aggregates = false;
 
 statement ok
 delete from pjg_narrow_dedup_off;
@@ -2285,7 +2741,13 @@ statement ok
 delete from pjg_narrow_dedup_narrow;
 
 statement ok
+set batch_narrow_value_aggregates = true;
+
+statement ok
 insert into pjg_narrow_dedup_narrow select distinct on (k) k, doc->>'c' as c from pjg_va;
+
+statement ok
+set batch_narrow_value_aggregates = false;
 
 statement ok
 delete from pjg_narrow_dedup_both;
@@ -2294,10 +2756,16 @@ statement ok
 set batch_push_join_below_group_ops = true;
 
 statement ok
+set batch_narrow_value_aggregates = true;
+
+statement ok
 insert into pjg_narrow_dedup_both select distinct on (k) k, doc->>'c' as c from pjg_va;
 
 statement ok
 set batch_push_join_below_group_ops = false;
+
+statement ok
+set batch_narrow_value_aggregates = false;
 
 statement ok
 delete from pjg_narrow_window_rn_off;
@@ -2321,7 +2789,13 @@ statement ok
 delete from pjg_narrow_window_rn_narrow;
 
 statement ok
+set batch_narrow_value_aggregates = true;
+
+statement ok
 insert into pjg_narrow_window_rn_narrow select k, c from (select k, doc->>'c' as c, row_number() over (partition by k order by ts desc) as rn from pjg_vab) s where rn = 1;
+
+statement ok
+set batch_narrow_value_aggregates = false;
 
 statement ok
 delete from pjg_narrow_window_rn_both;
@@ -2330,10 +2804,16 @@ statement ok
 set batch_push_join_below_group_ops = true;
 
 statement ok
+set batch_narrow_value_aggregates = true;
+
+statement ok
 insert into pjg_narrow_window_rn_both select k, c from (select k, doc->>'c' as c, row_number() over (partition by k order by ts desc) as rn from pjg_vab) s where rn = 1;
 
 statement ok
 set batch_push_join_below_group_ops = false;
+
+statement ok
+set batch_narrow_value_aggregates = false;
 
 statement ok
 delete from pjg_narrow_window_count_off;
@@ -2357,7 +2837,13 @@ statement ok
 delete from pjg_narrow_window_count_narrow;
 
 statement ok
+set batch_narrow_value_aggregates = true;
+
+statement ok
 insert into pjg_narrow_window_count_narrow select k, doc->>'c' as c, count(*) over (partition by k) as n from pjg_vab;
+
+statement ok
+set batch_narrow_value_aggregates = false;
 
 statement ok
 delete from pjg_narrow_window_count_both;
@@ -2366,10 +2852,16 @@ statement ok
 set batch_push_join_below_group_ops = true;
 
 statement ok
+set batch_narrow_value_aggregates = true;
+
+statement ok
 insert into pjg_narrow_window_count_both select k, doc->>'c' as c, count(*) over (partition by k) as n from pjg_vab;
 
 statement ok
 set batch_push_join_below_group_ops = false;
+
+statement ok
+set batch_narrow_value_aggregates = false;
 
 statement ok
 delete from pjg_narrow_window_reads_value_off;
@@ -2393,7 +2885,13 @@ statement ok
 delete from pjg_narrow_window_reads_value_narrow;
 
 statement ok
+set batch_narrow_value_aggregates = true;
+
+statement ok
 insert into pjg_narrow_window_reads_value_narrow select k, doc->>'c' as c, first_value(doc) over (partition by k order by ts) ->> 'c' as f from pjg_vab;
+
+statement ok
+set batch_narrow_value_aggregates = false;
 
 statement ok
 delete from pjg_narrow_window_reads_value_both;
@@ -2402,10 +2900,16 @@ statement ok
 set batch_push_join_below_group_ops = true;
 
 statement ok
+set batch_narrow_value_aggregates = true;
+
+statement ok
 insert into pjg_narrow_window_reads_value_both select k, doc->>'c' as c, first_value(doc) over (partition by k order by ts) ->> 'c' as f from pjg_vab;
 
 statement ok
 set batch_push_join_below_group_ops = false;
+
+statement ok
+set batch_narrow_value_aggregates = false;
 
 # After the inserts and updates: every mode holds the rows of the plan without the rules.
 
@@ -2955,7 +3459,13 @@ statement ok
 delete from pjg_topn_union_narrow;
 
 statement ok
+set batch_narrow_value_aggregates = true;
+
+statement ok
 insert into pjg_topn_union_narrow select d.u, d.w, vu.doc->'a'->>'b' as x, vu.ts from pjg_vu vu join pjg_d d on vu.k = d.u where d.state = 'open';
+
+statement ok
+set batch_narrow_value_aggregates = false;
 
 statement ok
 delete from pjg_topn_union_both;
@@ -2964,10 +3474,16 @@ statement ok
 set batch_push_join_below_group_ops = true;
 
 statement ok
+set batch_narrow_value_aggregates = true;
+
+statement ok
 insert into pjg_topn_union_both select d.u, d.w, vu.doc->'a'->>'b' as x, vu.ts from pjg_vu vu join pjg_d d on vu.k = d.u where d.state = 'open';
 
 statement ok
 set batch_push_join_below_group_ops = false;
+
+statement ok
+set batch_narrow_value_aggregates = false;
 
 statement ok
 delete from pjg_semi_not_unique_off;
@@ -2991,7 +3507,13 @@ statement ok
 delete from pjg_semi_not_unique_narrow;
 
 statement ok
+set batch_narrow_value_aggregates = true;
+
+statement ok
 insert into pjg_semi_not_unique_narrow select vu.k, vu.doc->'a'->>'b' as x from pjg_vu vu where vu.k in (select u from pjg_dn where state = 'open');
+
+statement ok
+set batch_narrow_value_aggregates = false;
 
 statement ok
 delete from pjg_semi_not_unique_both;
@@ -3000,10 +3522,16 @@ statement ok
 set batch_push_join_below_group_ops = true;
 
 statement ok
+set batch_narrow_value_aggregates = true;
+
+statement ok
 insert into pjg_semi_not_unique_both select vu.k, vu.doc->'a'->>'b' as x from pjg_vu vu where vu.k in (select u from pjg_dn where state = 'open');
 
 statement ok
 set batch_push_join_below_group_ops = false;
+
+statement ok
+set batch_narrow_value_aggregates = false;
 
 statement ok
 delete from pjg_right_side_off;
@@ -3027,7 +3555,13 @@ statement ok
 delete from pjg_right_side_narrow;
 
 statement ok
+set batch_narrow_value_aggregates = true;
+
+statement ok
 insert into pjg_right_side_narrow select d.w, vt.ts from pjg_d d join pjg_vt vt on vt.k = d.u where d.state = 'open';
+
+statement ok
+set batch_narrow_value_aggregates = false;
 
 statement ok
 delete from pjg_right_side_both;
@@ -3036,10 +3570,16 @@ statement ok
 set batch_push_join_below_group_ops = true;
 
 statement ok
+set batch_narrow_value_aggregates = true;
+
+statement ok
 insert into pjg_right_side_both select d.w, vt.ts from pjg_d d join pjg_vt vt on vt.k = d.u where d.state = 'open';
 
 statement ok
 set batch_push_join_below_group_ops = false;
+
+statement ok
+set batch_narrow_value_aggregates = false;
 
 statement ok
 delete from pjg_join_side_off;
@@ -3063,7 +3603,13 @@ statement ok
 delete from pjg_join_side_narrow;
 
 statement ok
+set batch_narrow_value_aggregates = true;
+
+statement ok
 insert into pjg_join_side_narrow select sel.x, vu.doc->>'c' as c from pjg_vu vu join pjg_sel sel on vu.k = sel.aid;
+
+statement ok
+set batch_narrow_value_aggregates = false;
 
 statement ok
 delete from pjg_join_side_both;
@@ -3072,10 +3618,16 @@ statement ok
 set batch_push_join_below_group_ops = true;
 
 statement ok
+set batch_narrow_value_aggregates = true;
+
+statement ok
 insert into pjg_join_side_both select sel.x, vu.doc->>'c' as c from pjg_vu vu join pjg_sel sel on vu.k = sel.aid;
 
 statement ok
 set batch_push_join_below_group_ops = false;
+
+statement ok
+set batch_narrow_value_aggregates = false;
 
 statement ok
 delete from pjg_window_rn_off;
@@ -3099,7 +3651,13 @@ statement ok
 delete from pjg_window_rn_narrow;
 
 statement ok
+set batch_narrow_value_aggregates = true;
+
+statement ok
 insert into pjg_window_rn_narrow select d.u, s.doc->>'c' as c from (select k, doc, row_number() over (partition by k order by ts desc) as rn from pjg_ea) s join pjg_d d on s.k = d.u where d.state = 'open' and s.rn = 1;
+
+statement ok
+set batch_narrow_value_aggregates = false;
 
 statement ok
 delete from pjg_window_rn_both;
@@ -3108,10 +3666,16 @@ statement ok
 set batch_push_join_below_group_ops = true;
 
 statement ok
+set batch_narrow_value_aggregates = true;
+
+statement ok
 insert into pjg_window_rn_both select d.u, s.doc->>'c' as c from (select k, doc, row_number() over (partition by k order by ts desc) as rn from pjg_ea) s join pjg_d d on s.k = d.u where d.state = 'open' and s.rn = 1;
 
 statement ok
 set batch_push_join_below_group_ops = false;
+
+statement ok
+set batch_narrow_value_aggregates = false;
 
 statement ok
 delete from pjg_window_count_off;
@@ -3135,7 +3699,13 @@ statement ok
 delete from pjg_window_count_narrow;
 
 statement ok
+set batch_narrow_value_aggregates = true;
+
+statement ok
 insert into pjg_window_count_narrow select d.u, s.ts, s.n from (select k, ts, count(*) over (partition by k) as n from pjg_ea) s join pjg_d d on s.k = d.u where d.state = 'open';
+
+statement ok
+set batch_narrow_value_aggregates = false;
 
 statement ok
 delete from pjg_window_count_both;
@@ -3144,10 +3714,16 @@ statement ok
 set batch_push_join_below_group_ops = true;
 
 statement ok
+set batch_narrow_value_aggregates = true;
+
+statement ok
 insert into pjg_window_count_both select d.u, s.ts, s.n from (select k, ts, count(*) over (partition by k) as n from pjg_ea) s join pjg_d d on s.k = d.u where d.state = 'open';
 
 statement ok
 set batch_push_join_below_group_ops = false;
+
+statement ok
+set batch_narrow_value_aggregates = false;
 
 statement ok
 delete from pjg_dedup_off;
@@ -3171,7 +3747,13 @@ statement ok
 delete from pjg_dedup_narrow;
 
 statement ok
+set batch_narrow_value_aggregates = true;
+
+statement ok
 insert into pjg_dedup_narrow select d.w, vd.k from pjg_vd vd join pjg_d d on vd.k = d.u where d.state = 'open';
+
+statement ok
+set batch_narrow_value_aggregates = false;
 
 statement ok
 delete from pjg_dedup_both;
@@ -3180,10 +3762,16 @@ statement ok
 set batch_push_join_below_group_ops = true;
 
 statement ok
+set batch_narrow_value_aggregates = true;
+
+statement ok
 insert into pjg_dedup_both select d.w, vd.k from pjg_vd vd join pjg_d d on vd.k = d.u where d.state = 'open';
 
 statement ok
 set batch_push_join_below_group_ops = false;
+
+statement ok
+set batch_narrow_value_aggregates = false;
 
 statement ok
 delete from pjg_agg_off;
@@ -3207,7 +3795,13 @@ statement ok
 delete from pjg_agg_narrow;
 
 statement ok
+set batch_narrow_value_aggregates = true;
+
+statement ok
 insert into pjg_agg_narrow select va.k, d.w, va.doc->>'c' as c from pjg_va va join pjg_d d on va.k = d.u where d.state = 'open';
+
+statement ok
+set batch_narrow_value_aggregates = false;
 
 statement ok
 delete from pjg_agg_both;
@@ -3216,10 +3810,16 @@ statement ok
 set batch_push_join_below_group_ops = true;
 
 statement ok
+set batch_narrow_value_aggregates = true;
+
+statement ok
 insert into pjg_agg_both select va.k, d.w, va.doc->>'c' as c from pjg_va va join pjg_d d on va.k = d.u where d.state = 'open';
 
 statement ok
 set batch_push_join_below_group_ops = false;
+
+statement ok
+set batch_narrow_value_aggregates = false;
 
 statement ok
 delete from pjg_agg_semi_off;
@@ -3243,7 +3843,13 @@ statement ok
 delete from pjg_agg_semi_narrow;
 
 statement ok
+set batch_narrow_value_aggregates = true;
+
+statement ok
 insert into pjg_agg_semi_narrow select va.k, va.doc->>'c' as c from pjg_va va where exists (select 1 from pjg_dn dn where dn.u = va.k and dn.state = 'open');
+
+statement ok
+set batch_narrow_value_aggregates = false;
 
 statement ok
 delete from pjg_agg_semi_both;
@@ -3252,10 +3858,16 @@ statement ok
 set batch_push_join_below_group_ops = true;
 
 statement ok
+set batch_narrow_value_aggregates = true;
+
+statement ok
 insert into pjg_agg_semi_both select va.k, va.doc->>'c' as c from pjg_va va where exists (select 1 from pjg_dn dn where dn.u = va.k and dn.state = 'open');
 
 statement ok
 set batch_push_join_below_group_ops = false;
+
+statement ok
+set batch_narrow_value_aggregates = false;
 
 statement ok
 delete from pjg_group_and_other_off;
@@ -3279,7 +3891,13 @@ statement ok
 delete from pjg_group_and_other_narrow;
 
 statement ok
+set batch_narrow_value_aggregates = true;
+
+statement ok
 insert into pjg_group_and_other_narrow select vu.k, vu.ts from pjg_vu vu join pjg_d d on vu.k = d.u and d.w > vu.k where d.state = 'open';
+
+statement ok
+set batch_narrow_value_aggregates = false;
 
 statement ok
 delete from pjg_group_and_other_both;
@@ -3288,10 +3906,16 @@ statement ok
 set batch_push_join_below_group_ops = true;
 
 statement ok
+set batch_narrow_value_aggregates = true;
+
+statement ok
 insert into pjg_group_and_other_both select vu.k, vu.ts from pjg_vu vu join pjg_d d on vu.k = d.u and d.w > vu.k where d.state = 'open';
 
 statement ok
 set batch_push_join_below_group_ops = false;
+
+statement ok
+set batch_narrow_value_aggregates = false;
 
 statement ok
 delete from pjg_part_of_key_off;
@@ -3315,7 +3939,13 @@ statement ok
 delete from pjg_part_of_key_narrow;
 
 statement ok
+set batch_narrow_value_aggregates = true;
+
+statement ok
 insert into pjg_part_of_key_narrow select d.u, vg.g, vg.doc->>'c' as c from pjg_vg vg join pjg_d d on vg.k = d.u where d.state = 'open';
+
+statement ok
+set batch_narrow_value_aggregates = false;
 
 statement ok
 delete from pjg_part_of_key_both;
@@ -3324,10 +3954,16 @@ statement ok
 set batch_push_join_below_group_ops = true;
 
 statement ok
+set batch_narrow_value_aggregates = true;
+
+statement ok
 insert into pjg_part_of_key_both select d.u, vg.g, vg.doc->>'c' as c from pjg_vg vg join pjg_d d on vg.k = d.u where d.state = 'open';
 
 statement ok
 set batch_push_join_below_group_ops = false;
+
+statement ok
+set batch_narrow_value_aggregates = false;
 
 statement ok
 delete from pjg_left_join_off;
@@ -3351,7 +3987,13 @@ statement ok
 delete from pjg_left_join_narrow;
 
 statement ok
+set batch_narrow_value_aggregates = true;
+
+statement ok
 insert into pjg_left_join_narrow select d.u, vu.ts from pjg_d d left join pjg_vu vu on vu.k = d.u where d.state = 'open';
+
+statement ok
+set batch_narrow_value_aggregates = false;
 
 statement ok
 delete from pjg_left_join_both;
@@ -3360,10 +4002,16 @@ statement ok
 set batch_push_join_below_group_ops = true;
 
 statement ok
+set batch_narrow_value_aggregates = true;
+
+statement ok
 insert into pjg_left_join_both select d.u, vu.ts from pjg_d d left join pjg_vu vu on vu.k = d.u where d.state = 'open';
 
 statement ok
 set batch_push_join_below_group_ops = false;
+
+statement ok
+set batch_narrow_value_aggregates = false;
 
 statement ok
 delete from pjg_not_unique_off;
@@ -3387,7 +4035,13 @@ statement ok
 delete from pjg_not_unique_narrow;
 
 statement ok
+set batch_narrow_value_aggregates = true;
+
+statement ok
 insert into pjg_not_unique_narrow select dn.u, vu.ts from pjg_vu vu join pjg_dn dn on vu.k = dn.u where dn.state = 'open';
+
+statement ok
+set batch_narrow_value_aggregates = false;
 
 statement ok
 delete from pjg_not_unique_both;
@@ -3396,10 +4050,16 @@ statement ok
 set batch_push_join_below_group_ops = true;
 
 statement ok
+set batch_narrow_value_aggregates = true;
+
+statement ok
 insert into pjg_not_unique_both select dn.u, vu.ts from pjg_vu vu join pjg_dn dn on vu.k = dn.u where dn.state = 'open';
 
 statement ok
 set batch_push_join_below_group_ops = false;
+
+statement ok
+set batch_narrow_value_aggregates = false;
 
 statement ok
 delete from pjg_other_column_off;
@@ -3423,7 +4083,13 @@ statement ok
 delete from pjg_other_column_narrow;
 
 statement ok
+set batch_narrow_value_aggregates = true;
+
+statement ok
 insert into pjg_other_column_narrow select d.u, vu.ts from pjg_vu vu join pjg_d d on vu.k = d.u and vu.ts = d.w where d.state = 'open';
+
+statement ok
+set batch_narrow_value_aggregates = false;
 
 statement ok
 delete from pjg_other_column_both;
@@ -3432,10 +4098,16 @@ statement ok
 set batch_push_join_below_group_ops = true;
 
 statement ok
+set batch_narrow_value_aggregates = true;
+
+statement ok
 insert into pjg_other_column_both select d.u, vu.ts from pjg_vu vu join pjg_d d on vu.k = d.u and vu.ts = d.w where d.state = 'open';
 
 statement ok
 set batch_push_join_below_group_ops = false;
+
+statement ok
+set batch_narrow_value_aggregates = false;
 
 statement ok
 delete from pjg_narrow_fields_off;
@@ -3459,7 +4131,13 @@ statement ok
 delete from pjg_narrow_fields_narrow;
 
 statement ok
+set batch_narrow_value_aggregates = true;
+
+statement ok
 insert into pjg_narrow_fields_narrow select k, doc->>'c' as c, doc->'a'->>'b' as b, (doc->>'n')::int as n from pjg_vu;
+
+statement ok
+set batch_narrow_value_aggregates = false;
 
 statement ok
 delete from pjg_narrow_fields_both;
@@ -3468,10 +4146,16 @@ statement ok
 set batch_push_join_below_group_ops = true;
 
 statement ok
+set batch_narrow_value_aggregates = true;
+
+statement ok
 insert into pjg_narrow_fields_both select k, doc->>'c' as c, doc->'a'->>'b' as b, (doc->>'n')::int as n from pjg_vu;
 
 statement ok
 set batch_push_join_below_group_ops = false;
+
+statement ok
+set batch_narrow_value_aggregates = false;
 
 statement ok
 delete from pjg_narrow_ordered_by_field_off;
@@ -3495,7 +4179,13 @@ statement ok
 delete from pjg_narrow_ordered_by_field_narrow;
 
 statement ok
+set batch_narrow_value_aggregates = true;
+
+statement ok
 insert into pjg_narrow_ordered_by_field_narrow select distinct on (k) k, doc->>'c' as c from pjg_vab order by k, doc->>'o', ts;
+
+statement ok
+set batch_narrow_value_aggregates = false;
 
 statement ok
 delete from pjg_narrow_ordered_by_field_both;
@@ -3504,10 +4194,16 @@ statement ok
 set batch_push_join_below_group_ops = true;
 
 statement ok
+set batch_narrow_value_aggregates = true;
+
+statement ok
 insert into pjg_narrow_ordered_by_field_both select distinct on (k) k, doc->>'c' as c from pjg_vab order by k, doc->>'o', ts;
 
 statement ok
 set batch_push_join_below_group_ops = false;
+
+statement ok
+set batch_narrow_value_aggregates = false;
 
 statement ok
 delete from pjg_narrow_top_n_off;
@@ -3531,7 +4227,13 @@ statement ok
 delete from pjg_narrow_top_n_narrow;
 
 statement ok
+set batch_narrow_value_aggregates = true;
+
+statement ok
 insert into pjg_narrow_top_n_narrow select k, doc->>'c' as c from pjg_vab order by ts desc limit 3;
+
+statement ok
+set batch_narrow_value_aggregates = false;
 
 statement ok
 delete from pjg_narrow_top_n_both;
@@ -3540,10 +4242,16 @@ statement ok
 set batch_push_join_below_group_ops = true;
 
 statement ok
+set batch_narrow_value_aggregates = true;
+
+statement ok
 insert into pjg_narrow_top_n_both select k, doc->>'c' as c from pjg_vab order by ts desc limit 3;
 
 statement ok
 set batch_push_join_below_group_ops = false;
+
+statement ok
+set batch_narrow_value_aggregates = false;
 
 statement ok
 delete from pjg_narrow_dedup_off;
@@ -3567,7 +4275,13 @@ statement ok
 delete from pjg_narrow_dedup_narrow;
 
 statement ok
+set batch_narrow_value_aggregates = true;
+
+statement ok
 insert into pjg_narrow_dedup_narrow select distinct on (k) k, doc->>'c' as c from pjg_va;
+
+statement ok
+set batch_narrow_value_aggregates = false;
 
 statement ok
 delete from pjg_narrow_dedup_both;
@@ -3576,10 +4290,16 @@ statement ok
 set batch_push_join_below_group_ops = true;
 
 statement ok
+set batch_narrow_value_aggregates = true;
+
+statement ok
 insert into pjg_narrow_dedup_both select distinct on (k) k, doc->>'c' as c from pjg_va;
 
 statement ok
 set batch_push_join_below_group_ops = false;
+
+statement ok
+set batch_narrow_value_aggregates = false;
 
 statement ok
 delete from pjg_narrow_window_rn_off;
@@ -3603,7 +4323,13 @@ statement ok
 delete from pjg_narrow_window_rn_narrow;
 
 statement ok
+set batch_narrow_value_aggregates = true;
+
+statement ok
 insert into pjg_narrow_window_rn_narrow select k, c from (select k, doc->>'c' as c, row_number() over (partition by k order by ts desc) as rn from pjg_vab) s where rn = 1;
+
+statement ok
+set batch_narrow_value_aggregates = false;
 
 statement ok
 delete from pjg_narrow_window_rn_both;
@@ -3612,10 +4338,16 @@ statement ok
 set batch_push_join_below_group_ops = true;
 
 statement ok
+set batch_narrow_value_aggregates = true;
+
+statement ok
 insert into pjg_narrow_window_rn_both select k, c from (select k, doc->>'c' as c, row_number() over (partition by k order by ts desc) as rn from pjg_vab) s where rn = 1;
 
 statement ok
 set batch_push_join_below_group_ops = false;
+
+statement ok
+set batch_narrow_value_aggregates = false;
 
 statement ok
 delete from pjg_narrow_window_count_off;
@@ -3639,7 +4371,13 @@ statement ok
 delete from pjg_narrow_window_count_narrow;
 
 statement ok
+set batch_narrow_value_aggregates = true;
+
+statement ok
 insert into pjg_narrow_window_count_narrow select k, doc->>'c' as c, count(*) over (partition by k) as n from pjg_vab;
+
+statement ok
+set batch_narrow_value_aggregates = false;
 
 statement ok
 delete from pjg_narrow_window_count_both;
@@ -3648,10 +4386,16 @@ statement ok
 set batch_push_join_below_group_ops = true;
 
 statement ok
+set batch_narrow_value_aggregates = true;
+
+statement ok
 insert into pjg_narrow_window_count_both select k, doc->>'c' as c, count(*) over (partition by k) as n from pjg_vab;
 
 statement ok
 set batch_push_join_below_group_ops = false;
+
+statement ok
+set batch_narrow_value_aggregates = false;
 
 statement ok
 delete from pjg_narrow_window_reads_value_off;
@@ -3675,7 +4419,13 @@ statement ok
 delete from pjg_narrow_window_reads_value_narrow;
 
 statement ok
+set batch_narrow_value_aggregates = true;
+
+statement ok
 insert into pjg_narrow_window_reads_value_narrow select k, doc->>'c' as c, first_value(doc) over (partition by k order by ts) ->> 'c' as f from pjg_vab;
+
+statement ok
+set batch_narrow_value_aggregates = false;
 
 statement ok
 delete from pjg_narrow_window_reads_value_both;
@@ -3684,10 +4434,16 @@ statement ok
 set batch_push_join_below_group_ops = true;
 
 statement ok
+set batch_narrow_value_aggregates = true;
+
+statement ok
 insert into pjg_narrow_window_reads_value_both select k, doc->>'c' as c, first_value(doc) over (partition by k order by ts) ->> 'c' as f from pjg_vab;
 
 statement ok
 set batch_push_join_below_group_ops = false;
+
+statement ok
+set batch_narrow_value_aggregates = false;
 
 # After the deletes: every mode holds the rows of the plan without the rules.
 
@@ -4227,7 +4983,13 @@ statement ok
 delete from pjg_topn_union_narrow;
 
 statement ok
+set batch_narrow_value_aggregates = true;
+
+statement ok
 insert into pjg_topn_union_narrow select d.u, d.w, vu.doc->'a'->>'b' as x, vu.ts from pjg_vu vu join pjg_d d on vu.k = d.u where d.state = 'open';
+
+statement ok
+set batch_narrow_value_aggregates = false;
 
 statement ok
 delete from pjg_topn_union_both;
@@ -4236,10 +4998,16 @@ statement ok
 set batch_push_join_below_group_ops = true;
 
 statement ok
+set batch_narrow_value_aggregates = true;
+
+statement ok
 insert into pjg_topn_union_both select d.u, d.w, vu.doc->'a'->>'b' as x, vu.ts from pjg_vu vu join pjg_d d on vu.k = d.u where d.state = 'open';
 
 statement ok
 set batch_push_join_below_group_ops = false;
+
+statement ok
+set batch_narrow_value_aggregates = false;
 
 statement ok
 delete from pjg_semi_not_unique_off;
@@ -4263,7 +5031,13 @@ statement ok
 delete from pjg_semi_not_unique_narrow;
 
 statement ok
+set batch_narrow_value_aggregates = true;
+
+statement ok
 insert into pjg_semi_not_unique_narrow select vu.k, vu.doc->'a'->>'b' as x from pjg_vu vu where vu.k in (select u from pjg_dn where state = 'open');
+
+statement ok
+set batch_narrow_value_aggregates = false;
 
 statement ok
 delete from pjg_semi_not_unique_both;
@@ -4272,10 +5046,16 @@ statement ok
 set batch_push_join_below_group_ops = true;
 
 statement ok
+set batch_narrow_value_aggregates = true;
+
+statement ok
 insert into pjg_semi_not_unique_both select vu.k, vu.doc->'a'->>'b' as x from pjg_vu vu where vu.k in (select u from pjg_dn where state = 'open');
 
 statement ok
 set batch_push_join_below_group_ops = false;
+
+statement ok
+set batch_narrow_value_aggregates = false;
 
 statement ok
 delete from pjg_right_side_off;
@@ -4299,7 +5079,13 @@ statement ok
 delete from pjg_right_side_narrow;
 
 statement ok
+set batch_narrow_value_aggregates = true;
+
+statement ok
 insert into pjg_right_side_narrow select d.w, vt.ts from pjg_d d join pjg_vt vt on vt.k = d.u where d.state = 'open';
+
+statement ok
+set batch_narrow_value_aggregates = false;
 
 statement ok
 delete from pjg_right_side_both;
@@ -4308,10 +5094,16 @@ statement ok
 set batch_push_join_below_group_ops = true;
 
 statement ok
+set batch_narrow_value_aggregates = true;
+
+statement ok
 insert into pjg_right_side_both select d.w, vt.ts from pjg_d d join pjg_vt vt on vt.k = d.u where d.state = 'open';
 
 statement ok
 set batch_push_join_below_group_ops = false;
+
+statement ok
+set batch_narrow_value_aggregates = false;
 
 statement ok
 delete from pjg_join_side_off;
@@ -4335,7 +5127,13 @@ statement ok
 delete from pjg_join_side_narrow;
 
 statement ok
+set batch_narrow_value_aggregates = true;
+
+statement ok
 insert into pjg_join_side_narrow select sel.x, vu.doc->>'c' as c from pjg_vu vu join pjg_sel sel on vu.k = sel.aid;
+
+statement ok
+set batch_narrow_value_aggregates = false;
 
 statement ok
 delete from pjg_join_side_both;
@@ -4344,10 +5142,16 @@ statement ok
 set batch_push_join_below_group_ops = true;
 
 statement ok
+set batch_narrow_value_aggregates = true;
+
+statement ok
 insert into pjg_join_side_both select sel.x, vu.doc->>'c' as c from pjg_vu vu join pjg_sel sel on vu.k = sel.aid;
 
 statement ok
 set batch_push_join_below_group_ops = false;
+
+statement ok
+set batch_narrow_value_aggregates = false;
 
 statement ok
 delete from pjg_window_rn_off;
@@ -4371,7 +5175,13 @@ statement ok
 delete from pjg_window_rn_narrow;
 
 statement ok
+set batch_narrow_value_aggregates = true;
+
+statement ok
 insert into pjg_window_rn_narrow select d.u, s.doc->>'c' as c from (select k, doc, row_number() over (partition by k order by ts desc) as rn from pjg_ea) s join pjg_d d on s.k = d.u where d.state = 'open' and s.rn = 1;
+
+statement ok
+set batch_narrow_value_aggregates = false;
 
 statement ok
 delete from pjg_window_rn_both;
@@ -4380,10 +5190,16 @@ statement ok
 set batch_push_join_below_group_ops = true;
 
 statement ok
+set batch_narrow_value_aggregates = true;
+
+statement ok
 insert into pjg_window_rn_both select d.u, s.doc->>'c' as c from (select k, doc, row_number() over (partition by k order by ts desc) as rn from pjg_ea) s join pjg_d d on s.k = d.u where d.state = 'open' and s.rn = 1;
 
 statement ok
 set batch_push_join_below_group_ops = false;
+
+statement ok
+set batch_narrow_value_aggregates = false;
 
 statement ok
 delete from pjg_window_count_off;
@@ -4407,7 +5223,13 @@ statement ok
 delete from pjg_window_count_narrow;
 
 statement ok
+set batch_narrow_value_aggregates = true;
+
+statement ok
 insert into pjg_window_count_narrow select d.u, s.ts, s.n from (select k, ts, count(*) over (partition by k) as n from pjg_ea) s join pjg_d d on s.k = d.u where d.state = 'open';
+
+statement ok
+set batch_narrow_value_aggregates = false;
 
 statement ok
 delete from pjg_window_count_both;
@@ -4416,10 +5238,16 @@ statement ok
 set batch_push_join_below_group_ops = true;
 
 statement ok
+set batch_narrow_value_aggregates = true;
+
+statement ok
 insert into pjg_window_count_both select d.u, s.ts, s.n from (select k, ts, count(*) over (partition by k) as n from pjg_ea) s join pjg_d d on s.k = d.u where d.state = 'open';
 
 statement ok
 set batch_push_join_below_group_ops = false;
+
+statement ok
+set batch_narrow_value_aggregates = false;
 
 statement ok
 delete from pjg_dedup_off;
@@ -4443,7 +5271,13 @@ statement ok
 delete from pjg_dedup_narrow;
 
 statement ok
+set batch_narrow_value_aggregates = true;
+
+statement ok
 insert into pjg_dedup_narrow select d.w, vd.k from pjg_vd vd join pjg_d d on vd.k = d.u where d.state = 'open';
+
+statement ok
+set batch_narrow_value_aggregates = false;
 
 statement ok
 delete from pjg_dedup_both;
@@ -4452,10 +5286,16 @@ statement ok
 set batch_push_join_below_group_ops = true;
 
 statement ok
+set batch_narrow_value_aggregates = true;
+
+statement ok
 insert into pjg_dedup_both select d.w, vd.k from pjg_vd vd join pjg_d d on vd.k = d.u where d.state = 'open';
 
 statement ok
 set batch_push_join_below_group_ops = false;
+
+statement ok
+set batch_narrow_value_aggregates = false;
 
 statement ok
 delete from pjg_agg_off;
@@ -4479,7 +5319,13 @@ statement ok
 delete from pjg_agg_narrow;
 
 statement ok
+set batch_narrow_value_aggregates = true;
+
+statement ok
 insert into pjg_agg_narrow select va.k, d.w, va.doc->>'c' as c from pjg_va va join pjg_d d on va.k = d.u where d.state = 'open';
+
+statement ok
+set batch_narrow_value_aggregates = false;
 
 statement ok
 delete from pjg_agg_both;
@@ -4488,10 +5334,16 @@ statement ok
 set batch_push_join_below_group_ops = true;
 
 statement ok
+set batch_narrow_value_aggregates = true;
+
+statement ok
 insert into pjg_agg_both select va.k, d.w, va.doc->>'c' as c from pjg_va va join pjg_d d on va.k = d.u where d.state = 'open';
 
 statement ok
 set batch_push_join_below_group_ops = false;
+
+statement ok
+set batch_narrow_value_aggregates = false;
 
 statement ok
 delete from pjg_agg_semi_off;
@@ -4515,7 +5367,13 @@ statement ok
 delete from pjg_agg_semi_narrow;
 
 statement ok
+set batch_narrow_value_aggregates = true;
+
+statement ok
 insert into pjg_agg_semi_narrow select va.k, va.doc->>'c' as c from pjg_va va where exists (select 1 from pjg_dn dn where dn.u = va.k and dn.state = 'open');
+
+statement ok
+set batch_narrow_value_aggregates = false;
 
 statement ok
 delete from pjg_agg_semi_both;
@@ -4524,10 +5382,16 @@ statement ok
 set batch_push_join_below_group_ops = true;
 
 statement ok
+set batch_narrow_value_aggregates = true;
+
+statement ok
 insert into pjg_agg_semi_both select va.k, va.doc->>'c' as c from pjg_va va where exists (select 1 from pjg_dn dn where dn.u = va.k and dn.state = 'open');
 
 statement ok
 set batch_push_join_below_group_ops = false;
+
+statement ok
+set batch_narrow_value_aggregates = false;
 
 statement ok
 delete from pjg_group_and_other_off;
@@ -4551,7 +5415,13 @@ statement ok
 delete from pjg_group_and_other_narrow;
 
 statement ok
+set batch_narrow_value_aggregates = true;
+
+statement ok
 insert into pjg_group_and_other_narrow select vu.k, vu.ts from pjg_vu vu join pjg_d d on vu.k = d.u and d.w > vu.k where d.state = 'open';
+
+statement ok
+set batch_narrow_value_aggregates = false;
 
 statement ok
 delete from pjg_group_and_other_both;
@@ -4560,10 +5430,16 @@ statement ok
 set batch_push_join_below_group_ops = true;
 
 statement ok
+set batch_narrow_value_aggregates = true;
+
+statement ok
 insert into pjg_group_and_other_both select vu.k, vu.ts from pjg_vu vu join pjg_d d on vu.k = d.u and d.w > vu.k where d.state = 'open';
 
 statement ok
 set batch_push_join_below_group_ops = false;
+
+statement ok
+set batch_narrow_value_aggregates = false;
 
 statement ok
 delete from pjg_part_of_key_off;
@@ -4587,7 +5463,13 @@ statement ok
 delete from pjg_part_of_key_narrow;
 
 statement ok
+set batch_narrow_value_aggregates = true;
+
+statement ok
 insert into pjg_part_of_key_narrow select d.u, vg.g, vg.doc->>'c' as c from pjg_vg vg join pjg_d d on vg.k = d.u where d.state = 'open';
+
+statement ok
+set batch_narrow_value_aggregates = false;
 
 statement ok
 delete from pjg_part_of_key_both;
@@ -4596,10 +5478,16 @@ statement ok
 set batch_push_join_below_group_ops = true;
 
 statement ok
+set batch_narrow_value_aggregates = true;
+
+statement ok
 insert into pjg_part_of_key_both select d.u, vg.g, vg.doc->>'c' as c from pjg_vg vg join pjg_d d on vg.k = d.u where d.state = 'open';
 
 statement ok
 set batch_push_join_below_group_ops = false;
+
+statement ok
+set batch_narrow_value_aggregates = false;
 
 statement ok
 delete from pjg_left_join_off;
@@ -4623,7 +5511,13 @@ statement ok
 delete from pjg_left_join_narrow;
 
 statement ok
+set batch_narrow_value_aggregates = true;
+
+statement ok
 insert into pjg_left_join_narrow select d.u, vu.ts from pjg_d d left join pjg_vu vu on vu.k = d.u where d.state = 'open';
+
+statement ok
+set batch_narrow_value_aggregates = false;
 
 statement ok
 delete from pjg_left_join_both;
@@ -4632,10 +5526,16 @@ statement ok
 set batch_push_join_below_group_ops = true;
 
 statement ok
+set batch_narrow_value_aggregates = true;
+
+statement ok
 insert into pjg_left_join_both select d.u, vu.ts from pjg_d d left join pjg_vu vu on vu.k = d.u where d.state = 'open';
 
 statement ok
 set batch_push_join_below_group_ops = false;
+
+statement ok
+set batch_narrow_value_aggregates = false;
 
 statement ok
 delete from pjg_not_unique_off;
@@ -4659,7 +5559,13 @@ statement ok
 delete from pjg_not_unique_narrow;
 
 statement ok
+set batch_narrow_value_aggregates = true;
+
+statement ok
 insert into pjg_not_unique_narrow select dn.u, vu.ts from pjg_vu vu join pjg_dn dn on vu.k = dn.u where dn.state = 'open';
+
+statement ok
+set batch_narrow_value_aggregates = false;
 
 statement ok
 delete from pjg_not_unique_both;
@@ -4668,10 +5574,16 @@ statement ok
 set batch_push_join_below_group_ops = true;
 
 statement ok
+set batch_narrow_value_aggregates = true;
+
+statement ok
 insert into pjg_not_unique_both select dn.u, vu.ts from pjg_vu vu join pjg_dn dn on vu.k = dn.u where dn.state = 'open';
 
 statement ok
 set batch_push_join_below_group_ops = false;
+
+statement ok
+set batch_narrow_value_aggregates = false;
 
 statement ok
 delete from pjg_other_column_off;
@@ -4695,7 +5607,13 @@ statement ok
 delete from pjg_other_column_narrow;
 
 statement ok
+set batch_narrow_value_aggregates = true;
+
+statement ok
 insert into pjg_other_column_narrow select d.u, vu.ts from pjg_vu vu join pjg_d d on vu.k = d.u and vu.ts = d.w where d.state = 'open';
+
+statement ok
+set batch_narrow_value_aggregates = false;
 
 statement ok
 delete from pjg_other_column_both;
@@ -4704,10 +5622,16 @@ statement ok
 set batch_push_join_below_group_ops = true;
 
 statement ok
+set batch_narrow_value_aggregates = true;
+
+statement ok
 insert into pjg_other_column_both select d.u, vu.ts from pjg_vu vu join pjg_d d on vu.k = d.u and vu.ts = d.w where d.state = 'open';
 
 statement ok
 set batch_push_join_below_group_ops = false;
+
+statement ok
+set batch_narrow_value_aggregates = false;
 
 statement ok
 delete from pjg_narrow_fields_off;
@@ -4731,7 +5655,13 @@ statement ok
 delete from pjg_narrow_fields_narrow;
 
 statement ok
+set batch_narrow_value_aggregates = true;
+
+statement ok
 insert into pjg_narrow_fields_narrow select k, doc->>'c' as c, doc->'a'->>'b' as b, (doc->>'n')::int as n from pjg_vu;
+
+statement ok
+set batch_narrow_value_aggregates = false;
 
 statement ok
 delete from pjg_narrow_fields_both;
@@ -4740,10 +5670,16 @@ statement ok
 set batch_push_join_below_group_ops = true;
 
 statement ok
+set batch_narrow_value_aggregates = true;
+
+statement ok
 insert into pjg_narrow_fields_both select k, doc->>'c' as c, doc->'a'->>'b' as b, (doc->>'n')::int as n from pjg_vu;
 
 statement ok
 set batch_push_join_below_group_ops = false;
+
+statement ok
+set batch_narrow_value_aggregates = false;
 
 statement ok
 delete from pjg_narrow_ordered_by_field_off;
@@ -4767,7 +5703,13 @@ statement ok
 delete from pjg_narrow_ordered_by_field_narrow;
 
 statement ok
+set batch_narrow_value_aggregates = true;
+
+statement ok
 insert into pjg_narrow_ordered_by_field_narrow select distinct on (k) k, doc->>'c' as c from pjg_vab order by k, doc->>'o', ts;
+
+statement ok
+set batch_narrow_value_aggregates = false;
 
 statement ok
 delete from pjg_narrow_ordered_by_field_both;
@@ -4776,10 +5718,16 @@ statement ok
 set batch_push_join_below_group_ops = true;
 
 statement ok
+set batch_narrow_value_aggregates = true;
+
+statement ok
 insert into pjg_narrow_ordered_by_field_both select distinct on (k) k, doc->>'c' as c from pjg_vab order by k, doc->>'o', ts;
 
 statement ok
 set batch_push_join_below_group_ops = false;
+
+statement ok
+set batch_narrow_value_aggregates = false;
 
 statement ok
 delete from pjg_narrow_top_n_off;
@@ -4803,7 +5751,13 @@ statement ok
 delete from pjg_narrow_top_n_narrow;
 
 statement ok
+set batch_narrow_value_aggregates = true;
+
+statement ok
 insert into pjg_narrow_top_n_narrow select k, doc->>'c' as c from pjg_vab order by ts desc limit 3;
+
+statement ok
+set batch_narrow_value_aggregates = false;
 
 statement ok
 delete from pjg_narrow_top_n_both;
@@ -4812,10 +5766,16 @@ statement ok
 set batch_push_join_below_group_ops = true;
 
 statement ok
+set batch_narrow_value_aggregates = true;
+
+statement ok
 insert into pjg_narrow_top_n_both select k, doc->>'c' as c from pjg_vab order by ts desc limit 3;
 
 statement ok
 set batch_push_join_below_group_ops = false;
+
+statement ok
+set batch_narrow_value_aggregates = false;
 
 statement ok
 delete from pjg_narrow_dedup_off;
@@ -4839,7 +5799,13 @@ statement ok
 delete from pjg_narrow_dedup_narrow;
 
 statement ok
+set batch_narrow_value_aggregates = true;
+
+statement ok
 insert into pjg_narrow_dedup_narrow select distinct on (k) k, doc->>'c' as c from pjg_va;
+
+statement ok
+set batch_narrow_value_aggregates = false;
 
 statement ok
 delete from pjg_narrow_dedup_both;
@@ -4848,10 +5814,16 @@ statement ok
 set batch_push_join_below_group_ops = true;
 
 statement ok
+set batch_narrow_value_aggregates = true;
+
+statement ok
 insert into pjg_narrow_dedup_both select distinct on (k) k, doc->>'c' as c from pjg_va;
 
 statement ok
 set batch_push_join_below_group_ops = false;
+
+statement ok
+set batch_narrow_value_aggregates = false;
 
 statement ok
 delete from pjg_narrow_window_rn_off;
@@ -4875,7 +5847,13 @@ statement ok
 delete from pjg_narrow_window_rn_narrow;
 
 statement ok
+set batch_narrow_value_aggregates = true;
+
+statement ok
 insert into pjg_narrow_window_rn_narrow select k, c from (select k, doc->>'c' as c, row_number() over (partition by k order by ts desc) as rn from pjg_vab) s where rn = 1;
+
+statement ok
+set batch_narrow_value_aggregates = false;
 
 statement ok
 delete from pjg_narrow_window_rn_both;
@@ -4884,10 +5862,16 @@ statement ok
 set batch_push_join_below_group_ops = true;
 
 statement ok
+set batch_narrow_value_aggregates = true;
+
+statement ok
 insert into pjg_narrow_window_rn_both select k, c from (select k, doc->>'c' as c, row_number() over (partition by k order by ts desc) as rn from pjg_vab) s where rn = 1;
 
 statement ok
 set batch_push_join_below_group_ops = false;
+
+statement ok
+set batch_narrow_value_aggregates = false;
 
 statement ok
 delete from pjg_narrow_window_count_off;
@@ -4911,7 +5895,13 @@ statement ok
 delete from pjg_narrow_window_count_narrow;
 
 statement ok
+set batch_narrow_value_aggregates = true;
+
+statement ok
 insert into pjg_narrow_window_count_narrow select k, doc->>'c' as c, count(*) over (partition by k) as n from pjg_vab;
+
+statement ok
+set batch_narrow_value_aggregates = false;
 
 statement ok
 delete from pjg_narrow_window_count_both;
@@ -4920,10 +5910,16 @@ statement ok
 set batch_push_join_below_group_ops = true;
 
 statement ok
+set batch_narrow_value_aggregates = true;
+
+statement ok
 insert into pjg_narrow_window_count_both select k, doc->>'c' as c, count(*) over (partition by k) as n from pjg_vab;
 
 statement ok
 set batch_push_join_below_group_ops = false;
+
+statement ok
+set batch_narrow_value_aggregates = false;
 
 statement ok
 delete from pjg_narrow_window_reads_value_off;
@@ -4947,7 +5943,13 @@ statement ok
 delete from pjg_narrow_window_reads_value_narrow;
 
 statement ok
+set batch_narrow_value_aggregates = true;
+
+statement ok
 insert into pjg_narrow_window_reads_value_narrow select k, doc->>'c' as c, first_value(doc) over (partition by k order by ts) ->> 'c' as f from pjg_vab;
+
+statement ok
+set batch_narrow_value_aggregates = false;
 
 statement ok
 delete from pjg_narrow_window_reads_value_both;
@@ -4956,10 +5958,16 @@ statement ok
 set batch_push_join_below_group_ops = true;
 
 statement ok
+set batch_narrow_value_aggregates = true;
+
+statement ok
 insert into pjg_narrow_window_reads_value_both select k, doc->>'c' as c, first_value(doc) over (partition by k order by ts) ->> 'c' as f from pjg_vab;
 
 statement ok
 set batch_push_join_below_group_ops = false;
+
+statement ok
+set batch_narrow_value_aggregates = false;
 
 # After the tables are emptied: every mode holds the rows of the plan without the rules.
 

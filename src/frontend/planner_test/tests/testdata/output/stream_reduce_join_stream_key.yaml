@@ -5,6 +5,7 @@
     set streaming_reduce_stream_key = false;
     set streaming_simplify_on_unique_key = true;
     set streaming_preserve_mv_key = true;
+    set streaming_merge_union_scans = true;
     set streaming_extended_unique_keys = true;
     set streaming_expand_branch_keys = true;
     create table t (id varchar primary key, d_id int, v int, c1 int, c2 int);
@@ -17,6 +18,7 @@
   sql: |
     set streaming_simplify_on_unique_key = true;
     set streaming_preserve_mv_key = true;
+    set streaming_merge_union_scans = true;
     set streaming_extended_unique_keys = true;
     set streaming_expand_branch_keys = true;
     set streaming_reduce_join_stream_key = true;
@@ -31,6 +33,7 @@
   sql: |
     set streaming_simplify_on_unique_key = true;
     set streaming_preserve_mv_key = true;
+    set streaming_merge_union_scans = true;
     set streaming_extended_unique_keys = true;
     set streaming_expand_branch_keys = true;
     set streaming_reduce_join_stream_key = true;
@@ -147,16 +150,12 @@
   stream_plan: |-
     StreamMaterialize { columns: [bid, v, config, n], stream_key: [bid], pk_columns: [bid], pk_conflict: NoCheck }
     └─StreamExchange { dist: HashShard($expr1) }
-      └─StreamProject { exprs: [$expr1, ts.v, ts.config, 1:Int64] }
-        └─StreamUnion { all: true }
-          ├─StreamExchange { dist: HashShard(ts.id, 0:Int32) }
-          │ └─StreamProject { exprs: [InternalInjective(Substr(Md5(ConcatOp(ConcatOp(ConcatOp('ns':Varchar, ArrayToString(ArrayCat(Array(ts.id), ARRAY[k1]:List(Varchar)), ',':Varchar)), ',':Varchar), '0':Varchar)), 1:Int32, 20:Int32), 7:Int64, 'ns':Varchar, ts.id, ARRAY[k1]:List(Varchar), 0:Int64) as $expr1, ts.v, ts.config, ts.id, 0:Int32] }
-          │   └─StreamFilter { predicate: IsNotNull(ts.c1) }
-          │     └─StreamTableScan { table: ts, columns: [ts.id, ts.v, ts.config, ts.c1], stream_scan_type: SnapshotBackfill, stream_key: [ts.id], pk: [id], dist: UpstreamHashShard(ts.id) }
-          └─StreamExchange { dist: HashShard(ts.id, 1:Int32) }
-            └─StreamProject { exprs: [InternalInjective(Substr(Md5(ConcatOp(ConcatOp(ConcatOp('ns':Varchar, ArrayToString(ArrayCat(Array(ts.id), ARRAY[k2]:List(Varchar)), ',':Varchar)), ',':Varchar), '0':Varchar)), 1:Int32, 20:Int32), 7:Int64, 'ns':Varchar, ts.id, ARRAY[k2]:List(Varchar), 0:Int64) as $expr2, ts.v, ts.config, ts.id, 1:Int32] }
-              └─StreamFilter { predicate: IsNotNull(ts.c2) }
-                └─StreamTableScan { table: ts, columns: [ts.id, ts.v, ts.config, ts.c2], stream_scan_type: SnapshotBackfill, stream_key: [ts.id], pk: [id], dist: UpstreamHashShard(ts.id) }
+      └─StreamProject { exprs: [Case((flag = 0:Int64), InternalInjective(Substr(Md5(ConcatOp(ConcatOp(ConcatOp('ns':Varchar, ArrayToString(ArrayCat(Array(ts.id), ARRAY[k1]:List(Varchar)), ',':Varchar)), ',':Varchar), '0':Varchar)), 1:Int32, 20:Int32), 7:Int64, 'ns':Varchar, ts.id, ARRAY[k1]:List(Varchar), 0:Int64), InternalInjective(Substr(Md5(ConcatOp(ConcatOp(ConcatOp('ns':Varchar, ArrayToString(ArrayCat(Array(ts.id), ARRAY[k2]:List(Varchar)), ',':Varchar)), ',':Varchar), '0':Varchar)), 1:Int32, 20:Int32), 7:Int64, 'ns':Varchar, ts.id, ARRAY[k2]:List(Varchar), 0:Int64)) as $expr1, ts.v, ts.config, 1:Int64] }
+        └─StreamFilter { predicate: Case((flag = 0:Int64), IsNotNull(ts.c1), (flag = 1:Int64), IsNotNull(ts.c2)) }
+          └─StreamProject { exprs: [ts.id, ts.v, ts.c1, ts.c2, ts.config, flag] }
+            └─StreamExpand { column_subsets: [[ts.id, ts.v, ts.c1, ts.c2, ts.config], [ts.id, ts.v, ts.c1, ts.c2, ts.config]] }
+              └─StreamFilter { predicate: (IsNotNull(ts.c1) OR IsNotNull(ts.c2)) }
+                └─StreamTableScan { table: ts, columns: [ts.id, ts.v, ts.c1, ts.c2, ts.config], stream_scan_type: SnapshotBackfill, stream_key: [ts.id], pk: [id], dist: UpstreamHashShard(ts.id) }
 - name: off - a view over the view - the top aggregation is kept
   before:
   - setup_off
@@ -170,15 +169,12 @@
     StreamMaterialize { columns: [bid, v, config, n], stream_key: [bid], pk_columns: [bid], pk_conflict: NoCheck }
     └─StreamHashAgg { group_key: [$expr1], aggs: [max(ts.v), max(ts.config), count] }
       └─StreamExchange { dist: HashShard($expr1) }
-        └─StreamUnion { all: true }
-          ├─StreamExchange { dist: HashShard(ts.id, ts.cfg.configuration_id, ts.1:Int32, 0:Int32) }
-          │ └─StreamProject { exprs: [InternalInjective(Substr(Md5(ConcatOp(ConcatOp(ConcatOp('ns':Varchar, ArrayToString(ArrayCat(Array(ts.id), ARRAY[k1]:List(Varchar)), ',':Varchar)), ',':Varchar), '0':Varchar)), 1:Int32, 20:Int32), 7:Int64, 'ns':Varchar, ts.id, ARRAY[k1]:List(Varchar), 0:Int64) as $expr1, ts.v, ts.config, ts.id, ts.cfg.configuration_id, ts.1:Int32, 0:Int32] }
-          │   └─StreamFilter { predicate: IsNotNull(ts.c1) }
-          │     └─StreamTableScan { table: ts, columns: [ts.id, ts.v, ts.config, ts.cfg.configuration_id, ts.1:Int32, ts.c1], stream_scan_type: SnapshotBackfill, stream_key: [ts.id, ts.cfg.configuration_id, ts.1:Int32], pk: [id, cfg.configuration_id, 1:Int32], dist: UpstreamHashShard(ts.id, ts.1:Int32, ts.cfg.configuration_id) }
-          └─StreamExchange { dist: HashShard(ts.id, ts.cfg.configuration_id, ts.1:Int32, 1:Int32) }
-            └─StreamProject { exprs: [InternalInjective(Substr(Md5(ConcatOp(ConcatOp(ConcatOp('ns':Varchar, ArrayToString(ArrayCat(Array(ts.id), ARRAY[k2]:List(Varchar)), ',':Varchar)), ',':Varchar), '0':Varchar)), 1:Int32, 20:Int32), 7:Int64, 'ns':Varchar, ts.id, ARRAY[k2]:List(Varchar), 0:Int64) as $expr2, ts.v, ts.config, ts.id, ts.cfg.configuration_id, ts.1:Int32, 1:Int32] }
-              └─StreamFilter { predicate: IsNotNull(ts.c2) }
-                └─StreamTableScan { table: ts, columns: [ts.id, ts.v, ts.config, ts.cfg.configuration_id, ts.1:Int32, ts.c2], stream_scan_type: SnapshotBackfill, stream_key: [ts.id, ts.cfg.configuration_id, ts.1:Int32], pk: [id, cfg.configuration_id, 1:Int32], dist: UpstreamHashShard(ts.id, ts.1:Int32, ts.cfg.configuration_id) }
+        └─StreamProject { exprs: [Case((flag = 0:Int64), InternalInjective(Substr(Md5(ConcatOp(ConcatOp(ConcatOp('ns':Varchar, ArrayToString(ArrayCat(Array(ts.id), ARRAY[k1]:List(Varchar)), ',':Varchar)), ',':Varchar), '0':Varchar)), 1:Int32, 20:Int32), 7:Int64, 'ns':Varchar, ts.id, ARRAY[k1]:List(Varchar), 0:Int64), InternalInjective(Substr(Md5(ConcatOp(ConcatOp(ConcatOp('ns':Varchar, ArrayToString(ArrayCat(Array(ts.id), ARRAY[k2]:List(Varchar)), ',':Varchar)), ',':Varchar), '0':Varchar)), 1:Int32, 20:Int32), 7:Int64, 'ns':Varchar, ts.id, ARRAY[k2]:List(Varchar), 0:Int64)) as $expr1, ts.v, ts.config, ts.id, ts.cfg.configuration_id, ts.1:Int32, flag] }
+          └─StreamFilter { predicate: Case((flag = 0:Int64), IsNotNull(ts.c1), (flag = 1:Int64), IsNotNull(ts.c2)) }
+            └─StreamProject { exprs: [ts.id, ts.v, ts.c1, ts.c2, ts.config, flag, ts.cfg.configuration_id, ts.1:Int32] }
+              └─StreamExpand { column_subsets: [[ts.id, ts.v, ts.c1, ts.c2, ts.config], [ts.id, ts.v, ts.c1, ts.c2, ts.config]] }
+                └─StreamFilter { predicate: (IsNotNull(ts.c1) OR IsNotNull(ts.c2)) }
+                  └─StreamTableScan { table: ts, columns: [ts.id, ts.v, ts.c1, ts.c2, ts.config, ts.cfg.configuration_id, ts.1:Int32], stream_scan_type: SnapshotBackfill, stream_key: [ts.id, ts.cfg.configuration_id, ts.1:Int32], pk: [id, cfg.configuration_id, 1:Int32], dist: UpstreamHashShard(ts.id, ts.1:Int32, ts.cfg.configuration_id) }
 - name: kept - the filter is not on the key of the table
   before:
   - setup

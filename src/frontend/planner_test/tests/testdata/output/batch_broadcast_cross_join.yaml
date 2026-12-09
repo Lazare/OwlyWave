@@ -136,9 +136,11 @@
     BatchExchange { order: [], dist: Single }
     └─BatchHashJoin { type: Inner, predicate: t.v = c.rate, output: [t.id, c.id] }
       ├─BatchExchange { order: [], dist: HashShard(t.v) }
-      │ └─BatchScan { table: t, columns: [t.id, t.v], distribution: UpstreamHashShard(t.id) }
+      │ └─BatchFilter { predicate: IsNotNull(t.v) }
+      │   └─BatchScan { table: t, columns: [t.id, t.v], distribution: UpstreamHashShard(t.id) }
       └─BatchExchange { order: [], dist: HashShard(c.rate) }
-        └─BatchScan { table: c, columns: [c.id, c.rate], distribution: UpstreamHashShard(c.id) }
+        └─BatchFilter { predicate: IsNotNull(c.rate) }
+          └─BatchScan { table: c, columns: [c.id, c.rate], distribution: UpstreamHashShard(c.id) }
 - name: a cross join
   before:
   - setup

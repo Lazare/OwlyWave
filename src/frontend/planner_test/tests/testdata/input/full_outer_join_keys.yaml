@@ -8,6 +8,8 @@
     set streaming_full_outer_join_keys = false;
     set batch_full_outer_join_keys = false;
     set streaming_simplify_on_unique_key = true;
+    set batch_simplify_on_unique_key = true;
+    set streaming_preserve_mv_key = false;
     create table l (k int not null primary key, v int);
     create table r (k int primary key, v int);
     create table ln (k int, v int);
@@ -18,6 +20,8 @@
 - id: setup
   sql: |
     set streaming_simplify_on_unique_key = true;
+    set batch_simplify_on_unique_key = true;
+    set streaming_preserve_mv_key = false;
     set streaming_full_outer_join_keys = true;
     set batch_full_outer_join_keys = true;
     create table l (k int not null primary key, v int);

@@ -13,6 +13,15 @@ statement ok
 set streaming_simplify_on_unique_key = true;
 
 statement ok
+set streaming_reduce_group_keys = true;
+
+statement ok
+set streaming_preserve_mv_key = false;
+
+statement ok
+set streaming_merge_union_scans = true;
+
+statement ok
 set streaming_extended_unique_keys = true;
 
 statement ok
@@ -67,6 +76,9 @@ insert into kr_d values (1, 'one'), (3, 'three'), (9, 'nine');
 
 statement ok
 set streaming_expand_branch_keys = false;
+
+statement ok
+set streaming_full_outer_join_keys = false;
 
 statement ok
 set streaming_mv_functional_dependencies = false;
@@ -171,6 +183,9 @@ statement ok
 set streaming_expand_branch_keys = true;
 
 statement ok
+set streaming_full_outer_join_keys = true;
+
+statement ok
 set streaming_mv_functional_dependencies = true;
 
 statement ok
@@ -273,16 +288,31 @@ statement ok
 set streaming_expand_branch_keys = false;
 
 statement ok
+set streaming_full_outer_join_keys = false;
+
+statement ok
 set streaming_mv_functional_dependencies = false;
 
 statement ok
 set batch_extended_unique_keys = true;
 
 statement ok
+set batch_simplify_on_unique_key = true;
+
+statement ok
+set batch_reduce_group_keys = true;
+
+statement ok
 set batch_expand_branch_keys = true;
 
 statement ok
+set batch_full_outer_join_keys = true;
+
+statement ok
 set batch_mv_functional_dependencies = true;
+
+statement ok
+set batch_merge_union_scans = true;
 
 # After the backfill: with and without the variables, every materialized view holds the rows of the batch query.
 
@@ -2976,19 +3006,43 @@ statement ok
 set streaming_expand_branch_keys = default;
 
 statement ok
+set streaming_full_outer_join_keys = default;
+
+statement ok
 set streaming_mv_functional_dependencies = default;
 
 statement ok
 set batch_extended_unique_keys = default;
 
 statement ok
+set batch_simplify_on_unique_key = default;
+
+statement ok
+set batch_reduce_group_keys = default;
+
+statement ok
 set batch_expand_branch_keys = default;
+
+statement ok
+set batch_full_outer_join_keys = default;
 
 statement ok
 set batch_mv_functional_dependencies = default;
 
 statement ok
+set batch_merge_union_scans = default;
+
+statement ok
 set streaming_simplify_on_unique_key = default;
+
+statement ok
+set streaming_reduce_group_keys = default;
+
+statement ok
+set streaming_preserve_mv_key = default;
+
+statement ok
+set streaming_merge_union_scans = default;
 
 statement ok
 set streaming_extended_unique_keys = default;

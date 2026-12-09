@@ -7,6 +7,9 @@
 - id: setup_off
   sql: |
     set streaming_simplify_on_unique_key = true;
+    set batch_simplify_on_unique_key = true;
+    set streaming_preserve_mv_key = false;
+    set streaming_merge_union_scans = false;
     create table a (id varchar primary key, amount int, c1 int, c2 int);
     create table s (sid int primary key, a_id varchar, x int);
     create materialized view s1 as select a_id, max(x) as x from s group by a_id;
@@ -17,6 +20,9 @@
 - id: setup
   sql: |
     set streaming_simplify_on_unique_key = true;
+    set batch_simplify_on_unique_key = true;
+    set streaming_preserve_mv_key = false;
+    set streaming_merge_union_scans = false;
     set streaming_extended_unique_keys = true;
     set batch_extended_unique_keys = true;
     create table a (id varchar primary key, amount int, c1 int, c2 int);
@@ -150,6 +156,32 @@
   expected_outputs:
   - batch_plan
 
+# Left outer joins: the left columns determine the right ones when the right side is unique on
+# the join columns (`streaming_reduce_group_keys` then drops the right column from the group key).
+- name: left join on a unique right side - functional dependency
+  before: [setup]
+  sql: |
+    set streaming_reduce_group_keys = true;
+    set streaming_simplify_on_unique_key = false;
+    select a.id, s1.x, sum(a.amount) as amount from a left join s1 on a.id = s1.a_id group by a.id, s1.x;
+  expected_outputs:
+  - stream_plan
+- name: off - left join on a unique right side - functional dependency
+  before: [setup_off]
+  sql: |
+    set streaming_reduce_group_keys = true;
+    set streaming_simplify_on_unique_key = false;
+    select a.id, s1.x, sum(a.amount) as amount from a left join s1 on a.id = s1.a_id group by a.id, s1.x;
+  expected_outputs:
+  - stream_plan
+- name: left join on a right side that is not unique
+  before: [setup]
+  sql: |
+    set streaming_reduce_group_keys = true;
+    set streaming_simplify_on_unique_key = false;
+    select a.id, s.x, sum(a.amount) as amount from a left join s on a.id = s.a_id group by a.id, s.x;
+  expected_outputs:
+  - stream_plan
 
 # The unique keys proven for a materialized view are recorded in its catalog and used by the jobs
 # that read it.

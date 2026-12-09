@@ -210,11 +210,9 @@
     select f.id from f left join d on f.dim_id = d.id where d.id is null;
   batch_plan: |-
     BatchExchange { order: [], dist: Single }
-    └─BatchProject { exprs: [f.id] }
-      └─BatchFilter { predicate: IsNull(d.id) }
-        └─BatchLookupJoin { type: LeftOuter, predicate: f.dim_id = d.id, output: [f.id, d.id], lookup table: d }
-          └─BatchExchange { order: [], dist: UpstreamHashShard(f.dim_id) }
-            └─BatchScan { table: f, columns: [f.id, f.dim_id], distribution: UpstreamHashShard(f.id) }
+    └─BatchLookupJoin { type: LeftAnti, predicate: f.dim_id = d.id, output: [f.id], lookup table: d }
+      └─BatchExchange { order: [], dist: UpstreamHashShard(f.dim_id) }
+        └─BatchScan { table: f, columns: [f.id, f.dim_id], distribution: UpstreamHashShard(f.id) }
 - name: kept - open interval of an integer column
   before:
   - setup_facts
@@ -374,11 +372,9 @@
     select f.id, f.amt from f left join d on f.dim_id = d.id where d.id is null;
   batch_plan: |-
     BatchExchange { order: [], dist: Single }
-    └─BatchProject { exprs: [f.id, f.amt] }
-      └─BatchFilter { predicate: IsNull(d.id) }
-        └─BatchLookupJoin { type: LeftOuter, predicate: f.dim_id = d.id, output: [f.id, f.amt, d.id], lookup table: d }
-          └─BatchExchange { order: [], dist: UpstreamHashShard(f.dim_id) }
-            └─BatchScan { table: f, columns: [f.id, f.dim_id, f.amt], distribution: UpstreamHashShard(f.id) }
+    └─BatchLookupJoin { type: LeftAnti, predicate: f.dim_id = d.id, output: [f.id, f.amt], lookup table: d }
+      └─BatchExchange { order: [], dist: UpstreamHashShard(f.dim_id) }
+        └─BatchScan { table: f, columns: [f.id, f.dim_id, f.amt], distribution: UpstreamHashShard(f.id) }
 - name: kept - unused left join on a column that is not a key
   before:
   - setup_keys
@@ -615,11 +611,10 @@
     select f.id, a.name, b.grp from f left join d a on f.dim_id = a.id join d b on f.dim_id = b.id;
   batch_plan: |-
     BatchExchange { order: [], dist: Single }
-    └─BatchProject { exprs: [f.id, d.name, d.grp] }
-      └─BatchFilter { predicate: IsNotNull(d.id) }
-        └─BatchLookupJoin { type: LeftOuter, predicate: f.dim_id = d.id, output: [f.id, d.id, d.name, d.grp], lookup table: d }
-          └─BatchExchange { order: [], dist: UpstreamHashShard(f.dim_id) }
-            └─BatchScan { table: f, columns: [f.id, f.dim_id], distribution: UpstreamHashShard(f.id) }
+    └─BatchLookupJoin { type: Inner, predicate: f.dim_id = d.id AND IsNotNull(d.id), output: [f.id, d.name, d.grp], lookup table: d }
+      └─BatchExchange { order: [], dist: UpstreamHashShard(f.dim_id) }
+        └─BatchFilter { predicate: IsNotNull(f.dim_id) }
+          └─BatchScan { table: f, columns: [f.id, f.dim_id], distribution: UpstreamHashShard(f.id) }
 - name: self join of a table on its key
   before:
   - setup_lookups

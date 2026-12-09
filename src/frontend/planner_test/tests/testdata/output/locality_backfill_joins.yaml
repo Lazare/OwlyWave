@@ -127,15 +127,17 @@
     create table b (id int primary key, k int, v int);
     select b.id, count(*), max(a.x) from a join b on a.k = b.k group by b.id;
   stream_plan: |-
-    StreamMaterialize { columns: [id, count, max, a.k(hidden)], stream_key: [a.k, id], pk_columns: [a.k, id], pk_conflict: NoCheck }
-    └─StreamProject { exprs: [b.id, 1:Int64, a.x, a.k] }
-      └─StreamHashJoin { type: Inner, predicate: a.k = b.k, output: [b.id, a.x, a.k, b.k] }
-        ├─StreamExchange { dist: HashShard(a.k) }
-        │ └─StreamTableScan { table: a, columns: [a.k, a.x], stream_scan_type: SnapshotBackfill, stream_key: [a.k], pk: [k], dist: UpstreamHashShard(a.k) }
-        └─StreamExchange { dist: HashShard(b.k) }
-          └─StreamLocalityProvider { locality_columns: [b.k] }
+    StreamMaterialize { columns: [id, count, max], stream_key: [id], pk_columns: [id], pk_conflict: NoCheck }
+    └─StreamHashAgg { group_key: [b.id], aggs: [count, max(a.x)] }
+      └─StreamLocalityProvider { locality_columns: [b.id] }
+        └─StreamExchange { dist: HashShard(b.id) }
+          └─StreamHashJoin { type: Inner, predicate: a.k = b.k, output: [b.id, a.x, a.k, b.k] }
+            ├─StreamExchange { dist: HashShard(a.k) }
+            │ └─StreamTableScan { table: a, columns: [a.k, a.x], stream_scan_type: SnapshotBackfill, stream_key: [a.k], pk: [k], dist: UpstreamHashShard(a.k) }
             └─StreamExchange { dist: HashShard(b.k) }
-              └─StreamTableScan { table: b, columns: [b.id, b.k], stream_scan_type: SnapshotBackfill, stream_key: [b.id], pk: [id], dist: UpstreamHashShard(b.id) }
+              └─StreamLocalityProvider { locality_columns: [b.k] }
+                └─StreamExchange { dist: HashShard(b.k) }
+                  └─StreamTableScan { table: b, columns: [b.id, b.k], stream_scan_type: SnapshotBackfill, stream_key: [b.id], pk: [id], dist: UpstreamHashShard(b.id) }
 - name: left outer join, group by a key of the padded right side and a left column, the provider stays
   sql: |
     set enable_locality_backfill = true;

@@ -60,14 +60,13 @@
       └─StreamFilter { predicate: (count(1:Int32) > 0:Int64) AND (count(null:Int32) > 0:Int64) }
         └─StreamProject { exprs: [t.a, t.b, count(1:Int32), count(null:Int32)] }
           └─StreamHashAgg { group_key: [t.a, t.b], aggs: [count(1:Int32), count(null:Int32), count] }
-            └─StreamExchange { dist: HashShard(t.a, t.b) }
-              └─StreamUnion { all: true }
-                ├─StreamExchange { dist: HashShard(t.k, 0:Int32) }
-                │ └─StreamProject { exprs: [t.a, t.b, 1:Int32, null:Int32, t.k, 0:Int32] }
-                │   └─StreamTableScan { table: t, columns: [t.a, t.b, t.k], stream_scan_type: SnapshotBackfill, stream_key: [t.k], pk: [k], dist: UpstreamHashShard(t.k) }
-                └─StreamExchange { dist: HashShard(u.k, 1:Int32) }
-                  └─StreamProject { exprs: [u.a, u.b, null:Int32, 1:Int32, u.k, 1:Int32] }
-                    └─StreamTableScan { table: u, columns: [u.a, u.b, u.k], stream_scan_type: SnapshotBackfill, stream_key: [u.k], pk: [k], dist: UpstreamHashShard(u.k) }
+            └─StreamUnion { all: true }
+              ├─StreamExchange { dist: HashShard(t.a, t.b) }
+              │ └─StreamProject { exprs: [t.a, t.b, 1:Int32, null:Int32, t.k, 0:Int32] }
+              │   └─StreamTableScan { table: t, columns: [t.a, t.b, t.k], stream_scan_type: SnapshotBackfill, stream_key: [t.k], pk: [k], dist: UpstreamHashShard(t.k) }
+              └─StreamExchange { dist: HashShard(u.a, u.b) }
+                └─StreamProject { exprs: [u.a, u.b, null:Int32, 1:Int32, u.k, 1:Int32] }
+                  └─StreamTableScan { table: u, columns: [u.a, u.b, u.k], stream_scan_type: SnapshotBackfill, stream_key: [u.k], pk: [k], dist: UpstreamHashShard(u.k) }
 - name: except of two tables
   before:
   - setup
@@ -92,14 +91,13 @@
       └─StreamFilter { predicate: (count(1:Int32) > 0:Int64) AND (count(null:Int32) = 0:Int64) }
         └─StreamProject { exprs: [t.a, t.b, count(1:Int32), count(null:Int32)] }
           └─StreamHashAgg { group_key: [t.a, t.b], aggs: [count(1:Int32), count(null:Int32), count] }
-            └─StreamExchange { dist: HashShard(t.a, t.b) }
-              └─StreamUnion { all: true }
-                ├─StreamExchange { dist: HashShard(t.k, 0:Int32) }
-                │ └─StreamProject { exprs: [t.a, t.b, 1:Int32, null:Int32, t.k, 0:Int32] }
-                │   └─StreamTableScan { table: t, columns: [t.a, t.b, t.k], stream_scan_type: SnapshotBackfill, stream_key: [t.k], pk: [k], dist: UpstreamHashShard(t.k) }
-                └─StreamExchange { dist: HashShard(u.k, 1:Int32) }
-                  └─StreamProject { exprs: [u.a, u.b, null:Int32, 1:Int32, u.k, 1:Int32] }
-                    └─StreamTableScan { table: u, columns: [u.a, u.b, u.k], stream_scan_type: SnapshotBackfill, stream_key: [u.k], pk: [k], dist: UpstreamHashShard(u.k) }
+            └─StreamUnion { all: true }
+              ├─StreamExchange { dist: HashShard(t.a, t.b) }
+              │ └─StreamProject { exprs: [t.a, t.b, 1:Int32, null:Int32, t.k, 0:Int32] }
+              │   └─StreamTableScan { table: t, columns: [t.a, t.b, t.k], stream_scan_type: SnapshotBackfill, stream_key: [t.k], pk: [k], dist: UpstreamHashShard(t.k) }
+              └─StreamExchange { dist: HashShard(u.a, u.b) }
+                └─StreamProject { exprs: [u.a, u.b, null:Int32, 1:Int32, u.k, 1:Int32] }
+                  └─StreamTableScan { table: u, columns: [u.a, u.b, u.k], stream_scan_type: SnapshotBackfill, stream_key: [u.k], pk: [k], dist: UpstreamHashShard(u.k) }
 - name: intersect of three inputs, one without a key
   before:
   - setup
@@ -127,17 +125,16 @@
       └─StreamFilter { predicate: (count(1:Int32) > 0:Int64) AND (count(null:Int32) > 0:Int64) AND (count(null:Int32) > 0:Int64) }
         └─StreamProject { exprs: [t.a, t.b, count(1:Int32), count(null:Int32), count(null:Int32)] }
           └─StreamHashAgg { group_key: [t.a, t.b], aggs: [count(1:Int32), count(null:Int32), count(null:Int32), count] }
-            └─StreamExchange { dist: HashShard(t.a, t.b) }
-              └─StreamUnion { all: true }
-                ├─StreamExchange { dist: HashShard(t.k, null:Serial, 0:Int32) }
-                │ └─StreamProject { exprs: [t.a, t.b, 1:Int32, null:Int32, null:Int32, t.k, null:Serial, 0:Int32] }
-                │   └─StreamTableScan { table: t, columns: [t.a, t.b, t.k], stream_scan_type: SnapshotBackfill, stream_key: [t.k], pk: [k], dist: UpstreamHashShard(t.k) }
-                ├─StreamExchange { dist: HashShard(u.k, null:Serial, 1:Int32) }
-                │ └─StreamProject { exprs: [u.a, u.b, null:Int32, 1:Int32, null:Int32, u.k, null:Serial, 1:Int32] }
-                │   └─StreamTableScan { table: u, columns: [u.a, u.b, u.k], stream_scan_type: SnapshotBackfill, stream_key: [u.k], pk: [k], dist: UpstreamHashShard(u.k) }
-                └─StreamExchange { dist: HashShard(null:Int32, w._row_id, 2:Int32) }
-                  └─StreamProject { exprs: [w.a, w.b, null:Int32, null:Int32, 1:Int32, null:Int32, w._row_id, 2:Int32] }
-                    └─StreamTableScan { table: w, columns: [w.a, w.b, w._row_id], stream_scan_type: SnapshotBackfill, stream_key: [w._row_id], pk: [_row_id], dist: UpstreamHashShard(w._row_id) }
+            └─StreamUnion { all: true }
+              ├─StreamExchange { dist: HashShard(t.a, t.b) }
+              │ └─StreamProject { exprs: [t.a, t.b, 1:Int32, null:Int32, null:Int32, t.k, null:Serial, 0:Int32] }
+              │   └─StreamTableScan { table: t, columns: [t.a, t.b, t.k], stream_scan_type: SnapshotBackfill, stream_key: [t.k], pk: [k], dist: UpstreamHashShard(t.k) }
+              ├─StreamExchange { dist: HashShard(u.a, u.b) }
+              │ └─StreamProject { exprs: [u.a, u.b, null:Int32, 1:Int32, null:Int32, u.k, null:Serial, 1:Int32] }
+              │   └─StreamTableScan { table: u, columns: [u.a, u.b, u.k], stream_scan_type: SnapshotBackfill, stream_key: [u.k], pk: [k], dist: UpstreamHashShard(u.k) }
+              └─StreamExchange { dist: HashShard(w.a, w.b) }
+                └─StreamProject { exprs: [w.a, w.b, null:Int32, null:Int32, 1:Int32, null:Int32, w._row_id, 2:Int32] }
+                  └─StreamTableScan { table: w, columns: [w.a, w.b, w._row_id], stream_scan_type: SnapshotBackfill, stream_key: [w._row_id], pk: [_row_id], dist: UpstreamHashShard(w._row_id) }
 - name: except of three inputs
   before:
   - setup
@@ -165,17 +162,16 @@
       └─StreamFilter { predicate: (count(1:Int32) > 0:Int64) AND (count(null:Int32) = 0:Int64) AND (count(null:Int32) = 0:Int64) }
         └─StreamProject { exprs: [t.a, t.b, count(1:Int32), count(null:Int32), count(null:Int32)] }
           └─StreamHashAgg { group_key: [t.a, t.b], aggs: [count(1:Int32), count(null:Int32), count(null:Int32), count] }
-            └─StreamExchange { dist: HashShard(t.a, t.b) }
-              └─StreamUnion { all: true }
-                ├─StreamExchange { dist: HashShard(t.k, null:Serial, 0:Int32) }
-                │ └─StreamProject { exprs: [t.a, t.b, 1:Int32, null:Int32, null:Int32, t.k, null:Serial, 0:Int32] }
-                │   └─StreamTableScan { table: t, columns: [t.a, t.b, t.k], stream_scan_type: SnapshotBackfill, stream_key: [t.k], pk: [k], dist: UpstreamHashShard(t.k) }
-                ├─StreamExchange { dist: HashShard(u.k, null:Serial, 1:Int32) }
-                │ └─StreamProject { exprs: [u.a, u.b, null:Int32, 1:Int32, null:Int32, u.k, null:Serial, 1:Int32] }
-                │   └─StreamTableScan { table: u, columns: [u.a, u.b, u.k], stream_scan_type: SnapshotBackfill, stream_key: [u.k], pk: [k], dist: UpstreamHashShard(u.k) }
-                └─StreamExchange { dist: HashShard(null:Int32, w._row_id, 2:Int32) }
-                  └─StreamProject { exprs: [w.a, w.b, null:Int32, null:Int32, 1:Int32, null:Int32, w._row_id, 2:Int32] }
-                    └─StreamTableScan { table: w, columns: [w.a, w.b, w._row_id], stream_scan_type: SnapshotBackfill, stream_key: [w._row_id], pk: [_row_id], dist: UpstreamHashShard(w._row_id) }
+            └─StreamUnion { all: true }
+              ├─StreamExchange { dist: HashShard(t.a, t.b) }
+              │ └─StreamProject { exprs: [t.a, t.b, 1:Int32, null:Int32, null:Int32, t.k, null:Serial, 0:Int32] }
+              │   └─StreamTableScan { table: t, columns: [t.a, t.b, t.k], stream_scan_type: SnapshotBackfill, stream_key: [t.k], pk: [k], dist: UpstreamHashShard(t.k) }
+              ├─StreamExchange { dist: HashShard(u.a, u.b) }
+              │ └─StreamProject { exprs: [u.a, u.b, null:Int32, 1:Int32, null:Int32, u.k, null:Serial, 1:Int32] }
+              │   └─StreamTableScan { table: u, columns: [u.a, u.b, u.k], stream_scan_type: SnapshotBackfill, stream_key: [u.k], pk: [k], dist: UpstreamHashShard(u.k) }
+              └─StreamExchange { dist: HashShard(w.a, w.b) }
+                └─StreamProject { exprs: [w.a, w.b, null:Int32, null:Int32, 1:Int32, null:Int32, w._row_id, 2:Int32] }
+                  └─StreamTableScan { table: w, columns: [w.a, w.b, w._row_id], stream_scan_type: SnapshotBackfill, stream_key: [w._row_id], pk: [_row_id], dist: UpstreamHashShard(w._row_id) }
 - name: except then intersect
   before:
   - setup
@@ -209,24 +205,22 @@
       └─StreamFilter { predicate: (count(1:Int32) > 0:Int64) AND (count(null:Int32) > 0:Int64) }
         └─StreamProject { exprs: [t.a, t.b, count(1:Int32), count(null:Int32)] }
           └─StreamHashAgg { group_key: [t.a, t.b], aggs: [count(1:Int32), count(null:Int32), count] }
-            └─StreamExchange { dist: HashShard(t.a, t.b) }
-              └─StreamUnion { all: true }
-                ├─StreamExchange { dist: HashShard(t.a, t.b, null:Serial, 0:Int32) }
-                │ └─StreamProject { exprs: [t.a, t.b, 1:Int32, null:Int32, null:Serial, t.a, t.b, 0:Int32] }
-                │   └─StreamFilter { predicate: (count(1:Int32) > 0:Int64) AND (count(null:Int32) = 0:Int64) }
-                │     └─StreamProject { exprs: [t.a, t.b, count(1:Int32), count(null:Int32)] }
-                │       └─StreamHashAgg { group_key: [t.a, t.b], aggs: [count(1:Int32), count(null:Int32), count] }
-                │         └─StreamExchange { dist: HashShard(t.a, t.b) }
-                │           └─StreamUnion { all: true }
-                │             ├─StreamExchange { dist: HashShard(t.k, 0:Int32) }
-                │             │ └─StreamProject { exprs: [t.a, t.b, 1:Int32, null:Int32, t.k, 0:Int32] }
-                │             │   └─StreamTableScan { table: t, columns: [t.a, t.b, t.k], stream_scan_type: SnapshotBackfill, stream_key: [t.k], pk: [k], dist: UpstreamHashShard(t.k) }
-                │             └─StreamExchange { dist: HashShard(u.k, 1:Int32) }
-                │               └─StreamProject { exprs: [u.a, u.b, null:Int32, 1:Int32, u.k, 1:Int32] }
-                │                 └─StreamTableScan { table: u, columns: [u.a, u.b, u.k], stream_scan_type: SnapshotBackfill, stream_key: [u.k], pk: [k], dist: UpstreamHashShard(u.k) }
-                └─StreamExchange { dist: HashShard(null:Int32, null:Varchar, w._row_id, 1:Int32) }
-                  └─StreamProject { exprs: [w.a, w.b, null:Int32, 1:Int32, w._row_id, null:Int32, null:Varchar, 1:Int32] }
-                    └─StreamTableScan { table: w, columns: [w.a, w.b, w._row_id], stream_scan_type: SnapshotBackfill, stream_key: [w._row_id], pk: [_row_id], dist: UpstreamHashShard(w._row_id) }
+            └─StreamUnion { all: true }
+              ├─StreamExchange { dist: HashShard(t.a, t.b) }
+              │ └─StreamProject { exprs: [t.a, t.b, 1:Int32, null:Int32, null:Serial, t.a, t.b, 0:Int32] }
+              │   └─StreamFilter { predicate: (count(1:Int32) > 0:Int64) AND (count(null:Int32) = 0:Int64) }
+              │     └─StreamProject { exprs: [t.a, t.b, count(1:Int32), count(null:Int32)] }
+              │       └─StreamHashAgg { group_key: [t.a, t.b], aggs: [count(1:Int32), count(null:Int32), count] }
+              │         └─StreamUnion { all: true }
+              │           ├─StreamExchange { dist: HashShard(t.a, t.b) }
+              │           │ └─StreamProject { exprs: [t.a, t.b, 1:Int32, null:Int32, t.k, 0:Int32] }
+              │           │   └─StreamTableScan { table: t, columns: [t.a, t.b, t.k], stream_scan_type: SnapshotBackfill, stream_key: [t.k], pk: [k], dist: UpstreamHashShard(t.k) }
+              │           └─StreamExchange { dist: HashShard(u.a, u.b) }
+              │             └─StreamProject { exprs: [u.a, u.b, null:Int32, 1:Int32, u.k, 1:Int32] }
+              │               └─StreamTableScan { table: u, columns: [u.a, u.b, u.k], stream_scan_type: SnapshotBackfill, stream_key: [u.k], pk: [k], dist: UpstreamHashShard(u.k) }
+              └─StreamExchange { dist: HashShard(w.a, w.b) }
+                └─StreamProject { exprs: [w.a, w.b, null:Int32, 1:Int32, w._row_id, null:Int32, null:Varchar, 1:Int32] }
+                  └─StreamTableScan { table: w, columns: [w.a, w.b, w._row_id], stream_scan_type: SnapshotBackfill, stream_key: [w._row_id], pk: [_row_id], dist: UpstreamHashShard(w._row_id) }
 - name: intersect in an IN subquery
   before:
   - setup
@@ -236,7 +230,8 @@
     BatchExchange { order: [], dist: Single }
     └─BatchHashJoin { type: LeftSemi, predicate: x.a = t.a, output: [x.id] }
       ├─BatchExchange { order: [], dist: HashShard(x.a) }
-      │ └─BatchScan { table: x, columns: [x.id, x.a], distribution: UpstreamHashShard(x.id) }
+      │ └─BatchFilter { predicate: IsNotNull(x.a) }
+      │   └─BatchScan { table: x, columns: [x.id, x.a], distribution: UpstreamHashShard(x.id) }
       └─BatchProject { exprs: [t.a] }
         └─BatchFilter { predicate: (count(1:Int32) > 0:Int64) AND (count(null:Int32) > 0:Int64) }
           └─BatchHashAgg { group_key: [t.a], aggs: [count(1:Int32), count(null:Int32)] }
@@ -244,10 +239,12 @@
               └─BatchUnion { all: true }
                 ├─BatchExchange { order: [], dist: Single }
                 │ └─BatchProject { exprs: [t.a, 1:Int32, null:Int32] }
-                │   └─BatchScan { table: t, columns: [t.a], distribution: SomeShard }
+                │   └─BatchFilter { predicate: IsNotNull(t.a) }
+                │     └─BatchScan { table: t, columns: [t.a], distribution: SomeShard }
                 └─BatchExchange { order: [], dist: Single }
                   └─BatchProject { exprs: [u.a, null:Int32, 1:Int32] }
-                    └─BatchScan { table: u, columns: [u.a], distribution: SomeShard }
+                    └─BatchFilter { predicate: IsNotNull(u.a) }
+                      └─BatchScan { table: u, columns: [u.a], distribution: SomeShard }
   stream_plan: |-
     StreamMaterialize { columns: [id, x.a(hidden)], stream_key: [id, x.a], pk_columns: [id, x.a], pk_conflict: NoCheck }
     └─StreamExchange { dist: HashShard(x.id, x.a) }
@@ -258,14 +255,13 @@
           └─StreamFilter { predicate: (count(1:Int32) > 0:Int64) AND (count(null:Int32) > 0:Int64) }
             └─StreamProject { exprs: [t.a, count(1:Int32), count(null:Int32)] }
               └─StreamHashAgg { group_key: [t.a], aggs: [count(1:Int32), count(null:Int32), count] }
-                └─StreamExchange { dist: HashShard(t.a) }
-                  └─StreamUnion { all: true }
-                    ├─StreamExchange { dist: HashShard(t.k, 0:Int32) }
-                    │ └─StreamProject { exprs: [t.a, 1:Int32, null:Int32, t.k, 0:Int32] }
-                    │   └─StreamTableScan { table: t, columns: [t.a, t.k], stream_scan_type: SnapshotBackfill, stream_key: [t.k], pk: [k], dist: UpstreamHashShard(t.k) }
-                    └─StreamExchange { dist: HashShard(u.k, 1:Int32) }
-                      └─StreamProject { exprs: [u.a, null:Int32, 1:Int32, u.k, 1:Int32] }
-                        └─StreamTableScan { table: u, columns: [u.a, u.k], stream_scan_type: SnapshotBackfill, stream_key: [u.k], pk: [k], dist: UpstreamHashShard(u.k) }
+                └─StreamUnion { all: true }
+                  ├─StreamExchange { dist: HashShard(t.a) }
+                  │ └─StreamProject { exprs: [t.a, 1:Int32, null:Int32, t.k, 0:Int32] }
+                  │   └─StreamTableScan { table: t, columns: [t.a, t.k], stream_scan_type: SnapshotBackfill, stream_key: [t.k], pk: [k], dist: UpstreamHashShard(t.k) }
+                  └─StreamExchange { dist: HashShard(u.a) }
+                    └─StreamProject { exprs: [u.a, null:Int32, 1:Int32, u.k, 1:Int32] }
+                      └─StreamTableScan { table: u, columns: [u.a, u.k], stream_scan_type: SnapshotBackfill, stream_key: [u.k], pk: [k], dist: UpstreamHashShard(u.k) }
 - name: intersect of expressions
   before:
   - setup
@@ -290,14 +286,13 @@
       └─StreamFilter { predicate: (count(1:Int32) > 0:Int64) AND (count(null:Int32) > 0:Int64) }
         └─StreamProject { exprs: [$expr1, $expr2, count(1:Int32), count(null:Int32)] }
           └─StreamHashAgg { group_key: [$expr1, $expr2], aggs: [count(1:Int32), count(null:Int32), count] }
-            └─StreamExchange { dist: HashShard($expr1, $expr2) }
-              └─StreamUnion { all: true }
-                ├─StreamExchange { dist: HashShard(t.k, 0:Int32) }
-                │ └─StreamProject { exprs: [(t.a + 1:Int32) as $expr1, Upper(t.b) as $expr2, 1:Int32, null:Int32, t.k, 0:Int32] }
-                │   └─StreamTableScan { table: t, columns: [t.a, t.b, t.k], stream_scan_type: SnapshotBackfill, stream_key: [t.k], pk: [k], dist: UpstreamHashShard(t.k) }
-                └─StreamExchange { dist: HashShard(u.k, 1:Int32) }
-                  └─StreamProject { exprs: [u.a, u.b, null:Int32, 1:Int32, u.k, 1:Int32] }
-                    └─StreamTableScan { table: u, columns: [u.a, u.b, u.k], stream_scan_type: SnapshotBackfill, stream_key: [u.k], pk: [k], dist: UpstreamHashShard(u.k) }
+            └─StreamUnion { all: true }
+              ├─StreamExchange { dist: HashShard($expr1, $expr2) }
+              │ └─StreamProject { exprs: [(t.a + 1:Int32) as $expr1, Upper(t.b) as $expr2, 1:Int32, null:Int32, t.k, 0:Int32] }
+              │   └─StreamTableScan { table: t, columns: [t.a, t.b, t.k], stream_scan_type: SnapshotBackfill, stream_key: [t.k], pk: [k], dist: UpstreamHashShard(t.k) }
+              └─StreamExchange { dist: HashShard(u.a, u.b) }
+                └─StreamProject { exprs: [u.a, u.b, null:Int32, 1:Int32, u.k, 1:Int32] }
+                  └─StreamTableScan { table: u, columns: [u.a, u.b, u.k], stream_scan_type: SnapshotBackfill, stream_key: [u.k], pk: [k], dist: UpstreamHashShard(u.k) }
 - name: a numeric column - equal values may differ
   before:
   - setup
@@ -361,46 +356,19 @@
   - setup
   sql: |
     select 1 except (select 2 except select 1);
-  batch_plan: |-
-    BatchExchange { order: [], dist: Single }
-    └─BatchHashAgg { group_key: [1:Int32], aggs: [] }
-      └─BatchHashJoin { type: LeftAnti, predicate: 1:Int32 IS NOT DISTINCT FROM 2:Int32, output: all }
-        ├─BatchExchange { order: [], dist: HashShard(1:Int32) }
-        │ └─BatchValues { rows: [[1:Int32]] }
-        └─BatchHashAgg { group_key: [2:Int32], aggs: [] }
-          └─BatchHashJoin { type: LeftAnti, predicate: 2:Int32 IS NOT DISTINCT FROM 1:Int32, output: all }
-            ├─BatchExchange { order: [], dist: HashShard(2:Int32) }
-            │ └─BatchValues { rows: [[2:Int32]] }
-            └─BatchExchange { order: [], dist: HashShard(1:Int32) }
-              └─BatchValues { rows: [[1:Int32]] }
+  batch_plan: 'BatchValues { rows: [[1:Int32]] }'
   stream_plan: |-
-    StreamMaterialize { columns: [?column?, _row_id(hidden)], stream_key: [_row_id], pk_columns: [_row_id], pk_conflict: NoCheck }
-    └─StreamValues { rows: [[1:Int32, 0:Int64]] }
+    StreamMaterialize { columns: [?column?], stream_key: [?column?], pk_columns: [?column?], pk_conflict: NoCheck }
+    └─StreamProject { exprs: [1:Int32] }
+      └─StreamAppendOnlyDedup { dedup_cols: [1:Int32] }
+        └─StreamExchange { dist: HashShard(1:Int32) }
+          └─StreamValues { rows: [[1:Int32, 0:Int64]] }
 - name: stacked intersect of constant rows only
   before:
   - setup
   sql: |
     select 1 intersect select 2 intersect select 3 intersect select 4 intersect select 5 intersect select 5;
-  batch_plan: |-
-    BatchExchange { order: [], dist: Single }
-    └─BatchHashAgg { group_key: [1:Int32], aggs: [] }
-      └─BatchHashJoin { type: LeftSemi, predicate: 1:Int32 IS NOT DISTINCT FROM 5:Int32, output: all }
-        ├─BatchHashJoin { type: LeftSemi, predicate: 1:Int32 IS NOT DISTINCT FROM 5:Int32, output: all }
-        │ ├─BatchHashJoin { type: LeftSemi, predicate: 1:Int32 IS NOT DISTINCT FROM 4:Int32, output: all }
-        │ │ ├─BatchHashJoin { type: LeftSemi, predicate: 1:Int32 IS NOT DISTINCT FROM 3:Int32, output: all }
-        │ │ │ ├─BatchHashJoin { type: LeftSemi, predicate: 1:Int32 IS NOT DISTINCT FROM 2:Int32, output: all }
-        │ │ │ │ ├─BatchExchange { order: [], dist: HashShard(1:Int32) }
-        │ │ │ │ │ └─BatchValues { rows: [[1:Int32]] }
-        │ │ │ │ └─BatchExchange { order: [], dist: HashShard(2:Int32) }
-        │ │ │ │   └─BatchValues { rows: [[2:Int32]] }
-        │ │ │ └─BatchExchange { order: [], dist: HashShard(3:Int32) }
-        │ │ │   └─BatchValues { rows: [[3:Int32]] }
-        │ │ └─BatchExchange { order: [], dist: HashShard(4:Int32) }
-        │ │   └─BatchValues { rows: [[4:Int32]] }
-        │ └─BatchExchange { order: [], dist: HashShard(5:Int32) }
-        │   └─BatchValues { rows: [[5:Int32]] }
-        └─BatchExchange { order: [], dist: HashShard(5:Int32) }
-          └─BatchValues { rows: [[5:Int32]] }
+  batch_plan: 'BatchValues { rows: [] }'
   stream_plan: |-
     StreamMaterialize { columns: [?column?, _row_id(hidden)], stream_key: [_row_id], pk_columns: [_row_id], pk_conflict: NoCheck }
     └─StreamValues { rows: [] }
@@ -409,26 +377,7 @@
   - setup
   sql: |
     select 1 except select 2 except select 3 except select 4 except select 5 except select 5;
-  batch_plan: |-
-    BatchExchange { order: [], dist: Single }
-    └─BatchHashAgg { group_key: [1:Int32], aggs: [] }
-      └─BatchHashJoin { type: LeftAnti, predicate: 1:Int32 IS NOT DISTINCT FROM 5:Int32, output: all }
-        ├─BatchHashJoin { type: LeftAnti, predicate: 1:Int32 IS NOT DISTINCT FROM 5:Int32, output: all }
-        │ ├─BatchHashJoin { type: LeftAnti, predicate: 1:Int32 IS NOT DISTINCT FROM 4:Int32, output: all }
-        │ │ ├─BatchHashJoin { type: LeftAnti, predicate: 1:Int32 IS NOT DISTINCT FROM 3:Int32, output: all }
-        │ │ │ ├─BatchHashJoin { type: LeftAnti, predicate: 1:Int32 IS NOT DISTINCT FROM 2:Int32, output: all }
-        │ │ │ │ ├─BatchExchange { order: [], dist: HashShard(1:Int32) }
-        │ │ │ │ │ └─BatchValues { rows: [[1:Int32]] }
-        │ │ │ │ └─BatchExchange { order: [], dist: HashShard(2:Int32) }
-        │ │ │ │   └─BatchValues { rows: [[2:Int32]] }
-        │ │ │ └─BatchExchange { order: [], dist: HashShard(3:Int32) }
-        │ │ │   └─BatchValues { rows: [[3:Int32]] }
-        │ │ └─BatchExchange { order: [], dist: HashShard(4:Int32) }
-        │ │   └─BatchValues { rows: [[4:Int32]] }
-        │ └─BatchExchange { order: [], dist: HashShard(5:Int32) }
-        │   └─BatchValues { rows: [[5:Int32]] }
-        └─BatchExchange { order: [], dist: HashShard(5:Int32) }
-          └─BatchValues { rows: [[5:Int32]] }
+  batch_plan: 'BatchValues { rows: [[1:Int32]] }'
 - name: except of a table and constant rows is rewritten
   before:
   - setup
@@ -451,11 +400,10 @@
       └─StreamFilter { predicate: (count(1:Int32) > 0:Int64) AND (count(null:Int32) = 0:Int64) }
         └─StreamProject { exprs: [t.a, count(1:Int32), count(null:Int32)] }
           └─StreamHashAgg { group_key: [t.a], aggs: [count(1:Int32), count(null:Int32), count] }
-            └─StreamExchange { dist: HashShard(t.a) }
-              └─StreamUnion { all: true }
-                ├─StreamExchange { dist: HashShard(t.k, null:Int64, 0:Int32) }
-                │ └─StreamProject { exprs: [t.a, 1:Int32, null:Int32, t.k, null:Int64, 0:Int32] }
-                │   └─StreamTableScan { table: t, columns: [t.a, t.k], stream_scan_type: SnapshotBackfill, stream_key: [t.k], pk: [k], dist: UpstreamHashShard(t.k) }
-                └─StreamExchange { dist: HashShard(null:Int32, _row_id, 1:Int32) }
-                  └─StreamProject { exprs: [1:Int32, null:Int32, 1:Int32, null:Int32, _row_id, 1:Int32] }
-                    └─StreamValues { rows: [[1:Int32, 0:Int64]] }
+            └─StreamUnion { all: true }
+              ├─StreamExchange { dist: HashShard(t.a) }
+              │ └─StreamProject { exprs: [t.a, 1:Int32, null:Int32, t.k, null:Int64, 0:Int32] }
+              │   └─StreamTableScan { table: t, columns: [t.a, t.k], stream_scan_type: SnapshotBackfill, stream_key: [t.k], pk: [k], dist: UpstreamHashShard(t.k) }
+              └─StreamExchange { dist: HashShard(1:Int32) }
+                └─StreamProject { exprs: [1:Int32, null:Int32, 1:Int32, null:Int32, _row_id, 1:Int32] }
+                  └─StreamValues { rows: [[1:Int32, 0:Int64]] }

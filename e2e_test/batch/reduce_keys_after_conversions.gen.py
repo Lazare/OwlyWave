@@ -113,6 +113,7 @@ CASES = [
 ]
 
 BASE = ['batch_simplify_column_facts', 'batch_simplify_on_unique_key', 'batch_merge_repeated_lookups',
+        'batch_rewrite_lag_duplicates']
 PASS2 = 'batch_reduce_keys_after_conversions'
 TOPN = 'batch_over_window_to_topn'
 ALL_VARS = BASE + [PASS2, TOPN]

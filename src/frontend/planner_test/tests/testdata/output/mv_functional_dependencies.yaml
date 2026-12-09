@@ -2,6 +2,10 @@
 - id: setup_off
   sql: |
     set streaming_simplify_on_unique_key = true;
+    set batch_simplify_on_unique_key = true;
+    set streaming_reduce_group_keys = true;
+    set batch_reduce_group_keys = true;
+    set streaming_preserve_mv_key = false;
     set streaming_extended_unique_keys = true;
     set batch_extended_unique_keys = true;
     create table t (id int primary key, g int, name varchar, v int);
@@ -9,9 +13,14 @@
     create materialized view td as select t.id, t.g, d.label, t.v from t left join d on t.g = d.g;
     create materialized view tg as select g, count(*) as n, max(v) as mv from t group by g;
     create materialized view tn as select g, count(*) as n from t where g is not null group by g;
+    set streaming_full_outer_join_keys = true;
 - id: setup
   sql: |
     set streaming_simplify_on_unique_key = true;
+    set batch_simplify_on_unique_key = true;
+    set streaming_reduce_group_keys = true;
+    set batch_reduce_group_keys = true;
+    set streaming_preserve_mv_key = false;
     set streaming_extended_unique_keys = true;
     set batch_extended_unique_keys = true;
     set streaming_mv_functional_dependencies = true;
@@ -21,6 +30,7 @@
     create materialized view td as select t.id, t.g, d.label, t.v from t left join d on t.g = d.g;
     create materialized view tg as select g, count(*) as n, max(v) as mv from t group by g;
     create materialized view tn as select g, count(*) as n from t where g is not null group by g;
+    set streaming_full_outer_join_keys = true;
 - name: a dependency of the view reduces a group key
   before:
   - setup
@@ -32,9 +42,9 @@
       └─BatchExchange { order: [], dist: HashShard(td.g) }
         └─BatchScan { table: td, columns: [td.g, td.label], distribution: SomeShard }
   stream_plan: |-
-    StreamMaterialize { columns: [g, label, n], stream_key: [g, label], pk_columns: [g, label], pk_conflict: NoCheck }
-    └─StreamHashAgg { group_key: [td.g, td.label], aggs: [count] }
-      └─StreamExchange { dist: HashShard(td.g, td.label) }
+    StreamMaterialize { columns: [g, label, n], stream_key: [g], pk_columns: [g], pk_conflict: NoCheck }
+    └─StreamHashAgg { group_key: [td.g], aggs: [internal_last_seen_value(td.label), count] }
+      └─StreamExchange { dist: HashShard(td.g) }
         └─StreamTableScan { table: td, columns: [td.g, td.label, td.id], stream_scan_type: SnapshotBackfill, stream_key: [td.id, td.g], pk: [id, g], dist: UpstreamHashShard(td.id, td.g) }
 - name: off - a dependency of the view reduces a group key
   before:
@@ -52,10 +62,10 @@
   sql: |
     select distinct g, label from td;
   stream_plan: |-
-    StreamMaterialize { columns: [g, label], stream_key: [g, label], pk_columns: [g, label], pk_conflict: NoCheck }
-    └─StreamProject { exprs: [td.g, td.label], noop_update_hint: true }
-      └─StreamHashAgg { group_key: [td.g, td.label], aggs: [count] }
-        └─StreamExchange { dist: HashShard(td.g, td.label) }
+    StreamMaterialize { columns: [g, label], stream_key: [g], pk_columns: [g], pk_conflict: NoCheck }
+    └─StreamProject { exprs: [td.g, internal_last_seen_value(td.label)] }
+      └─StreamHashAgg { group_key: [td.g], aggs: [internal_last_seen_value(td.label), count] }
+        └─StreamExchange { dist: HashShard(td.g) }
           └─StreamTableScan { table: td, columns: [td.g, td.label, td.id], stream_scan_type: SnapshotBackfill, stream_key: [td.id, td.g], pk: [id, g], dist: UpstreamHashShard(td.id, td.g) }
 - name: min of a determined column
   before:
@@ -64,8 +74,8 @@
     select g, min(label) as label, sum(v) as v from td group by g;
   stream_plan: |-
     StreamMaterialize { columns: [g, label, v], stream_key: [g], pk_columns: [g], pk_conflict: NoCheck }
-    └─StreamProject { exprs: [td.g, min(td.label), Case((count(td.v) = 0:Int64), null:Int64, sum(td.v)) as $expr1] }
-      └─StreamHashAgg { group_key: [td.g], aggs: [min(td.label), sum(td.v), count(td.v), count] }
+    └─StreamProject { exprs: [td.g, internal_last_seen_value(td.label), Case((count(td.v) = 0:Int64), null:Int64, sum(td.v)) as $expr1] }
+      └─StreamHashAgg { group_key: [td.g], aggs: [internal_last_seen_value(td.label), sum(td.v), count(td.v), count] }
         └─StreamExchange { dist: HashShard(td.g) }
           └─StreamTableScan { table: td, columns: [td.g, td.label, td.v, td.id], stream_scan_type: SnapshotBackfill, stream_key: [td.id, td.g], pk: [id, g], dist: UpstreamHashShard(td.id, td.g) }
 - name: kept - the determining column is not read
@@ -96,16 +106,14 @@
     from tn a full join tg b on a.g = b.g group by coalesce(a.g, b.g);
   stream_plan: |-
     StreamMaterialize { columns: [g, an, bn], stream_key: [g], pk_columns: [g], pk_conflict: NoCheck }
-    └─StreamProject { exprs: [$expr1, max(tn.n), max(tg.n)] }
-      └─StreamHashAgg { group_key: [$expr1], aggs: [max(tn.n), max(tg.n), count] }
-        └─StreamExchange { dist: HashShard($expr1) }
-          └─StreamProject { exprs: [Coalesce(tn.g, tg.g) as $expr1, tn.n, tg.n, tn.g, tg.g] }
-            └─StreamFilter { predicate: (IsNotNull(tn.g) OR IsNotNull(tg.g)) }
-              └─StreamHashJoin { type: FullOuter, predicate: tn.g = tg.g, output: all }
-                ├─StreamExchange { dist: HashShard(tn.g) }
-                │ └─StreamTableScan { table: tn, columns: [tn.g, tn.n], stream_scan_type: SnapshotBackfill, stream_key: [tn.g], pk: [g], dist: UpstreamHashShard(tn.g) }
-                └─StreamExchange { dist: HashShard(tg.g) }
-                  └─StreamTableScan { table: tg, columns: [tg.g, tg.n], stream_scan_type: SnapshotBackfill, stream_key: [tg.g], pk: [g], dist: UpstreamHashShard(tg.g) }
+    └─StreamExchange { dist: HashShard($expr1) }
+      └─StreamProject { exprs: [Coalesce(tn.g, tg.g) as $expr1, tn.n, tg.n] }
+        └─StreamFilter { predicate: (IsNotNull(tn.g) OR IsNotNull(tg.g)) }
+          └─StreamHashJoin { type: FullOuter, predicate: tn.g = tg.g, output: all }
+            ├─StreamExchange { dist: HashShard(tn.g) }
+            │ └─StreamTableScan { table: tn, columns: [tn.g, tn.n], stream_scan_type: SnapshotBackfill, stream_key: [tn.g], pk: [g], dist: UpstreamHashShard(tn.g) }
+            └─StreamExchange { dist: HashShard(tg.g) }
+              └─StreamTableScan { table: tg, columns: [tg.g, tg.n], stream_scan_type: SnapshotBackfill, stream_key: [tg.g], pk: [g], dist: UpstreamHashShard(tg.g) }
 - name: off - full outer join of two views on a column that is never null in one of them
   before:
   - setup_off

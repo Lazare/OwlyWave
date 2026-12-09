@@ -51,7 +51,8 @@
       └─BatchProject { exprs: [min(t.seen_at), t.ref] }
         └─BatchHashAgg { group_key: [t.ref], aggs: [min(t.seen_at)] }
           └─BatchExchange { order: [], dist: HashShard(t.ref) }
-            └─BatchScan { table: t, columns: [t.ref, t.seen_at], distribution: SomeShard }
+            └─BatchFilter { predicate: IsNotNull(t.ref) }
+              └─BatchScan { table: t, columns: [t.ref, t.seen_at], distribution: SomeShard }
   stream_plan: |-
     StreamMaterialize { columns: [id, m, $expr1(hidden), t.ref(hidden)], stream_key: [id, $expr1], pk_columns: [id, $expr1], pk_conflict: NoCheck }
     └─StreamExchange { dist: HashShard(o.id, $expr1) }
@@ -74,13 +75,14 @@
       end as first_at
     from o cross join jsonb_array_elements(o.arr) with ordinality as e(v, ord);
   stream_plan: |-
-    StreamMaterialize { columns: [id, ord, first_at, _rw_projected_row_id(hidden), $expr2(hidden)], stream_key: [id, _rw_projected_row_id, $expr2], pk_columns: [id, _rw_projected_row_id, $expr2], pk_conflict: NoCheck }
-    └─StreamProject { exprs: [o.id, $expr1, Case((JsonbAccessStr(JsonbAccess(JsonbArrayElements($1), 'meta':Varchar), 'kind':Varchar) = 'deferred':Varchar), min(t.seen_at)) as $expr3, _rw_projected_row_id, $expr2] }
-      └─StreamHashJoin { type: LeftOuter, predicate: $expr2 = t.ref, output: [o.id, JsonbArrayElements($1), $expr1, min(t.seen_at), _rw_projected_row_id, $expr2, t.ref] }
-        ├─StreamExchange { dist: HashShard($expr2) }
-        │ └─StreamProject { exprs: [o.id, JsonbArrayElements($1), (_rw_projected_row_id + 1:Int64) as $expr1, JsonbAccessStr(JsonbAccess(JsonbArrayElements($1), 'meta':Varchar), 'key':Varchar) as $expr2, _rw_projected_row_id], noop_update_hint: true }
-        │   └─StreamProjectSet { select_list: [$0, JsonbArrayElements($1)] }
-        │     └─StreamTableScan { table: o, columns: [o.id, o.arr], stream_scan_type: SnapshotBackfill, stream_key: [o.id], pk: [id], dist: UpstreamHashShard(o.id) }
+    StreamMaterialize { columns: [id, ord, first_at, _rw_projected_row_id(hidden), $expr3(hidden)], stream_key: [id, _rw_projected_row_id, $expr3], pk_columns: [id, _rw_projected_row_id, $expr3], pk_conflict: NoCheck }
+    └─StreamProject { exprs: [o.id, $expr2, Case(($expr4 = 'deferred':Varchar), min(t.seen_at)) as $expr5, _rw_projected_row_id, $expr3] }
+      └─StreamHashJoin { type: LeftOuter, predicate: $expr3 = t.ref, output: [o.id, $expr2, min(t.seen_at), $expr4, _rw_projected_row_id, $expr3, t.ref] }
+        ├─StreamExchange { dist: HashShard($expr3) }
+        │ └─StreamProject { exprs: [o.id, (_rw_projected_row_id + 1:Int64) as $expr2, JsonbAccessStr($expr1, 'key':Varchar) as $expr3, JsonbAccessStr($expr1, 'kind':Varchar) as $expr4, _rw_projected_row_id], noop_update_hint: true }
+        │   └─StreamProject { exprs: [_rw_projected_row_id, o.id, JsonbArrayElements($1), JsonbAccess(JsonbArrayElements($1), 'meta':Varchar) as $expr1], noop_update_hint: true }
+        │     └─StreamProjectSet { select_list: [$0, JsonbArrayElements($1)] }
+        │       └─StreamTableScan { table: o, columns: [o.id, o.arr], stream_scan_type: SnapshotBackfill, stream_key: [o.id], pk: [id], dist: UpstreamHashShard(o.id) }
         └─StreamProject { exprs: [min(t.seen_at), t.ref] }
           └─StreamHashAgg { group_key: [t.ref], aggs: [min(t.seen_at), count] }
             └─StreamExchange { dist: HashShard(t.ref) }

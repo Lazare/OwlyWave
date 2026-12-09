@@ -19,7 +19,9 @@ import sys
 
 P = 'rjk_'
 VARS = ['streaming_reduce_join_stream_key', 'streaming_reduce_stream_key']
+BATCH_VARS = ['batch_extended_unique_keys', 'batch_simplify_on_unique_key']
 COMMON = [('streaming_parallelism', '4'), ('streaming_simplify_on_unique_key', 'true'),
+          ('streaming_preserve_mv_key', 'true'), ('streaming_merge_union_scans', 'true'),
           ('streaming_extended_unique_keys', 'true'), ('streaming_expand_branch_keys', 'true')]
 
 FUNCTIONS = [

@@ -27,11 +27,13 @@
                 ├─BatchExchange { order: [], dist: Single }
                 │ └─BatchHashAgg { group_key: [ea.k], aggs: [last_value(ea.doc order_by(ea.ts ASC)), max(ea.ts)] }
                 │   └─BatchExchange { order: [], dist: HashShard(ea.k) }
-                │     └─BatchScan { table: ea, columns: [ea.k, ea.ts, ea.doc], distribution: SomeShard }
+                │     └─BatchFilter { predicate: IsNotNull(ea.k) }
+                │       └─BatchScan { table: ea, columns: [ea.k, ea.ts, ea.doc], distribution: SomeShard }
                 └─BatchExchange { order: [], dist: Single }
                   └─BatchHashAgg { group_key: [eb.k], aggs: [last_value(eb.doc order_by(eb.ts ASC)), max(eb.ts)] }
                     └─BatchExchange { order: [], dist: HashShard(eb.k) }
-                      └─BatchScan { table: eb, columns: [eb.k, eb.ts, eb.doc], distribution: SomeShard }
+                      └─BatchFilter { predicate: IsNotNull(eb.k) }
+                        └─BatchScan { table: eb, columns: [eb.k, eb.ts, eb.doc], distribution: SomeShard }
 - name: top-n per group over a union of aggregations, below a join
   before:
   - tables
@@ -50,13 +52,15 @@
               │   └─BatchHashAgg { group_key: [ea.k], aggs: [last_value($expr1 order_by(ea.ts ASC)), max(ea.ts)] }
               │     └─BatchExchange { order: [], dist: HashShard(ea.k) }
               │       └─BatchProject { exprs: [ea.k, ea.ts, JsonbAccessStr(JsonbAccess(ea.doc, 'a':Varchar), 'b':Varchar) as $expr1] }
-              │         └─BatchScan { table: ea, columns: [ea.k, ea.ts, ea.doc], distribution: SomeShard }
+              │         └─BatchFilter { predicate: IsNotNull(ea.k) }
+              │           └─BatchScan { table: ea, columns: [ea.k, ea.ts, ea.doc], distribution: SomeShard }
               └─BatchExchange { order: [], dist: Single }
                 └─BatchProject { exprs: [eb.k, max(eb.ts), last_value($expr2 order_by(eb.ts ASC))] }
                   └─BatchHashAgg { group_key: [eb.k], aggs: [last_value($expr2 order_by(eb.ts ASC)), max(eb.ts)] }
                     └─BatchExchange { order: [], dist: HashShard(eb.k) }
                       └─BatchProject { exprs: [eb.k, eb.ts, JsonbAccessStr(JsonbAccess(eb.doc, 'a':Varchar), 'b':Varchar) as $expr2] }
-                        └─BatchScan { table: eb, columns: [eb.k, eb.ts, eb.doc], distribution: SomeShard }
+                        └─BatchFilter { predicate: IsNotNull(eb.k) }
+                          └─BatchScan { table: eb, columns: [eb.k, eb.ts, eb.doc], distribution: SomeShard }
 - name: top-n per group over a union of aggregations, several fields
   before:
   - tables
@@ -158,24 +162,20 @@
     select k, c from (select k, doc->>'c' as c, row_number() over (partition by k order by ts desc) as rn from vab) s where rn = 1;
   batch_plan: |-
     BatchExchange { order: [], dist: Single }
-    └─BatchProject { exprs: [ea.k, last_value($expr1 order_by(ea.ts ASC))] }
+    └─BatchProject { exprs: [ea.k, JsonbAccessStr(last_value(ea.doc order_by(ea.ts ASC)), 'c':Varchar) as $expr1] }
       └─BatchFilter { predicate: (row_number = 1:Int32) }
         └─BatchOverWindow { window_functions: [row_number() OVER(PARTITION BY ea.k ORDER BY max(ea.ts) DESC ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW)] }
           └─BatchExchange { order: [ea.k ASC, max(ea.ts) DESC], dist: HashShard(ea.k) }
             └─BatchSort { order: [ea.k ASC, max(ea.ts) DESC] }
               └─BatchUnion { all: true }
                 ├─BatchExchange { order: [], dist: Single }
-                │ └─BatchProject { exprs: [ea.k, max(ea.ts), last_value($expr1 order_by(ea.ts ASC))] }
-                │   └─BatchHashAgg { group_key: [ea.k], aggs: [last_value($expr1 order_by(ea.ts ASC)), max(ea.ts)] }
-                │     └─BatchExchange { order: [], dist: HashShard(ea.k) }
-                │       └─BatchProject { exprs: [ea.k, ea.ts, JsonbAccessStr(ea.doc, 'c':Varchar) as $expr1] }
-                │         └─BatchScan { table: ea, columns: [ea.k, ea.ts, ea.doc], distribution: SomeShard }
+                │ └─BatchHashAgg { group_key: [ea.k], aggs: [last_value(ea.doc order_by(ea.ts ASC)), max(ea.ts)] }
+                │   └─BatchExchange { order: [], dist: HashShard(ea.k) }
+                │     └─BatchScan { table: ea, columns: [ea.k, ea.ts, ea.doc], distribution: SomeShard }
                 └─BatchExchange { order: [], dist: Single }
-                  └─BatchProject { exprs: [eb.k, max(eb.ts), last_value($expr2 order_by(eb.ts ASC))] }
-                    └─BatchHashAgg { group_key: [eb.k], aggs: [last_value($expr2 order_by(eb.ts ASC)), max(eb.ts)] }
-                      └─BatchExchange { order: [], dist: HashShard(eb.k) }
-                        └─BatchProject { exprs: [eb.k, eb.ts, JsonbAccessStr(eb.doc, 'c':Varchar) as $expr2] }
-                          └─BatchScan { table: eb, columns: [eb.k, eb.ts, eb.doc], distribution: SomeShard }
+                  └─BatchHashAgg { group_key: [eb.k], aggs: [last_value(eb.doc order_by(eb.ts ASC)), max(eb.ts)] }
+                    └─BatchExchange { order: [], dist: HashShard(eb.k) }
+                      └─BatchScan { table: eb, columns: [eb.k, eb.ts, eb.doc], distribution: SomeShard }
 - name: window that is not a top-n
   before:
   - tables
@@ -269,3 +269,32 @@
                 └─BatchHashAgg { group_key: [eb.k], aggs: [last_value(eb.doc order_by(eb.ts ASC))] }
                   └─BatchExchange { order: [], dist: HashShard(eb.k) }
                     └─BatchScan { table: eb, columns: [eb.k, eb.ts, eb.doc], distribution: SomeShard }
+- name: with the join pushed below the group operators
+  before:
+  - tables
+  - setup
+  sql: |
+    set batch_push_join_below_group_ops = true;
+    select d.u, vu.doc->'a'->>'b' as x from vu join d on vu.k = d.u where d.state = 'open';
+  batch_plan: |-
+    BatchExchange { order: [], dist: Single }
+    └─BatchProject { exprs: [ea.k, last_value($expr1 order_by(ea.ts ASC))] }
+      └─BatchGroupTopN { order: [max(ea.ts) DESC], limit: 1, offset: 0, group_key: [ea.k] }
+        └─BatchExchange { order: [], dist: HashShard(ea.k) }
+          └─BatchUnion { all: true }
+            ├─BatchExchange { order: [], dist: Single }
+            │ └─BatchProject { exprs: [ea.k, max(ea.ts), ea.k, last_value($expr1 order_by(ea.ts ASC))] }
+            │   └─BatchHashAgg { group_key: [ea.k], aggs: [last_value($expr1 order_by(ea.ts ASC)), max(ea.ts)] }
+            │     └─BatchLookupJoin { type: Inner, predicate: ea.k = d.u AND (d.state = 'open':Varchar), output: [ea.k, ea.ts, $expr1], lookup table: d }
+            │       └─BatchExchange { order: [], dist: UpstreamHashShard(ea.k) }
+            │         └─BatchProject { exprs: [ea.k, ea.ts, JsonbAccessStr(JsonbAccess(ea.doc, 'a':Varchar), 'b':Varchar) as $expr1] }
+            │           └─BatchFilter { predicate: IsNotNull(ea.k) }
+            │             └─BatchScan { table: ea, columns: [ea.k, ea.ts, ea.doc], distribution: SomeShard }
+            └─BatchExchange { order: [], dist: Single }
+              └─BatchProject { exprs: [eb.k, max(eb.ts), eb.k, last_value($expr2 order_by(eb.ts ASC))] }
+                └─BatchHashAgg { group_key: [eb.k], aggs: [last_value($expr2 order_by(eb.ts ASC)), max(eb.ts)] }
+                  └─BatchLookupJoin { type: Inner, predicate: eb.k = d.u AND (d.state = 'open':Varchar), output: [eb.k, eb.ts, $expr2], lookup table: d }
+                    └─BatchExchange { order: [], dist: UpstreamHashShard(eb.k) }
+                      └─BatchProject { exprs: [eb.k, eb.ts, JsonbAccessStr(JsonbAccess(eb.doc, 'a':Varchar), 'b':Varchar) as $expr2] }
+                        └─BatchFilter { predicate: IsNotNull(eb.k) }
+                          └─BatchScan { table: eb, columns: [eb.k, eb.ts, eb.doc], distribution: SomeShard }
