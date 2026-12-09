@@ -360,6 +360,15 @@ pub struct SessionConfig {
 
     // planner/batch-spool-identical-subplans
     // planner/batch-limit-pushdown
+    // Rule `LimitUnionJoinPushDownRule`.
+    /// In a batch query, put a copy of a `LIMIT` (or of an `ORDER BY .. LIMIT`) into each branch of
+    /// a `UNION ALL` below it, and into the side of a left or right join that keeps all its rows
+    /// (a top-n only when it is ordered by columns of that side), with `LIMIT n + OFFSET` rows;
+    /// the limit itself stays above. Not through `UNION`, inner, semi, anti or full joins, nor
+    /// through a filter. Defaults to false.
+    #[parameter(default = false, flags = "SESSION_INIT")]
+    batch_push_down_limit: bool,
+
     // planner/batch-limit-over-distinct
     // planner/null-safe-equality-to-equality
     // planner/exists-subquery-simplification
