@@ -307,6 +307,15 @@ static STREAM_SHARE_UNION_SCANS: LazyLock<OptimizationStage> = LazyLock::new(|| 
 });
 
 // planner/status-ladder-case
+// Rule `StatusLadderCaseRule` (`streaming_status_ladder_case`, `batch_status_ladder_case`).
+static STATUS_LADDER_CASE: LazyLock<OptimizationStage> = LazyLock::new(|| {
+    OptimizationStage::new(
+        "Status Ladder Case",
+        vec![StatusLadderCaseRule::create()],
+        ApplyOrder::BottomUp,
+    )
+});
+
 // planner/set-operation-to-count
 // planner/set-operation-filter-merge
 // planner/reduce-group-keys
@@ -1046,6 +1055,23 @@ impl LogicalOptimizer {
         // planner/lateral-table-functions-and-key-self-joins
         // planner/group-key-star-joins
         // planner/status-ladder-case
+        // Rule `StatusLadderCaseRule`: under a status ladder, the branches that read the same
+        // relation become one branch that picks the best of them with a `CASE`. Before the merge
+        // of the union scans below, which would otherwise make one copy of each row per branch.
+        if ctx.session_ctx().config().streaming_status_ladder_case()
+            && !ctx.is_stream_prune_baseline()
+        {
+            let applied_before = ctx.total_rule_applied();
+            plan = plan.optimize_by_rules(&STATUS_LADDER_CASE)?;
+            let applied = ctx.total_rule_applied() - applied_before;
+            if applied > 0 {
+                ctx.add_stream_prune_rule_applied(applied);
+                plan = Self::predicate_pushdown(plan, explain_trace, &ctx);
+                plan = Self::column_pruning(plan, explain_trace, &ctx);
+                plan = plan.optimize_by_rules(&PROJECT_REMOVE)?;
+            }
+        }
+
         // planner/union-scans-merge-and-share
         // Rule `UnionScanMergeRule`: read once the table that several branches of a union read,
         // each with its own filter and projection. The filter that the single scan needs is then
@@ -1122,6 +1148,21 @@ impl LogicalOptimizer {
                 }
             }
             // planner/status-ladder-case
+            // Rule `StatusLadderCaseRule`, again: the branches of a status ladder whose copies of
+            // the same join or aggregation were merged above now read the same shared core, and
+            // become one branch that picks the best of them with a `CASE`.
+            if merged_copies > 0 && ctx.session_ctx().config().streaming_status_ladder_case() {
+                let applied_before = ctx.total_rule_applied();
+                plan = plan.optimize_by_rules(&STATUS_LADDER_CASE)?;
+                let applied = ctx.total_rule_applied() - applied_before;
+                if applied > 0 {
+                    // No predicate pushdown here: as after the widening, the plan is final but
+                    // for its columns.
+                    ctx.add_stream_prune_rule_applied(applied);
+                    plan = Self::column_pruning(plan, explain_trace, &ctx);
+                    plan = plan.optimize_by_rules(&PROJECT_REMOVE)?;
+                }
+            }
             // planner/shared-subplans-and-stacked-aggregations
             let (shared, new_shares) = share_identical_subplans(plan);
             plan = shared;
@@ -1313,6 +1354,17 @@ impl LogicalOptimizer {
         plan = plan.optimize_by_rules(&BATCH_PRUNE_EMPTY_RELATION)?;
 
         // planner/status-ladder-case
+        // Rule `StatusLadderCaseRule`: under a status ladder, the branches that read the same
+        // relation become one branch that picks the best of them with a `CASE`. On demand.
+        if ctx.session_ctx().config().batch_status_ladder_case() {
+            let applied_before = ctx.total_rule_applied();
+            plan = plan.optimize_by_rules(&STATUS_LADDER_CASE)?;
+            if ctx.total_rule_applied() != applied_before {
+                plan = Self::predicate_pushdown(plan, explain_trace, &ctx);
+                plan = Self::column_pruning(plan, explain_trace, &ctx);
+            }
+        }
+
         // planner/prune-null-union-branches
         // planner/reduce-group-keys
         // Materialize Iceberg intermediate scans after predicate pushdown and column pruning.
