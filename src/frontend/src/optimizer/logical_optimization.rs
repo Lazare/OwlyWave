@@ -866,6 +866,10 @@ impl LogicalOptimizer {
         };
 
         // planner/prune-unread-first-last-value
+        // Prune the aggregate calls that nobody reads before `UnifyFirstLastValueRule` packs the
+        // `first_value`/`last_value` calls into one row: a field of that row can no longer be
+        // pruned, so every packed column would be scanned and kept in the aggregation state.
+        plan = Self::column_pruning(plan, explain_trace, &ctx);
         // planner/narrow-value-aggregates
         plan = plan.optimize_by_rules(&SIMPLIFY_AGG)?;
 
@@ -1042,6 +1046,10 @@ impl LogicalOptimizer {
         plan = plan.optimize_by_rules(&CONVERT_DISTINCT_AGG_FOR_BATCH)?;
 
         // planner/prune-unread-first-last-value
+        // Prune the aggregate calls that nobody reads before `UnifyFirstLastValueRule` packs the
+        // `first_value`/`last_value` calls into one row: a field of that row can no longer be
+        // pruned, so every packed column would be scanned and kept in the aggregation state.
+        plan = Self::column_pruning(plan, explain_trace, &ctx);
         // planner/narrow-value-aggregates
         plan = plan.optimize_by_rules(&SIMPLIFY_AGG)?;
 
