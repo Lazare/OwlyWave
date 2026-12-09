@@ -25,6 +25,9 @@ pub use plan_node::{Explain, LogicalPlanRef, PlanRef};
 
 pub mod property;
 
+// Batch scans whose order no operator uses (`batch_scan_max_open_vnode_iterators`,
+// `batch_scan_adaptive_vnode_iterators`).
+mod batch_scan_order;
 mod delta_join_solver;
 mod heuristic_optimizer;
 mod plan_rewriter;
@@ -584,6 +587,20 @@ impl BatchPlanRoot {
             ApplyOrder::BottomUp,
         ))?;
 
+        // `batch_scan_max_open_vnode_iterators`, `batch_scan_adaptive_vnode_iterators`: the scans
+        // whose order no operator uses may read their vnodes in any order, a few at a time.
+        let read_vnodes_unordered = {
+            let ctx = plan.ctx();
+            let config = ctx.session_ctx().config();
+            config.batch_scan_max_open_vnode_iterators() > 0
+                || config.batch_scan_adaptive_vnode_iterators()
+        };
+        let plan = if read_vnodes_unordered {
+            batch_scan_order::mark_scans_with_unused_order(plan)
+        } else {
+            plan
+        };
+
         Ok(plan)
     }
 
@@ -623,6 +640,20 @@ impl BatchPlanRoot {
             vec![BatchPushLimitToScanRule::create()],
             ApplyOrder::BottomUp,
         ))?;
+
+        // `batch_scan_max_open_vnode_iterators`, `batch_scan_adaptive_vnode_iterators`: the scans
+        // whose order no operator uses may read their vnodes in any order, a few at a time.
+        let read_vnodes_unordered = {
+            let ctx = plan.ctx();
+            let config = ctx.session_ctx().config();
+            config.batch_scan_max_open_vnode_iterators() > 0
+                || config.batch_scan_adaptive_vnode_iterators()
+        };
+        let plan = if read_vnodes_unordered {
+            batch_scan_order::mark_scans_with_unused_order(plan)
+        } else {
+            plan
+        };
 
         Ok(plan)
     }

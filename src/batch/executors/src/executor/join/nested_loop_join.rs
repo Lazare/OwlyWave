@@ -22,7 +22,6 @@ use risingwave_common::row::{RowExt, repeat_n};
 use risingwave_common::types::{DataType, Datum};
 use risingwave_common::util::chunk_coalesce::DataChunkBuilder;
 use risingwave_common::util::iter_util::ZipEqDebug;
-use risingwave_common_estimate_size::EstimateSize;
 use risingwave_expr::expr::{BoxedExpression, build_from_prost as expr_build_from_prost};
 use risingwave_pb::batch_plan::plan_node::NodeBody;
 
@@ -31,7 +30,7 @@ use crate::executor::join::{JoinType, concatenate, convert_row_to_chunk};
 use crate::executor::{
     BoxedDataChunkStream, BoxedExecutor, BoxedExecutorBuilder, Executor, ExecutorBuilder,
 };
-use crate::task::ShutdownToken;
+use crate::task::{ExecutorMemory, ShutdownToken};
 
 /// Nested loop join executor.
 ///
@@ -63,6 +62,8 @@ pub struct NestedLoopJoinExecutor {
 
     /// Memory context used for recording memory usage of executor.
     mem_context: MemoryContext,
+    /// Where the recorded memory is taken from.
+    memory: ExecutorMemory,
 
     shutdown_rx: ShutdownToken,
 }
@@ -90,15 +91,19 @@ impl NestedLoopJoinExecutor {
         let mut chunk_builder = DataChunkBuilder::new(data_types, self.chunk_size);
 
         // Cache the outputs of left child
+        let mut memory = self.memory;
         let left: Vec<DataChunk> = {
             let mut ret = Vec::with_capacity(1024);
             #[for_await]
             for chunk in self.left_child.execute() {
                 let c = chunk?;
-                trace!("Estimated chunk size is {:?}", c.estimated_heap_size());
-                if !self.mem_context.add(c.estimated_heap_size() as i64) {
+                // A slice of an exchange is counted for its share of the shared columns.
+                trace!("Estimated chunk size is {:?}", c.kept_bytes());
+                if !self.mem_context.add(c.kept_bytes() as i64) {
                     Err(BatchError::OutOfMemory(self.mem_context.mem_limit()))?;
                 }
+                c.adopt_shared_memory();
+                memory.settle().await?;
                 ret.push(c);
             }
             ret
@@ -176,7 +181,7 @@ impl BoxedExecutorBuilder for NestedLoopJoinExecutor {
             .collect();
 
         let identity = source.plan_node().get_identity().clone();
-        let mem_context = source.context().create_executor_mem_context(&identity);
+        let mem_context = source.context().create_executor_memory(&identity);
 
         Ok(Box::new(NestedLoopJoinExecutor::new(
             join_expr,
@@ -201,9 +206,11 @@ impl NestedLoopJoinExecutor {
         right_child: BoxedExecutor,
         identity: String,
         chunk_size: usize,
-        mem_context: MemoryContext,
+        memory: impl Into<ExecutorMemory>,
         shutdown_rx: ShutdownToken,
     ) -> Self {
+        let memory = memory.into();
+        let mem_context = memory.meter();
         // TODO(Bowen): Merge this with derive schema in Logical Join (#790).
         let original_schema = match join_type {
             JoinType::LeftSemi | JoinType::LeftAnti => left_child.schema().clone(),
@@ -233,6 +240,7 @@ impl NestedLoopJoinExecutor {
             identity,
             chunk_size,
             mem_context,
+            memory,
             shutdown_rx,
         }
     }
