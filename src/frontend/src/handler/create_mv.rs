@@ -399,6 +399,8 @@ pub(crate) fn gen_create_mv_graph(
             // Rule `UnionScanShareRule`.
             || config.streaming_share_union_scans()
             // planner/status-ladder-case
+            // Rule `StatusLadderCaseRule`.
+            || config.streaming_status_ladder_case()
             // planner/null-join-keys
             // planner/narrow-value-aggregates
             // planner/null-safe-equality-to-equality
