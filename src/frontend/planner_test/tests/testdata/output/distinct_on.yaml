@@ -141,9 +141,11 @@
       └─BatchExchange { order: [], dist: HashShard(t1.a) }
         └─BatchHashJoin { type: Inner, predicate: t2.k = t1.k, output: all }
           ├─BatchExchange { order: [], dist: HashShard(t2.k) }
-          │ └─BatchScan { table: t2, columns: [t2.k], distribution: SomeShard }
+          │ └─BatchFilter { predicate: IsNotNull(t2.k) }
+          │   └─BatchScan { table: t2, columns: [t2.k], distribution: SomeShard }
           └─BatchExchange { order: [], dist: HashShard(t1.k) }
-            └─BatchScan { table: t1, columns: [t1.a, t1.b, t1.c, t1.k], distribution: SomeShard }
+            └─BatchFilter { predicate: IsNotNull(t1.k) }
+              └─BatchScan { table: t1, columns: [t1.a, t1.b, t1.c, t1.k], distribution: SomeShard }
 - sql: |
     create table t1(a int, b int, c int, k int);
     create table t2(k int);
@@ -154,9 +156,11 @@
       └─BatchExchange { order: [], dist: HashShard(t1.b) }
         └─BatchHashJoin { type: Inner, predicate: t2.k = t1.k, output: all }
           ├─BatchExchange { order: [], dist: HashShard(t2.k) }
-          │ └─BatchScan { table: t2, columns: [t2.k], distribution: SomeShard }
+          │ └─BatchFilter { predicate: IsNotNull(t2.k) }
+          │   └─BatchScan { table: t2, columns: [t2.k], distribution: SomeShard }
           └─BatchExchange { order: [], dist: HashShard(t1.k) }
-            └─BatchScan { table: t1, columns: [t1.a, t1.b, t1.c, t1.k], distribution: SomeShard }
+            └─BatchFilter { predicate: IsNotNull(t1.k) }
+              └─BatchScan { table: t1, columns: [t1.a, t1.b, t1.c, t1.k], distribution: SomeShard }
 - sql: |
     CREATE TABLE secret_one (
       field_one character varying,

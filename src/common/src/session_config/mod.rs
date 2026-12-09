@@ -795,6 +795,13 @@ pub struct SessionConfig {
     batch_inner_join_to_semi_join: bool,
 
     // planner/batch-join-keys-not-null
+    /// In a batch query, filter out below a join the rows whose column compared with `=` to the
+    /// other side is `NULL` (`c IS NOT NULL`, pushed into the scans), on the sides whose rows
+    /// without a match are not output: such rows are then neither read nor shuffled further.
+    /// Defaults to true.
+    #[parameter(default = true, flags = "SESSION_INIT")]
+    batch_join_keys_not_null: bool,
+
     // planner/batch-date-range-predicates
     // planner/batch-cost-based-join-ordering-and-cardinality-feedback
     /// In a batch query whose inner joins are ordered by cost (`batch_cost_based_join_ordering`),
