@@ -22,7 +22,7 @@
 //! They only justify rewrites whose result is the same at every barrier.
 
 use itertools::Itertools;
-use risingwave_common::types::Datum;
+use risingwave_common::types::{DataType, Datum};
 
 use crate::expr::{
     ArgShape, Expr, ExprImpl, ExprRewriter, ExprType, FunctionCall, InputRef, Literal,
@@ -336,7 +336,11 @@ pub fn expand_branches_unchecked(exprs: &[ExprImpl], input: &PlanRef) -> Option<
                 .rewrite_expr(expr.clone());
                 ResolveConstantCase.rewrite_expr(substituted)
             };
-            let conjunctions: Vec<ExprImpl> = conjuncts.iter().map(specialize).collect();
+            let mut conjunctions: Vec<ExprImpl> = conjuncts.iter().map(specialize).collect();
+            // A conditional copy is made for the rows whose condition column is `TRUE`.
+            if let Some(column) = expand.conditions().get(flag).copied().flatten() {
+                conjunctions.push(InputRef::new(column, DataType::Boolean).into());
+            }
             let filtered = if conjunctions.is_empty() {
                 input.clone()
             } else {

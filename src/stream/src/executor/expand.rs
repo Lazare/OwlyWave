@@ -12,20 +12,39 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-use risingwave_common::array::{Array, I64Array};
+use risingwave_common::array::{Array, ArrayImpl, BoolArray, I64Array};
+use risingwave_common::bitmap::Bitmap;
 
+use super::filter::{FilterExecutor, UpsertFilterExecutor};
 use crate::executor::prelude::*;
 
 pub struct ExpandExecutor {
     input: Executor,
     column_subsets: Vec<Vec<usize>>,
+    /// Fork: for each subset, an optional input column of type boolean: the copy of a row for
+    /// that subset is made only when the column is `TRUE` (empty: no subset has a condition).
+    conditions: Vec<Option<usize>>,
+    /// Whether the input is an upsert stream: a conditional copy is then filtered as the upsert
+    /// filter does.
+    upsert: bool,
 }
 
 impl ExpandExecutor {
     pub fn new(input: Executor, column_subsets: Vec<Vec<usize>>) -> Self {
+        Self::new_with_conditions(input, column_subsets, vec![], false)
+    }
+
+    pub fn new_with_conditions(
+        input: Executor,
+        column_subsets: Vec<Vec<usize>>,
+        conditions: Vec<Option<usize>>,
+        upsert: bool,
+    ) -> Self {
         Self {
             input,
             column_subsets,
+            conditions,
+            upsert,
         }
     }
 
@@ -40,14 +59,51 @@ impl ExpandExecutor {
                     continue;
                 }
             };
+            // The upsert filter makes every row of its output visible: the rows of an upsert
+            // stream that are not visible are dropped first.
+            let input = if self.upsert && self.conditions.iter().any(Option::is_some) {
+                input.compact_vis()
+            } else {
+                input
+            };
             for (i, subsets) in self.column_subsets.iter().enumerate() {
+                // A conditional copy: the rows whose condition is `TRUE`, the visible ones.
+                let condition = match self.conditions.get(i).copied().flatten() {
+                    Some(column) => {
+                        let ArrayImpl::Bool(values) = &**input.column_at(column) else {
+                            panic!("the condition of a subset is not a boolean column");
+                        };
+                        let kept = input.visibility() & &values.to_bitmap();
+                        if kept.count_ones() == 0 && !self.upsert {
+                            continue;
+                        }
+                        let len = kept.len();
+                        let kept = BoolArray::new(kept, Bitmap::ones(len));
+                        Some(Arc::new(ArrayImpl::Bool(kept)))
+                    }
+                    None => None,
+                };
                 let flags =
                     I64Array::from_iter(std::iter::repeat_n(i as i64, input.capacity())).into_ref();
                 let (mut columns, vis) = input.data_chunk().keep_columns(subsets).into_parts();
                 columns.extend(input.columns().iter().cloned());
                 columns.push(flags);
                 let chunk = StreamChunk::with_visibility(input.ops(), columns, vis);
-                yield Message::Chunk(chunk);
+                let chunk = match condition {
+                    // As a filter of the copies: a `U-`/`U+` pair of which one row only is kept
+                    // becomes a `-` or a `+`.
+                    Some(kept) => {
+                        if self.upsert {
+                            UpsertFilterExecutor::filter(chunk, kept)?
+                        } else {
+                            FilterExecutor::filter(chunk, kept)?
+                        }
+                    }
+                    None => Some(chunk),
+                };
+                if let Some(chunk) = chunk {
+                    yield Message::Chunk(chunk);
+                }
             }
         }
     }
@@ -57,6 +113,7 @@ impl Debug for ExpandExecutor {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("ExpandExecutor")
             .field("column_subsets", &self.column_subsets)
+            .field("conditions", &self.conditions)
             .finish()
     }
 }
@@ -122,6 +179,64 @@ mod tests {
                 + . 2 2 5 2 2 1 D
                 + . 6 3 6 6 3 1
                 - . 5 4 7 5 4 1"
+            )
+        );
+    }
+
+    #[tokio::test]
+    async fn test_expand_with_conditions() {
+        // Columns: a key, the condition of the first copy, the condition of the second copy.
+        let chunk = StreamChunk::from_pretty(
+            "  I B B
+            +  1 t f
+            +  2 . t
+            -  3 t t
+            U- 4 t f
+            U+ 4 f t
+            U- 5 t t
+            U+ 5 t .
+            +  6 t t D",
+        );
+        let source = MockSource::with_chunks(vec![chunk]).into_executor(
+            Schema::new(vec![
+                Field::unnamed(DataType::Int64),
+                Field::unnamed(DataType::Boolean),
+                Field::unnamed(DataType::Boolean),
+            ]),
+            StreamKey::new(),
+        );
+        let mut expand = ExpandExecutor::new_with_conditions(
+            source,
+            vec![vec![0], vec![0]],
+            vec![Some(1), Some(2)],
+            false,
+        )
+        .boxed()
+        .execute();
+
+        // The first copy: a `U-` whose `U+` is dropped becomes a `-`.
+        let chunk = expand.next().await.unwrap().unwrap().into_chunk().unwrap();
+        assert_eq!(
+            chunk.compact_vis(),
+            StreamChunk::from_pretty(
+                "  I B B I B B I
+                +  1 . . 1 t f 0
+                -  3 . . 3 t t 0
+                -  4 . . 4 t f 0
+                U- 5 . . 5 t t 0
+                U+ 5 . . 5 t . 0"
+            )
+        );
+        // The second copy: a `U+` whose `U-` is dropped becomes a `+`.
+        let chunk = expand.next().await.unwrap().unwrap().into_chunk().unwrap();
+        assert_eq!(
+            chunk.compact_vis(),
+            StreamChunk::from_pretty(
+                "  I B B I B B I
+                +  2 . . 2 . t 1
+                -  3 . . 3 t t 1
+                +  4 . . 4 f t 1
+                -  5 . . 5 t t 1"
             )
         );
     }

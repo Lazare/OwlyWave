@@ -51,9 +51,11 @@ user batch_inline_values_join
 user batch_inner_join_to_semi_join
 user batch_join_keys_not_null
 user batch_limit_distinct
+user batch_merge_disjoint_union_scans
 user batch_merge_repeated_lookups
 user batch_merge_set_operation_filters
 user batch_merge_union_scans
+user batch_merge_union_scans_conditional_copies
 user batch_mv_functional_dependencies
 user batch_narrow_value_aggregates
 user batch_narrow_values_through_filters
@@ -160,6 +162,7 @@ user streaming_enable_delta_join
 user streaming_enable_unaligned_join
 user streaming_exact_not_in_without_equality
 user streaming_exists_gate_dynamic_filter
+user streaming_expand_branch_column_key
 user streaming_expand_branch_keys
 user streaming_extended_unique_keys
 user streaming_factor_union_join
@@ -171,11 +174,13 @@ user streaming_group_key_star_joins
 user streaming_inline_values_join
 user streaming_join_encoding
 user streaming_max_parallelism
+user streaming_merge_disjoint_union_scans
 user streaming_merge_lookups_under_dedup
 user streaming_merge_repeated_lookups
 user streaming_merge_set_operation_filters
 user streaming_merge_stacked_aggregations
 user streaming_merge_union_scans
+user streaming_merge_union_scans_conditional_copies
 user streaming_mv_distribution_guard
 user streaming_mv_functional_dependencies
 user streaming_narrow_join_inputs
@@ -194,6 +199,7 @@ user streaming_parallelism_for_table
 user streaming_preserve_mv_key
 user streaming_project_expr_concurrency
 user streaming_project_expr_inflight_request_concurrency
+user streaming_project_set_element_key
 user streaming_prune_empty_relation
 user streaming_prune_null_union_branches
 user streaming_push_agg_below_join

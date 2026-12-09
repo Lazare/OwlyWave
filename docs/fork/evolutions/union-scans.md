@@ -63,6 +63,8 @@ Planner `stream_merge_union_scans.yaml`, `batch_plan_reduction_unnest.yaml`; dif
   scan.
 - The share adds one fragment per shared scan.
 - Not done: merging branches that each contain a join.
+- Disjoint branches without an `Expand`, copies only for the true filters, and keys without the
+  flag: [union branches read without useless copies](union-scans-without-copies.md).
 
 ## Upstream relation
 

@@ -312,7 +312,8 @@ fn rewrite_logical_plan_for_stream(
     locality_backfill_enabled: bool,
 ) -> Result<(LogicalPlanRef, ColIndexMapping)> {
     let (plan, out_col_change) = plan.logical_rewrite_for_stream(
-        &mut RewriteStreamContext::new_with_backfill_type(backfill_type, locality_backfill_enabled),
+        &mut RewriteStreamContext::new_with_backfill_type(backfill_type, locality_backfill_enabled)
+            .with_root(plan.id()),
     )?;
     if out_col_change.is_injective() {
         Ok((plan, out_col_change))

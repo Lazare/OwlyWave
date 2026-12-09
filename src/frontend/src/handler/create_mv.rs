@@ -444,6 +444,9 @@ pub(crate) fn gen_create_mv_graph(
             || config.streaming_narrow_join_inputs()
             // Rule `UnionScanMergeRule`.
             || config.streaming_merge_union_scans()
+            // Keys of the merged branches and of set-returning functions.
+            || config.streaming_expand_branch_column_key()
+            || config.streaming_project_set_element_key()
             || config.streaming_merge_stacked_aggregations()
             || config.streaming_share_identical_subplans()
             || config.streaming_unnest_lateral_functions()
