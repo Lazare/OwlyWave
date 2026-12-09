@@ -230,6 +230,9 @@ pub use always_false_filter_rule::*;
 // planner/inline-values-join
 // planner/restrictions-from-or-conditions
 // planner/or-join-to-union
+// Rule `OrJoinToUnionRule` (`batch_or_join_to_union`, `streaming_or_join_to_union`).
+mod or_join_to_union_rule;
+pub use or_join_to_union_rule::*;
 // planner/repeated-lookup-merge
 // planner/lookups-under-dedup
 // planner/transitive-predicates
@@ -415,6 +418,7 @@ macro_rules! for_all_rules {
             // planner/inline-values-join
             // planner/restrictions-from-or-conditions
             // planner/or-join-to-union
+            , { OrJoinToUnionRule }
             // planner/transitive-predicates
             // planner/aggregation-below-join
             , { BushyTreeJoinOrderingRule }
