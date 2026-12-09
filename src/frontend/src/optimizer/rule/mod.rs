@@ -218,6 +218,8 @@ pub use column_facts_simplify_rule::*;
 mod constant_row_join_rule;
 pub use constant_row_join_rule::*;
 // planner/union-join-factoring
+mod common_join_over_union_rule;
+pub use common_join_over_union_rule::*;
 // planner/subquery-unnesting
 // planner/null-safe-equality-to-equality
 // planner/exists-subquery-simplification
@@ -415,6 +417,7 @@ macro_rules! for_all_rules {
             , { RepeatedLookupMergeRule }
             // planner/lookups-under-dedup
             // planner/union-join-factoring
+            , { CommonJoinOverUnionRule }
             // planner/subquery-unnesting
             // planner/null-safe-equality-to-equality
             // planner/narrow-join-inputs
