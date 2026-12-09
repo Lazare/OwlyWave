@@ -465,6 +465,8 @@ pub(crate) fn gen_create_mv_graph(
             // Rule `OrJoinToUnionRule`.
             || config.streaming_or_join_to_union()
             // planner/transitive-predicates
+            // Rule `TransitivePredicateRule`.
+            || config.streaming_transitive_predicates()
             // planner/aggregation-below-join
             // Rule `AggJoinTransposeRule`.
             || config.streaming_push_agg_below_join()
