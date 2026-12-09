@@ -448,6 +448,7 @@ CDC_POSTGRES_SLT=(
   ./e2e_test/source_inline/cdc/postgres/postgres_native_engine.slt
   ./e2e_test/source_inline/cdc/postgres/postgres_native_engine_validate.slt
   ./e2e_test/source_inline/cdc/postgres/postgres_native_engine_primary_key_include.slt
+  ./e2e_test/source_inline/cdc/postgres/postgres_native_engine_switch_slot.slt
 )
 
 step_cdc_postgres() {
