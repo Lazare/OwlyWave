@@ -659,6 +659,102 @@ impl LogicalJoin {
         gated.broadcast_small_side().is_some().then_some(gated)
     }
 
+    /// Fork (`streaming_exists_gate_dynamic_filter`): this left semi or anti join of a streaming
+    /// job as a left semi join on the count of the rows of its right side, planned as a dynamic
+    /// filter, when its condition reads no column of the right side (an uncorrelated `[NOT]
+    /// EXISTS`, possibly with its correlation fixed to the same constant on both sides, see
+    /// `remove_constant_equalities`):
+    ///
+    /// - the left side gets a constant column `1::bigint`, the right side is replaced by
+    ///   `count(*)` (an aggregation without group key: always one row);
+    /// - `EXISTS` keeps the left rows with `1 <= count`, `NOT EXISTS` those with `1 > count`
+    ///   (`count = 0`);
+    /// - the rest of the condition of a semi join, which reads the left side only, filters the
+    ///   left side first (a left row matches exactly when it holds and the right side has rows).
+    ///   An anti join keeps a row whose condition does not hold even when the right side has
+    ///   rows: it is rewritten only without other condition.
+    ///
+    /// The dynamic filter copies the count to every actor of the left side, which keeps its
+    /// distribution, and keeps the left rows in its state: when the count crosses 1 it emits
+    /// (or retracts) every row kept, as the join on a gate did, and other changes of the count
+    /// select no row.
+    fn with_dynamic_filter_gate_for_stream(&self) -> Option<Self> {
+        use crate::optimizer::plan_node::LogicalProject;
+        use crate::optimizer::plan_node::generic::{Agg, PlanAggCall};
+
+        let ctx = self.ctx();
+        if !ctx
+            .session_ctx()
+            .config()
+            .streaming_exists_gate_dynamic_filter()
+            || ctx.is_stream_prune_baseline()
+            || !matches!(self.join_type(), JoinType::LeftSemi | JoinType::LeftAnti)
+            || self.should_be_temporal_join()
+            || self
+                .on()
+                .conjunctions
+                .iter()
+                .any(|cond| cond.count_nows() > 0)
+        {
+            return None;
+        }
+        let without_constants;
+        let join = if self.eq_indexes().is_empty() {
+            self
+        } else {
+            without_constants = crate::optimizer::rule::remove_constant_equalities(self)?;
+            if !without_constants.eq_indexes().is_empty() {
+                return None;
+            }
+            &without_constants
+        };
+        let left_len = join.left().schema().len();
+        let right_len = join.right().schema().len();
+        let reads_right = join
+            .on()
+            .collect_input_refs(left_len + right_len)
+            .ones()
+            .any(|column| column >= left_len);
+        if reads_right {
+            return None;
+        }
+        let (left, right, on, join_type, output_indices) = join.clone().decompose();
+        let left = if on.always_true() {
+            left
+        } else if join_type == JoinType::LeftSemi {
+            LogicalFilter::create(left, on)
+        } else {
+            return None;
+        };
+        let mut exprs: Vec<ExprImpl> = (0..left_len)
+            .map(|column| InputRef::new(column, left.schema()[column].data_type()).into())
+            .collect();
+        exprs.push(ExprImpl::literal_bigint(1));
+        let left: PlanRef = LogicalProject::new(left, exprs).into();
+        let count: PlanRef =
+            Agg::new(vec![PlanAggCall::count_star()], Vec::new().into(), right).into();
+        let comparison = if join_type == JoinType::LeftSemi {
+            ExprType::LessThanOrEqual
+        } else {
+            ExprType::GreaterThan
+        };
+        let on = Condition::with_expr(
+            crate::expr::FunctionCall::new_unchecked(
+                comparison,
+                vec![
+                    InputRef::new(left_len, DataType::Int64).into(),
+                    InputRef::new(left_len + 1, DataType::Int64).into(),
+                ],
+                DataType::Boolean,
+            )
+            .into(),
+        );
+        // The output of a semi or anti join holds columns of its left side, at their index.
+        let gated = Self::with_output_indices(left, count, JoinType::LeftSemi, on, output_indices);
+        gated.dynamic_filter_candidate(gated.on())?;
+        Some(gated)
+    }
+
     /// Fork (`streaming_allow_cross_join`): the notice sent when a join without equality is
     /// planned on a constant key (`self`, the keyed join): its state and the actors it runs in.
     fn warn_cross_join(&self, gated: bool) {
@@ -2297,6 +2393,11 @@ impl ToStream for LogicalJoin {
         &self,
         ctx: &mut RewriteStreamContext,
     ) -> Result<(PlanRef, ColIndexMapping)> {
+        // Fork (`streaming_exists_gate_dynamic_filter`): an uncorrelated semi or anti join tests
+        // the count of its right side with a dynamic filter, which keeps the left distribution.
+        if let Some(gated) = self.with_dynamic_filter_gate_for_stream() {
+            return gated.logical_rewrite_for_stream(ctx);
+        }
         // Fork (`streaming_allow_cross_join`): a join without equality is planned as the join on a
         // constant key that users write by hand (`ON 1 = 1`).
         if let Some(keyed) = self.with_constant_join_key_for_stream() {

@@ -580,6 +580,30 @@ pub struct SessionConfig {
     streaming_broadcast_small_join_side_max_estimated_rows: usize,
 
     // planner/sink-fragment-reduction
+    // `LogicalJoin::logical_rewrite_for_stream` (`streaming_exists_gate_dynamic_filter`).
+    /// In the plan of a new streaming job, test an uncorrelated `EXISTS` or `NOT EXISTS` (`WHERE
+    /// [NOT] EXISTS (SELECT ... FROM t)` without reference to the outer row, or whose correlation
+    /// is fixed to the same constant on both sides) with a dynamic filter on the count of the rows
+    /// of `t` (`1 <= count(*)` for `EXISTS`, `1 > count(*)` for `NOT EXISTS`), instead of a join
+    /// with a one-row gate (`streaming_allow_cross_join`, `streaming_broadcast_small_join_side`):
+    /// the count, computed once, is copied to every actor of the outer side, which keeps its
+    /// distribution (no exchange, no copy of the gate per virtual node). The dynamic filter keeps
+    /// the outer rows, as the join did, and emits or retracts them when `t` becomes non-empty or
+    /// empty. Defaults to false.
+    #[parameter(default = false, flags = "SESSION_INIT")]
+    streaming_exists_gate_dynamic_filter: bool,
+
+    // `StreamSink::derive_stream_sink` (`streaming_sink_derived_key_shard`).
+    /// In the plan of a new sink, keep the distribution of its input when it is a hash of columns
+    /// that are deterministic functions, row by row, of the key that the sink shards by (its
+    /// stream key, or the primary key of the downstream system): all the changes of a key are
+    /// then already in one actor, in order, and the exchange that would shuffle them by the key
+    /// itself is not added. Such a distribution comes, for example, from the salt of
+    /// `streaming_broadcast_small_join_side` (`rw_vnode(n, <stream key>)`). Only removes an
+    /// exchange. Defaults to false.
+    #[parameter(default = false, flags = "SESSION_INIT")]
+    streaming_sink_derived_key_shard: bool,
+
     // planner/join-below-group-ops
     // Rule `JoinBelowGroupOpRule` (`batch_push_join_below_group_ops`).
     /// In a batch query, compute an inner or semi join on the group columns of a top-n per group
