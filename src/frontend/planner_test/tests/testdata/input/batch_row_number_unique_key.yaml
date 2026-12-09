@@ -11,6 +11,8 @@
   expected_outputs: []
 - id: setup
   sql: |
+    set batch_simplify_on_unique_key = true;
+    set batch_simplify_column_facts = true;
     create table t (id int primary key, k int, k2 int, v int, w int);
     create table u (id int primary key, k int, x int);
   expected_outputs: []
@@ -20,6 +22,8 @@
   before:
   - setup_off
   sql: |
+    set batch_simplify_column_facts = false;
+    set batch_simplify_on_unique_key = false;
     select k from (select k, v, row_number() over (partition by k order by v) as rn from t) s
     where rn = 1 group by k having count(*) > 1;
   expected_outputs:
