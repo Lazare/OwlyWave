@@ -132,6 +132,7 @@
   before: [not_in_setup]
   sql: |
     set streaming_exact_not_in_without_equality = true;
+    set streaming_allow_cross_join = false;
     select id from na where x not in (select y from nb where nb.k > na.k);
   expected_outputs:
   - batch_plan
@@ -293,3 +294,10 @@
     select x, y from mt where x > 0;
   expected_outputs:
   - batch_plan
+- name: not in - correlated without equality, exact, streaming with cross joins (an anti join on a constant key)
+  before: [not_in_setup]
+  sql: |
+    set streaming_exact_not_in_without_equality = true;
+    select id from na where x not in (select y from nb where nb.k > na.k);
+  expected_outputs:
+  - stream_plan
