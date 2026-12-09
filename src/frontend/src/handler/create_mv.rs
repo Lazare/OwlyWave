@@ -382,6 +382,7 @@ pub(crate) fn gen_create_mv_graph(
             // planner/repeated-lookup-merge
             || config.streaming_merge_repeated_lookups()
             // planner/lookups-under-dedup
+            || config.streaming_merge_lookups_under_dedup()
             // planner/union-join-factoring
             // planner/subquery-unnesting
             // planner/narrow-join-inputs
