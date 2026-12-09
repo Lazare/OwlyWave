@@ -49,7 +49,7 @@
     select * from t where v1 AND v2 AND ((v1 AND v2) OR (v2 AND v3));
   batch_plan: |-
     BatchExchange { order: [], dist: Single }
-    └─BatchFilter { predicate: t.v1 AND t.v2 AND (t.v1 OR t.v3) }
+    └─BatchFilter { predicate: t.v1 AND t.v2 }
       └─BatchScan { table: t, columns: [t.v1, t.v2, t.v3], distribution: SomeShard }
 - name: test boolean expression simplification
   sql: |

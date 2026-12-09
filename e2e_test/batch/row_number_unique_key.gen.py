@@ -1,6 +1,7 @@
 """Generates `e2e_test/batch/row_number_unique_key.slt`, the differential test of the unique key
 that a filter `row_number() OVER (PARTITION BY k ...) = n` (or `<= 1`, `< 2`) gives to its output
 (the partition columns `k`; without `PARTITION BY`, the empty key: at most one row), used by
+`batch_simplify_on_unique_key` (rules `AggOnKeyEliminateRule`, `UnusedOuterJoinEliminateRule`).
 
 Every query runs twice, with and without the variable, through `INSERT ... SELECT` (the batch
 plan), and both results must hold the same rows with the same multiplicities, after each round of
@@ -11,6 +12,7 @@ Usage: python3 e2e_test/batch/row_number_unique_key.gen.py e2e_test/batch/row_nu
 import sys
 
 P = 'rnk_'
+VAR = 'batch_simplify_on_unique_key'
 
 TABLES = [('t', 'id int primary key, k int, k2 int, v int, w int'), ('u', 'id int primary key, k int, x int')]
 
