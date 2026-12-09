@@ -341,6 +341,7 @@ impl LocalQueryExecution {
                             }),
                             host: Some(worker_node.host.as_ref().unwrap().clone()),
                             local_execute_plan: Some(Plan(local_execute_plan)),
+                            wait_for_producer: false,
                         };
                         sources.push(exchange_source);
                     }
@@ -386,6 +387,7 @@ impl LocalQueryExecution {
                             }),
                             host: Some(worker_node.host.as_ref().unwrap().clone()),
                             local_execute_plan: Some(Plan(local_execute_plan)),
+                            wait_for_producer: false,
                         };
                         sources.push(exchange_source);
                     }
@@ -424,6 +426,7 @@ impl LocalQueryExecution {
                             }),
                             host: Some(worker_node.host.as_ref().unwrap().clone()),
                             local_execute_plan: Some(Plan(local_execute_plan)),
+                            wait_for_producer: false,
                         };
                         sources.push(exchange_source);
                     }
@@ -462,6 +465,7 @@ impl LocalQueryExecution {
                             }),
                             host: Some(worker_node.host.as_ref().unwrap().clone()),
                             local_execute_plan: Some(Plan(local_execute_plan.clone())),
+                            wait_for_producer: false,
                         })
                         .collect();
                 }
@@ -472,6 +476,7 @@ impl LocalQueryExecution {
                     children: vec![],
                     identity,
                     node_body: Some(node_body),
+                    cardinality_feedback_id: None,
                 })
             }
             BatchPlanNodeType::BatchSeqScan => {
@@ -494,6 +499,7 @@ impl LocalQueryExecution {
                     children: vec![],
                     identity,
                     node_body: Some(node_body),
+                    cardinality_feedback_id: None,
                 })
             }
             BatchPlanNodeType::BatchLogSeqScan => {
@@ -514,6 +520,7 @@ impl LocalQueryExecution {
                     children: vec![],
                     identity,
                     node_body: Some(node_body),
+                    cardinality_feedback_id: None,
                 })
             }
             BatchPlanNodeType::BatchFileScan => {
@@ -534,6 +541,7 @@ impl LocalQueryExecution {
                     children: vec![],
                     identity,
                     node_body: Some(node_body),
+                    cardinality_feedback_id: None,
                 })
             }
             BatchPlanNodeType::BatchSource | BatchPlanNodeType::BatchKafkaScan => {
@@ -557,6 +565,7 @@ impl LocalQueryExecution {
                     children: vec![],
                     identity,
                     node_body: Some(node_body),
+                    cardinality_feedback_id: None,
                 })
             }
             BatchPlanNodeType::BatchIcebergScan => {
@@ -580,6 +589,7 @@ impl LocalQueryExecution {
                     children: vec![],
                     identity,
                     node_body: Some(node_body),
+                    cardinality_feedback_id: None,
                 })
             }
             BatchPlanNodeType::BatchLookupJoin => {
@@ -614,6 +624,7 @@ impl LocalQueryExecution {
                     children: vec![left_child],
                     identity,
                     node_body: Some(node_body),
+                    cardinality_feedback_id: None,
                 })
             }
             _ => {
@@ -634,6 +645,7 @@ impl LocalQueryExecution {
                     children,
                     identity,
                     node_body: Some(execution_plan_node.node.clone()),
+                    cardinality_feedback_id: None,
                 })
             }
         }

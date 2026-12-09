@@ -274,6 +274,101 @@ pub struct SessionConfig {
     #[parameter(default = false)]
     streaming_unsafe_allow_upsert_sink_pk_mismatch: bool,
 
+    // Revocable memory of batch queries (`query_memory.rs`).
+    /// In a distributed batch query, an operator that cannot spill to disk (top-n per group,
+    /// lookup join, nested loop join...) and must wait for memory asks the spillable operators of
+    /// the same query (hash aggregation, hash join, sort) to spill: they stop growing beyond the
+    /// memory reserved for each of them, so the next of them that needs more writes its state to
+    /// disk and gives back its memory, which the waiting operator takes. Without it, the operator
+    /// only waits for other queries to release memory, and fails when none can. Defaults to false.
+    #[parameter(default = false, flags = "SESSION_INIT")]
+    batch_spill_on_memory_wait: bool,
+
+    // Memory of batch exchanges (`output_buffer.rs`, `hash_shuffle_channel.rs`).
+    /// In a distributed batch query, a hash exchange copies the rows of each consumer into chunks
+    /// of their own, sent when full, instead of sending each consumer the whole chunk with the
+    /// visibility of its rows. Each consumer then holds only its rows, in full chunks, at the cost
+    /// of one copy of each row. Defaults to false.
+    #[parameter(default = false, flags = "SESSION_INIT")]
+    batch_compact_shuffle_output: bool,
+
+    /// In a distributed batch query, the memory, in MB, that the chunks waiting in the output
+    /// channels of a task may use, on top of their number per channel: a task whose consumers are
+    /// slow then waits before it sends more. The chunks are counted in the memory of the query
+    /// whether or not they are bounded. 0 for no bound. Defaults to 0.
+    #[parameter(default = 0u32, flags = "SESSION_INIT")]
+    batch_exchange_buffer_max_mb: u32,
+
+    // Memory of the storage reads of batch scans (`scan_memory.rs`).
+    /// In a batch query, the memory, in MB, of decoded blocks that the storage iterators of one
+    /// table scan may hold before they stop prefetching and read one block at a time. The blocks
+    /// are counted in the memory of the query whether or not they are bounded. 0 for no budget.
+    /// Defaults to 0.
+    #[parameter(default = 0u32, flags = "SESSION_INIT")]
+    batch_scan_prefetch_budget_mb: u32,
+
+    /// In a batch query, the storage iterators of a table scan stop prefetching and read one
+    /// block at a time while the memory of the query, or the batch memory of the node, is over its
+    /// limit. Defaults to true.
+    #[parameter(default = true, flags = "SESSION_INIT")]
+    batch_scan_prefetch_within_query_limit: bool,
+
+    /// In a batch query, once the consumers of a task have not read its output for this many
+    /// milliseconds, the table scans of the task drop the blocks they prefetched and do not
+    /// prefetch until the output moves again. 0 for never. Defaults to 0.
+    #[parameter(default = 0u32, flags = "SESSION_INIT")]
+    batch_scan_release_prefetch_after_ms: u32,
+
+    /// In a batch query, a table scan that does not need the order of the table keeps at most
+    /// this many vnode iterators open at once, opening the next vnode when one is exhausted,
+    /// instead of opening all the vnodes of the scan at once. 0 for all at once. Defaults to 0.
+    #[parameter(default = 0u32, flags = "SESSION_INIT")]
+    batch_scan_max_open_vnode_iterators: u32,
+
+    /// In a batch query, a table scan that does not need the order of the table opens its vnode
+    /// iterators one after another, and opens the next one only while the memory of the query and
+    /// the batch memory of the node are under their limits (always at least one open). Over the
+    /// limits, the blocks held by the scan shrink as its open iterators finish, instead of growing
+    /// with the number of its vnodes. Defaults to true.
+    #[parameter(default = true, flags = "SESSION_INIT")]
+    batch_scan_adaptive_vnode_iterators: bool,
+
+    // Batch top-n per group (`group_top_n.rs`, `LogicalTopN::to_batch`).
+    /// In a batch query, drop from the order of a top-n per group (`DISTINCT ON`, `row_number() <=
+    /// n` per partition) the columns of its group key, which are equal within a group. A top-n per
+    /// group left without order, `WITH TIES` and offset emits the first rows of each group as they
+    /// arrive and keeps only the group keys in memory, instead of keeping rows until its input
+    /// ends. Which row of a group is returned may then change among rows that are equal in the
+    /// order. Defaults to true.
+    #[parameter(default = true, flags = "SESSION_INIT")]
+    batch_streaming_unordered_group_topn: bool,
+
+    /// In a batch query, a top-n per group that has an order spills to disk when the memory of its
+    /// query is short: the rows that it keeps and the rest of its input are written to partitions
+    /// by a hash of the group key, then the partitions are processed one by one. It is then counted
+    /// as a spillable operator of its query (`batch_spill_on_memory_wait` can ask it to spill).
+    /// Defaults to false.
+    #[parameter(default = false, flags = "SESSION_INIT")]
+    batch_spill_group_topn: bool,
+
+    // Distributed batch scheduler (`QueryRunner`, `phased_stages.rs`).
+    /// In a distributed batch query, start the stages that feed the probe side of a hash join only
+    /// once the stages of its build side have finished (the join has then read its build side),
+    /// instead of starting all the stages at once; and stop the stages whose consumers have all
+    /// finished (a satisfied `LIMIT`, a consumer that stopped reading) instead of waiting for
+    /// them. Lowers the memory that open scans and full exchange buffers hold, at the cost of less
+    /// pipelining. Defaults to false.
+    #[parameter(default = false, flags = "SESSION_INIT")]
+    batch_phased_stages: bool,
+
+    /// In a distributed batch query, reserve at admission, on top of the memory of the spillable
+    /// operators, an estimate of the memory that the exchange buffers and table scans of the query
+    /// hold (from its stages, their parallelism and the widths of their rows), so that queries
+    /// whose estimates do not fit together on a compute node wait for each other instead of
+    /// running together. Small estimates reserve nothing. Defaults to false.
+    #[parameter(default = false, flags = "SESSION_INIT")]
+    batch_admission_by_estimate: bool,
+
     /// Separate consecutive `StreamHashJoin` by no-shuffle `StreamExchange`
     #[parameter(default = false)]
     streaming_separate_consecutive_join: bool,
