@@ -378,6 +378,7 @@ pub(crate) fn gen_create_mv_graph(
             // planner/column-facts-and-empty-relations
             || config.streaming_prune_empty_relation()
             // planner/unique-key-simplifications
+            || config.streaming_simplify_on_unique_key()
             // planner/repeated-lookup-merge
             // planner/lookups-under-dedup
             // planner/union-join-factoring
