@@ -414,6 +414,8 @@ pub(crate) fn gen_create_mv_graph(
             // Rule `NullSafeEqToEqRule`.
             || config.streaming_null_safe_eq_to_eq()
             // planner/exists-subquery-simplification
+            // Rule `ExistsSubquerySimplifyRule`.
+            || config.streaming_simplify_exists_subquery()
             // planner/outer-join-reduction
             // planner/covered-outer-joins
             // planner/null-contradictions-and-in-lists
