@@ -28,6 +28,7 @@ use risingwave_storage::StateStoreImpl;
 use risingwave_storage::hummock::TaskScanReads;
 
 use crate::error::Result;
+use crate::executor::CardinalityCounters;
 use crate::monitor::{BatchMetrics, BatchMetricsInner, BatchSpillMetrics};
 use crate::task::query_memory::{ExecutorMemory, QueryMemory};
 use crate::task::{BatchEnvironment, MISSING_TASK_WAIT, TaskId, TaskOutput, TaskOutputId};
@@ -97,6 +98,12 @@ pub trait BatchTaskContext: Send + Sync + 'static {
     /// Get metrics reader for reading channel delta stats and other metrics.
     fn metrics_reader(&self) -> Arc<dyn MetricsReader>;
 
+    /// The counters of the cardinality feedback (`batch_cardinality_feedback`), when the plan
+    /// has nodes whose output rows are counted.
+    fn cardinality_counters(&self) -> Option<Arc<CardinalityCounters>> {
+        None
+    }
+
     /// How the task sends its output to its consumers.
     fn exchange_settings(&self) -> ExchangeSettings {
         ExchangeSettings::default()
@@ -131,6 +138,8 @@ pub struct ComputeNodeContext {
 
     /// The memory of the query that the task belongs to. `None` in tests.
     query_memory: Option<Arc<QueryMemory>>,
+
+    cardinality_counters: Option<Arc<CardinalityCounters>>,
 
     exchange_settings: ExchangeSettings,
 
@@ -227,6 +236,10 @@ impl BatchTaskContext for ComputeNodeContext {
         unimplemented!("metrics_reader not supported in compute node context")
     }
 
+    fn cardinality_counters(&self) -> Option<Arc<CardinalityCounters>> {
+        self.cardinality_counters.clone()
+    }
+
     fn exchange_settings(&self) -> ExchangeSettings {
         self.exchange_settings
     }
@@ -243,6 +256,7 @@ impl ComputeNodeContext {
             batch_metrics: BatchMetricsInner::for_test(),
             mem_context: MemoryContext::none(),
             query_memory: None,
+            cardinality_counters: None,
             exchange_settings: ExchangeSettings::default(),
             scan_reads: Default::default(),
         })
@@ -250,6 +264,7 @@ impl ComputeNodeContext {
 
     /// Creates the context of a task of the given query, which runs
     /// `spillable_operator_instances` spillable operators in total (0 if unknown).
+    /// `cardinality_counters`: the counters of the plan nodes counted by the cardinality feedback,
     /// see [`CardinalityCounters::for_plan`]. `spill_on_memory_wait`: `batch_spill_on_memory_wait`
     /// of the query.
     pub fn create(
@@ -257,6 +272,7 @@ impl ComputeNodeContext {
         query_id: &str,
         spillable_operator_instances: u32,
         spill_on_memory_wait: bool,
+        cardinality_counters: Option<Arc<CardinalityCounters>>,
         exchange_settings: ExchangeSettings,
     ) -> Arc<dyn BatchTaskContext> {
         let query_memory = env.task_manager().query_memory(
@@ -275,6 +291,7 @@ impl ComputeNodeContext {
             batch_metrics,
             mem_context,
             query_memory: Some(query_memory),
+            cardinality_counters,
             exchange_settings,
             scan_reads: Default::default(),
         })
