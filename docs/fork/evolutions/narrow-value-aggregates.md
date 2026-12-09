@@ -62,8 +62,9 @@ Planner `batch_narrow_value_aggregates.yaml`, `stream_narrow_value_aggregates.ya
 `e2e_test/batch/narrow_value_aggregates.slt`, `e2e_test/streaming/narrow_value_aggregates.slt` (NULL
 values and order keys, missing fields, ties, unions, joins, updates and deletes of the last rows).
 
-Validation set (planner-level counts, see the README): aggregations of whole JSON values drop by
-about 90% in the batch data tests and about 95% in the materialized views with this rule.
+Validation set (planner-level counts, see the README; rc20, all rules on with and without this
+one): aggregations of whole JSON values drop by about 80% in the batch data tests and by about 99%
+in the streaming jobs with this rule.
 
 ## Limits and risks
 

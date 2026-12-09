@@ -50,7 +50,7 @@ No wait cycle exists inside a task (a reader is a leaf, a nested spool is strict
 ## Status and versions
 
 Candidate: branch based on the rc8 line, not merged into any image. Rarely applicable on the
-validation set described in the README.
+validation set described in the README (rc20: about one data test in a thousand changes).
 
 ## Tests
 
