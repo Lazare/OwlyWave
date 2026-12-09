@@ -93,6 +93,8 @@ fn reads_only_group_columns(expr: &ExprImpl, group: &[usize], schema: &Schema) -
 
 /// Whether `expr` cannot raise an error: columns, literals, comparisons, `IN` lists, null and
 /// boolean tests, `AND`, `OR`, `NOT`, `CASE`, `COALESCE`, and the casts that cannot fail (to
+/// `varchar` from a type whose text form does not depend on the session, from an integer to a
+/// wider integer, a float or `numeric`, from `real` to `double precision`). Conservative: other functions may fail. Also used by `TransitivePredicateRule`.
 pub(super) fn is_infallible(expr: &ExprImpl) -> bool {
     is_infallible_ext(expr, false)
 }
@@ -165,7 +167,15 @@ fn is_infallible_cast(source: &DataType, target: &DataType) -> bool {
                 | DataType::Varchar
         );
     }
+    // Integers to a wider integer, to a float or to `numeric` (as when a literal `1` is compared
+    // with a `double precision` column), and `real` to `double precision`: never an error.
     matches!((int_rank(source), int_rank(target)), (Some(s), Some(t)) if s <= t)
+        || (int_rank(source).is_some()
+            && matches!(
+                target,
+                DataType::Float32 | DataType::Float64 | DataType::Decimal
+            ))
+        || (*source == DataType::Float32 && *target == DataType::Float64)
 }
 
 #[cfg(test)]

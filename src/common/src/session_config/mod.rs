@@ -727,6 +727,21 @@ pub struct SessionConfig {
     batch_or_join_to_union: bool,
 
     // planner/transitive-predicates
+    // Rule `TransitivePredicateRule`, and the implied equalities of the cost-based join ordering.
+    /// In the plan of a new streaming job, copy to one side of a join the predicates that hold on
+    /// every row of its other side (the filter of a view, a constant column, the tags of the
+    /// branches of a `UNION ALL`) and only read the columns compared with `=`, rewritten on the
+    /// columns they are compared with: the rows that can not match are dropped before the join
+    /// state. Only predicates that cannot raise an error are copied. Defaults to true.
+    #[parameter(default = true, flags = "SESSION_INIT")]
+    streaming_transitive_predicates: bool,
+
+    /// The same as `streaming_transitive_predicates`, for batch queries; with
+    /// `batch_cost_based_join_ordering`, the equalities implied by those between the inner joins
+    /// (`a.x = b.y` and `b.y = c.z` give `a.x = c.z`) also link their inputs. Defaults to true.
+    #[parameter(default = true, flags = "SESSION_INIT")]
+    batch_transitive_predicates: bool,
+
     // planner/subquery-agg-left-join
     // planner/narrow-join-inputs
     // planner/aggregation-below-join
