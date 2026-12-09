@@ -237,6 +237,9 @@ pub use always_false_filter_rule::*;
 // planner/unique-key-simplifications
 // planner/aggregation-below-join
 // planner/set-operation-to-count
+// Rule `SetOperationToCountRule` (`*_set_operation_to_count`).
+mod set_operation_to_count_rule;
+pub use set_operation_to_count_rule::*;
 // planner/set-operation-filter-merge
 // planner/reduce-group-keys
 // planner/prune-null-union-branches
@@ -465,6 +468,7 @@ macro_rules! for_all_rules {
             , { CorrelatedTopNToVectorSearchRule }
             , { MvSelectionRule }
             // planner/set-operation-to-count
+            , { SetOperationToCountRule }
             // planner/set-operation-filter-merge
             // planner/reduce-group-keys
             // planner/prune-null-union-branches
