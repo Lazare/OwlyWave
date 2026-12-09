@@ -38,6 +38,7 @@ use crate::optimizer::plan_node::{
     LogicalFilter, LogicalJoin, LogicalProject, LogicalScan, PlanNodeId, PlanTreeNodeBinary,
     PlanTreeNodeUnary,
 };
+use crate::optimizer::property::mv_functional_dependencies_enabled;
 use crate::utils::Condition;
 
 /// What is known about the columns of a plan node, for every row it will ever produce.
@@ -309,6 +310,15 @@ pub(super) fn table_column_is_not_null(table: &TableCatalog, column_id: ColumnId
 pub(super) fn table_constraint_facts(scan: &LogicalScan) -> ColumnFacts {
     let mut facts = ColumnFacts::default();
     let table = scan.table();
+    // Fork: the columns of a materialized view proven never `NULL` when it was created.
+    if !table.proven_non_null_columns.is_empty() && mv_functional_dependencies_enabled(&scan.ctx())
+    {
+        for (index, column) in table.columns().iter().enumerate() {
+            if table.proven_non_null_columns.contains(&column.column_id()) {
+                facts.non_null.insert(index);
+            }
+        }
+    }
     if table.is_user_table() && !table.has_generated_column() {
         for (index, column) in table.columns().iter().enumerate() {
             if is_not_null_column(&column.column_desc) {
@@ -317,6 +327,15 @@ pub(super) fn table_constraint_facts(scan: &LogicalScan) -> ColumnFacts {
         }
     }
     facts
+}
+
+/// Fork: the output columns of a logical plan that are proven never `NULL`, for the catalog of a
+/// materialized view (`streaming_mv_functional_dependencies`).
+pub(crate) fn proven_non_null_columns(plan: &PlanRef) -> Vec<usize> {
+    let facts = column_facts(plan);
+    (0..plan.schema().len())
+        .filter(|&column| facts.is_non_null(column))
+        .collect()
 }
 
 /// The columns of a scanned table that its predicate fixes to a constant, indexed by the columns

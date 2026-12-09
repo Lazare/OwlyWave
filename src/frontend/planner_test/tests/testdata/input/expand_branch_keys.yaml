@@ -25,6 +25,7 @@
   sql: |
     set streaming_expand_branch_keys = false;
     set batch_expand_branch_keys = false;
+    set streaming_reduce_stream_key = false;
     set streaming_simplify_on_unique_key = true;
     set streaming_extended_unique_keys = true;
     set batch_extended_unique_keys = true;
