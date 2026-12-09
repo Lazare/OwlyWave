@@ -11,11 +11,13 @@
 - id: setup
   sql: |
     set batch_streaming_unordered_group_topn = true;
+    set batch_over_window_to_topn = true;
     create table t (k int, v int, w varchar, j jsonb);
   expected_outputs: []
 - id: setup_spill
   sql: |
     set batch_spill_group_topn = true;
+    set batch_over_window_to_topn = true;
     create table t (k int, v int, w varchar, j jsonb);
   expected_outputs: []
 
@@ -30,6 +32,7 @@
   before: [setup_off]
   sql: |
     set batch_streaming_unordered_group_topn = false;
+    set batch_over_window_to_topn = true;
     select k, v from (select k, v, row_number() over (partition by k order by k) as rn from t) s where rn = 1;
   expected_outputs:
   - batch_plan

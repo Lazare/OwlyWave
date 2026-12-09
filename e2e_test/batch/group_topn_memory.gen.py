@@ -156,6 +156,7 @@ out.append("""# Differential test of the batch top-n per group: streaming when u
 # queries there and regenerate rather than editing by hand.
 """)
 stmt("SET RW_IMPLICIT_FLUSH TO true")
+stmt("set batch_over_window_to_topn = true")
 stmt(f"create table {EV} (id int primary key, k int, v int, payload jsonb)")
 for name, cols, _, keys, _ in CASES:
     stmt(f"create table gt_{name}_off ({cols})")
@@ -194,6 +195,7 @@ for name, _, _, keys, _ in reversed(CASES):
     stmt(f"drop table gt_{name}_on")
     stmt(f"drop table gt_{name}_off")
 stmt(f"drop table {EV}")
+for var in ['batch_over_window_to_topn'] + VARS:
     stmt(f"set {var} = false")
 
 open(sys.argv[1], 'w').write("\n".join(out))

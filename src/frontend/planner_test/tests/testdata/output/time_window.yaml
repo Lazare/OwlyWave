@@ -235,9 +235,8 @@
       └─LogicalShare { id: 1 }
         └─LogicalValues { rows: [['2020-01-01 12:00:00':Timestamp]], schema: Schema { fields: [*VALUES*_0.column_0:Timestamp] } }
   batch_plan: |-
-    BatchProject { exprs: [*VALUES*_0.column_0, $expr1, ($expr1 + '00:00:10':Interval) as $expr2] }
-    └─BatchProject { exprs: [*VALUES*_0.column_0, TumbleStart(*VALUES*_0.column_0, '00:00:10':Interval) as $expr1] }
-      └─BatchValues { rows: [['2020-01-01 12:00:00':Timestamp]] }
+    BatchProject { exprs: [*VALUES*_0.column_0, '2020-01-01 12:00:00':Timestamp, '2020-01-01 12:00:10':Timestamp] }
+    └─BatchValues { rows: [['2020-01-01 12:00:00':Timestamp]] }
 - sql: |
     create table t1 ( c1 varchar, c2 int, c3 timestamp);
     create table t2 ( d1 int, d2 varchar, d3 timestamp);

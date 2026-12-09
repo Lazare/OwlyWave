@@ -12,6 +12,9 @@ statement ok
 SET RW_IMPLICIT_FLUSH TO true;
 
 statement ok
+set batch_over_window_to_topn = true;
+
+statement ok
 create table gt_ev (id int primary key, k int, v int, payload jsonb);
 
 statement ok
@@ -4502,6 +4505,9 @@ drop table gt_distinct_on_union_off;
 
 statement ok
 drop table gt_ev;
+
+statement ok
+set batch_over_window_to_topn = false;
 
 statement ok
 set batch_streaming_unordered_group_topn = false;

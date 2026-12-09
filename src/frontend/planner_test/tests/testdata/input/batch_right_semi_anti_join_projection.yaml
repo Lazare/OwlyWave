@@ -26,6 +26,7 @@
   before:
   - tables
   sql: |
+    set batch_cost_based_join_ordering = true;
     select k, detail from (select k, (last_value(doc order by ts) ->> 'r')::jsonb as detail from bad_t group by k) b
     where not exists (select 1 from ok_t o where o.k = b.k);
   table_row_counts:
@@ -39,6 +40,7 @@
   before:
   - tables
   sql: |
+    set batch_cost_based_join_ordering = true;
     select k, detail from (select k, (last_value(doc order by ts) ->> 'r')::jsonb as detail, count(*) as n from bad_t group by k) b
     where exists (select 1 from ok_t o where o.k = b.k);
   table_row_counts:
@@ -52,6 +54,7 @@
   before:
   - tables
   sql: |
+    set batch_cost_based_join_ordering = true;
     create view outcome as
       select k, 'ok' as st, null::jsonb as detail from ok_t
       union all

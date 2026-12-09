@@ -169,13 +169,9 @@
       └─BatchHashJoin { type: Inner, predicate: t.x IS NOT DISTINCT FROM t.x, output: all }
         ├─BatchExchange { order: [], dist: HashShard(t.x) }
         │ └─BatchScan { table: t, columns: [t.x, t.arr], distribution: SomeShard }
-        └─BatchExchange { order: [], dist: HashShard(t.x) }
-          └─BatchNestedLoopJoin { type: Inner, predicate: true, output: all }
-            ├─BatchExchange { order: [], dist: Single }
-            │ └─BatchHashAgg { group_key: [t.x], aggs: [] }
-            │   └─BatchExchange { order: [], dist: HashShard(t.x) }
-            │     └─BatchScan { table: t, columns: [t.x], distribution: SomeShard }
-            └─BatchValues { rows: [[]] }
+        └─BatchHashAgg { group_key: [t.x], aggs: [] }
+          └─BatchExchange { order: [], dist: HashShard(t.x) }
+            └─BatchScan { table: t, columns: [t.x], distribution: SomeShard }
   stream_plan: |-
     StreamMaterialize { columns: [x, arr, abs, ordinality, t._row_id(hidden)], stream_key: [t._row_id, x], pk_columns: [t._row_id, x], pk_conflict: NoCheck }
     └─StreamProject { exprs: [t.x, t.arr, Abs(t.x) as $expr1, 1:Int64, t._row_id] }
