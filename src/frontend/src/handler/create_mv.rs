@@ -402,6 +402,8 @@ pub(crate) fn gen_create_mv_graph(
             // Rule `ValuesJoinInlineRule`.
             || config.streaming_inline_values_join()
             // planner/restrictions-from-or-conditions
+            // Rule `OrRestrictionDeriveRule`.
+            || config.streaming_derive_or_restrictions()
             // planner/or-join-to-union
             // planner/transitive-predicates
             // planner/aggregation-below-join
