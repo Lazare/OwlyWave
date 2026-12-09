@@ -562,10 +562,9 @@
         │ └─LogicalScan { table: t, columns: [t.x, t.k] }
         └─LogicalProject { exprs: [internal_last_seen_value(t.x), t.k, Unnest($0)] }
           └─LogicalProjectSet { select_list: [$0, $1, Unnest($0)] }
-            └─LogicalJoin { type: Inner, on: true, output: [internal_last_seen_value(t.x), t.k] }
-              ├─LogicalAgg { group_key: [t.k], aggs: [internal_last_seen_value(t.x)] }
-              │ └─LogicalScan { table: t, columns: [t.x, t.k], predicate: (t.k = 1:Int32) }
-              └─LogicalValues { rows: [[]], schema: Schema { fields: [] } }
+            └─LogicalProject { exprs: [internal_last_seen_value(t.x), t.k] }
+              └─LogicalAgg { group_key: [t.k], aggs: [internal_last_seen_value(t.x)] }
+                └─LogicalScan { table: t, columns: [t.x, t.k], predicate: (t.k = 1:Int32) }
 - name: CorrelatedInputRef in ProjectSet and apply on condition refers to table function.
   sql: |
     create table t(x int[], y int[], k int primary key);

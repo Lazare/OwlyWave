@@ -36,9 +36,8 @@
   sql: |
     select * from t where v3 is null and v3 in ('a', 'b');
   stream_plan: |-
-    StreamMaterialize { columns: [v1, v2, v3, t._row_id(hidden)], stream_key: [t._row_id], pk_columns: [t._row_id], pk_conflict: NoCheck }
-    └─StreamFilter { predicate: IsNull(t.v3) AND In(t.v3, 'a':Varchar, 'b':Varchar) }
-      └─StreamTableScan { table: t, columns: [t.v1, t.v2, t.v3, t._row_id], stream_scan_type: SnapshotBackfill, stream_key: [t._row_id], pk: [_row_id], dist: UpstreamHashShard(t._row_id) }
+    StreamMaterialize { columns: [v1, v2, v3, _row_id(hidden)], stream_key: [_row_id], pk_columns: [_row_id], pk_conflict: NoCheck }
+    └─StreamValues { rows: [] }
 - name: conjuncts merged by predicate pushdown through a subquery
   before:
   - create_tables

@@ -376,6 +376,7 @@ pub(crate) fn gen_create_mv_graph(
         let config = handler_args.session.config();
         false
             // planner/column-facts-and-empty-relations
+            || config.streaming_prune_empty_relation()
             // planner/unique-key-simplifications
             // planner/repeated-lookup-merge
             // planner/lookups-under-dedup
