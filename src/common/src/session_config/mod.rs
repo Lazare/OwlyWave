@@ -391,6 +391,22 @@ pub struct SessionConfig {
 
     // planner/null-join-keys
     // planner/narrow-value-aggregates
+    // Rules `NarrowValueAggRule` and `NarrowValuePushRule`.
+    /// In the plan of a new streaming job, when the result of `first_value`, `last_value` or
+    /// `internal_last_seen_value` is only read through deterministic functions that cannot fail
+    /// (`->>`, `->`, comparisons, `CASE`...), aggregate those functions of the value instead of the
+    /// whole value (`f(last_value(x ORDER BY k))` becomes `last_value(f(x) ORDER BY k)`, several of
+    /// them packed in one row), and move them into the branches of a `UNION ALL` and into the side
+    /// of a join that the value comes from: the states keep the narrow value only. Defaults to
+    /// false.
+    #[parameter(default = false, flags = "SESSION_INIT")]
+    streaming_narrow_value_aggregates: bool,
+
+    /// The same as `streaming_narrow_value_aggregates`, for batch queries: the aggregations, joins
+    /// and exchanges carry the narrow value only. Defaults to false.
+    #[parameter(default = false, flags = "SESSION_INIT")]
+    batch_narrow_value_aggregates: bool,
+
     // planner/batch-distributed-union
     // Revocable memory of batch queries (`query_memory.rs`).
     /// In a distributed batch query, an operator that cannot spill to disk (top-n per group,
@@ -535,6 +551,18 @@ pub struct SessionConfig {
     // planner/join-below-group-ops
     // planner/push-filters-below-group-topn
     // planner/narrow-value-aggregates
+    /// With `batch_narrow_value_aggregates`, also narrow a wide value that a filter right above a
+    /// top-n, a deduplication or a window reads through narrowing functions (`->>`, `->`,
+    /// comparisons...): the functions are computed below the operator, which then carries the
+    /// narrow value when nothing above reads the whole value. Defaults to false.
+    #[parameter(default = false, flags = "SESSION_INIT")]
+    batch_narrow_values_through_filters: bool,
+
+    /// The same as `batch_narrow_values_through_filters`, in the plan of a new streaming job, with
+    /// `streaming_narrow_value_aggregates`. Defaults to false.
+    #[parameter(default = false, flags = "SESSION_INIT")]
+    streaming_narrow_values_through_filters: bool,
+
     /// Separate consecutive `StreamHashJoin` by no-shuffle `StreamExchange`
     #[parameter(default = false)]
     streaming_separate_consecutive_join: bool,

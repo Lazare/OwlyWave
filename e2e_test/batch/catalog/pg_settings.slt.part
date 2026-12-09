@@ -35,6 +35,8 @@ user batch_exchange_buffer_max_mb
 user batch_expr_strict_mode
 user batch_hnsw_ef_search
 user batch_merge_repeated_lookups
+user batch_narrow_value_aggregates
+user batch_narrow_values_through_filters
 user batch_over_window_to_topn
 user batch_parallelism
 user batch_phased_stages
@@ -104,6 +106,8 @@ user streaming_force_filter_inside_join
 user streaming_join_encoding
 user streaming_max_parallelism
 user streaming_merge_repeated_lookups
+user streaming_narrow_value_aggregates
+user streaming_narrow_values_through_filters
 user streaming_over_window_cache_policy
 user streaming_parallelism
 user streaming_parallelism_for_backfill
