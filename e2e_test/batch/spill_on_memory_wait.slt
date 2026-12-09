@@ -25,6 +25,9 @@ SHOW batch_spill_on_memory_wait;
 ----
 false
 
+statement ok
+SET batch_over_window_to_topn = true;
+
 # Each query runs without, then with the variable.
 
 query II
@@ -77,6 +80,9 @@ SELECT count(*) FROM (SELECT id FROM t1 WHERE g < 10 UNION ALL SELECT id FROM t2
 
 statement ok
 SET batch_spill_on_memory_wait = false;
+
+statement ok
+SET batch_over_window_to_topn = false;
 
 statement ok
 DROP TABLE t1;
