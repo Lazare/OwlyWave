@@ -244,10 +244,51 @@ static SIMPLE_UNNESTING: LazyLock<OptimizationStage> = LazyLock::new(|| {
 // planner/null-safe-equality-to-equality
 // planner/exists-subquery-simplification
 // planner/batch-column-facts-and-unique-keys
+// Batch counterparts of `STREAM_PRUNE_EMPTY_RELATION`, `STREAM_SIMPLIFY_ON_UNIQUE_KEY` and
+// `STREAM_MERGE_REPEATED_LOOKUPS`, with the same rules (`batch_simplify_column_facts`,
+// `batch_simplify_on_unique_key`, `batch_merge_repeated_lookups`), see `reduce_batch_on_keys`.
+static BATCH_SIMPLIFY_COLUMN_FACTS: LazyLock<OptimizationStage> = LazyLock::new(|| {
+    OptimizationStage::new(
+        "Simplify With Column Facts For Batch",
+        vec![
+            // In this order: a predicate simplified with what is known about its columns may
+            // become never true, which may empty an input of the operator above.
+            ColumnFactsSimplifyRule::create(),
+            NeverTruePredicateRule::create(),
+            EmptyRelationPropagateRule::create(),
+            EmptyInputSimplifyRule::create(),
+            ConstantRowJoinRule::create(),
+        ],
+        // Bottom-up so that an empty relation is propagated to the top in one pass.
+        ApplyOrder::BottomUp,
+    )
+});
+
 // planner/subquery-unnesting
 // planner/subquery-agg-left-join
 // planner/narrow-join-inputs
 // planner/batch-column-facts-and-unique-keys
+static BATCH_SIMPLIFY_ON_UNIQUE_KEY: LazyLock<OptimizationStage> = LazyLock::new(|| {
+    OptimizationStage::new(
+        "Simplify On Unique Key For Batch",
+        vec![
+            UnusedOuterJoinEliminateRule::create(),
+            AggOnKeyEliminateRule::create(),
+        ],
+        // Bottom-up: an operator removed below may give a key to the input of an operator above.
+        ApplyOrder::BottomUp,
+    )
+});
+
+static BATCH_MERGE_REPEATED_LOOKUPS: LazyLock<OptimizationStage> = LazyLock::new(|| {
+    OptimizationStage::new(
+        "Merge Repeated Lookups For Batch",
+        vec![RepeatedLookupMergeRule::create()],
+        // Bottom-up: a lookup merged below is carried by the input of the lookups above.
+        ApplyOrder::BottomUp,
+    )
+});
+
 // planner/batch-cost-based-join-ordering-and-cardinality-feedback
 // planner/batch-lag-duplicate-detection
 // planner/lateral-table-functions-and-key-self-joins
@@ -1026,8 +1067,90 @@ impl LogicalOptimizer {
     }
 
     // planner/batch-column-facts-and-unique-keys
+    /// The simplifications of the streaming plan reduction that rely on what is known about the
+    /// columns and on unique keys, applied to a batch query on demand: `batch_simplify_column_facts`
+    /// (`ColumnFactsSimplifyRule` and the rules that remove what a never-true predicate empties),
+    /// `batch_simplify_on_unique_key` (`UnusedOuterJoinEliminateRule`, `AggOnKeyEliminateRule`)
+    /// and `batch_merge_repeated_lookups` (`RepeatedLookupMergeRule`).
+    ///
+    /// Applied after subquery unnesting and the first predicate pushdown, before join ordering, so
+    /// that the joins that they remove are not ordered. The plan is a tree: the rules never meet a
+    /// shared sub-plan. `now()` is already a constant, and a scan in the past is never a lookup.
+    fn reduce_batch_on_keys(
+        plan: LogicalPlanRef,
+        explain_trace: bool,
+        ctx: &OptimizerContextRef,
+    ) -> Result<LogicalPlanRef> {
+        Ok(Self::reduce_batch_on_keys_and_report(plan, explain_trace, ctx)?.0)
+    }
+
+    /// [`Self::reduce_batch_on_keys`], also telling whether one of its simplifications applied
+    /// (`batch_reduce_keys_after_conversions` stops its rounds when none did).
+    fn reduce_batch_on_keys_and_report(
+        mut plan: LogicalPlanRef,
+        explain_trace: bool,
+        ctx: &OptimizerContextRef,
+    ) -> Result<(LogicalPlanRef, bool)> {
+        let mut reduced = false;
+        let (column_facts, unique_key, repeated_lookups) = {
+            let config = ctx.session_ctx().config();
+            (
+                config.batch_simplify_column_facts(),
+                config.batch_simplify_on_unique_key(),
+                config.batch_merge_repeated_lookups(),
+            )
+        };
+        let mut need_column_pruning = unique_key || repeated_lookups;
         // planner/null-join-keys
         // planner/batch-column-facts-and-unique-keys
+        if column_facts {
+            let applied_before = ctx.total_rule_applied();
+            plan = plan.optimize_by_rules(&BATCH_SIMPLIFY_COLUMN_FACTS)?;
+            // A simplified filter or projection may not use a column any more.
+            let applied = ctx.total_rule_applied() != applied_before;
+            need_column_pruning |= applied;
+            reduced |= applied;
+        }
+        if !need_column_pruning {
+            return Ok((plan, reduced));
+        }
+        // An outer join is only seen as unused once the columns that nobody reads are pruned, and
+        // a lookup only widens the scan that it keeps with the columns that are read.
+        plan = Self::column_pruning(plan, explain_trace, ctx);
+
+        // An operator that is removed may leave columns unused, which may in turn make a join
+        // below unused: prune the columns and try again.
+        if unique_key {
+            for _ in 0..3 {
+                let applied_before = ctx.total_rule_applied();
+                plan = plan.optimize_by_rules(&BATCH_SIMPLIFY_ON_UNIQUE_KEY)?;
+                if ctx.total_rule_applied() == applied_before {
+                    break;
+                }
+                reduced = true;
+                plan = Self::column_pruning(plan, explain_trace, ctx);
+            }
+        }
+
+        // After the simplifications above, which remove the lookups that are not used at all. A
+        // rewritten join is not looked at again in the same pass: a lookup that it still holds is
+        // merged by the next pass.
+        if repeated_lookups {
+            for _ in 0..3 {
+                let applied_before = ctx.total_rule_applied();
+                plan = plan.optimize_by_rules(&BATCH_MERGE_REPEATED_LOOKUPS)?;
+                if ctx.total_rule_applied() == applied_before {
+                    break;
+                }
+                reduced = true;
+                plan = Self::predicate_pushdown(plan, explain_trace, ctx);
+                plan = Self::column_pruning(plan, explain_trace, ctx);
+                plan = plan.optimize_by_rules(&PROJECT_REMOVE)?;
+            }
+        }
+        Ok((plan, reduced))
+    }
+
     // planner/null-contradictions-and-in-lists
     // planner/batch-second-pass-and-window-topn
     pub fn gen_optimized_logical_plan_for_batch(
@@ -1087,6 +1210,10 @@ impl LogicalOptimizer {
         // planner/null-safe-equality-to-equality
         // planner/batch-date-range-predicates
         // planner/batch-column-facts-and-unique-keys
+        // Simplifications with column facts and unique keys, and merge of repeated lookups, on
+        // demand (`batch_simplify_column_facts`, `batch_simplify_on_unique_key`,
+        // `batch_merge_repeated_lookups`): before join ordering.
+        plan = Self::reduce_batch_on_keys(plan, explain_trace, &ctx)?;
         // planner/null-contradictions-and-in-lists
         // Batch counterparts of stages of the streaming plan reduction prototype, each behind its
         // own batch variable, before join ordering: the joins of the branches of a union are

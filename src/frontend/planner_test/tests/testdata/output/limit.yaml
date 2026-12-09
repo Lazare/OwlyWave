@@ -99,7 +99,7 @@
 - sql: |
     select 1 c order by 1 limit 1
   batch_plan: |-
-    BatchTopN { order: [1:Int32 ASC], limit: 1, offset: 0 }
+    BatchSort { order: [1:Int32 ASC] }
     └─BatchValues { rows: [[1:Int32]] }
   stream_plan: |-
     StreamMaterialize { columns: [c, _row_id(hidden)], stream_key: [_row_id], pk_columns: [c, _row_id], pk_conflict: NoCheck }
