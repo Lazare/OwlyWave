@@ -365,6 +365,9 @@ pub use in_list_coalesce_simplify_rule::*;
 mod join_below_group_op_rule;
 pub use join_below_group_op_rule::*;
 // planner/push-filters-below-group-topn
+// Filters on group columns below a top-n per group (`*_push_filters_below_group_topn`).
+mod group_key_filter_pushdown;
+pub use group_key_filter_pushdown::*;
 // planner/narrow-join-inputs
 mod join_project_transpose_rule;
 pub use join_project_transpose_rule::*;

@@ -488,6 +488,8 @@ pub(crate) fn gen_create_mv_graph(
             || config.streaming_fold_null_contradictions()
             || config.streaming_simplify_in_lists_and_coalesce()
             // planner/push-filters-below-group-topn
+            // Filters on group columns below a top-n per group, narrowing through filters.
+            || config.streaming_push_filters_below_group_topn()
             // planner/narrow-value-aggregates
             || config.streaming_narrow_values_through_filters()
             // planner/extended-unique-keys
