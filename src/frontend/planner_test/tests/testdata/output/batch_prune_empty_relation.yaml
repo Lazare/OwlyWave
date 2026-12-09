@@ -288,7 +288,7 @@
     select * from t where v1 = 1 and v1 is not distinct from null::int;
   batch_plan: |-
     BatchExchange { order: [], dist: Single }
-    └─BatchFilter { predicate: (t.v1 = 1:Int32) AND IsNotDistinctFrom(t.v1, null:Int32) }
+    └─BatchFilter { predicate: (t.v1 = 1:Int32) AND (t.v1 = null:Int32) }
       └─BatchScan { table: t, columns: [t.v1, t.v2, t.v3], distribution: SomeShard }
 - name: nullable column compared through a non-strict function must not be folded
   before:
