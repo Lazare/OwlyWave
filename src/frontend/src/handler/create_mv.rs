@@ -410,6 +410,8 @@ pub(crate) fn gen_create_mv_graph(
             // planner/transitive-predicates
             // planner/aggregation-below-join
             // planner/set-operation-to-count
+            // Rule `SetOperationToCountRule`.
+            || config.streaming_set_operation_to_count()
             // planner/set-operation-filter-merge
             // planner/reduce-group-keys
             // planner/prune-null-union-branches
