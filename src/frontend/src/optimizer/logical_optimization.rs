@@ -256,6 +256,15 @@ static SIMPLE_UNNESTING: LazyLock<OptimizationStage> = LazyLock::new(|| {
 // planner/batch-inner-join-to-semi-join
 // planner/batch-join-keys-not-null
 // planner/batch-date-range-predicates
+// Rule `DateRangePredicateRule` (`batch_date_range_predicates`).
+static BATCH_DATE_RANGE_PREDICATES: LazyLock<OptimizationStage> = LazyLock::new(|| {
+    OptimizationStage::new(
+        "Date Range Predicates For Batch",
+        vec![DateRangePredicateRule::create()],
+        ApplyOrder::TopDown,
+    )
+});
+
 // planner/batch-cost-based-join-ordering-and-cardinality-feedback
 // planner/union-scans-merge-and-share
 // planner/shared-subplans-and-stacked-aggregations
@@ -970,6 +979,14 @@ impl LogicalOptimizer {
         // planner/outer-join-reduction
         // planner/null-safe-equality-to-equality
         // planner/batch-date-range-predicates
+        // Range form of the comparisons of `date_trunc`, `extract(year ...)` and casts to `date`
+        // with a constant (`batch_date_range_predicates`): after the predicate pushdown, which
+        // puts the conjuncts into the scans, where they become key ranges. The conjuncts are
+        // rewritten in place: nothing needs to be pushed again.
+        if ctx.session_ctx().config().batch_date_range_predicates() {
+            plan = plan.optimize_by_rules(&BATCH_DATE_RANGE_PREDICATES)?;
+        }
+
         // planner/batch-column-facts-and-unique-keys
         // planner/null-contradictions-and-in-lists
         // Batch counterparts of stages of the streaming plan reduction prototype, each behind its
