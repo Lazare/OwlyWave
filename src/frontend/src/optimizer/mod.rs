@@ -1039,9 +1039,22 @@ impl LogicalPlanRoot {
                 {
                     let unreduced = to_stream(&plan)?;
                     // planner/join-stream-key-constant-side
+                    // Rows distributed by columns that all hold a constant are on one virtual
+                    // node: the exchange by the reduced key is then worth its cost.
+                    // Only with `streaming_mv_distribution_guard`, which accepts an exchange for
+                    // that reason.
+                    let constant_dist =
+                        ctx.session_ctx().config().streaming_mv_distribution_guard()
+                            && unreduced
+                                .distribution()
+                                .dist_column_indices_opt()
+                                .is_some_and(|dist| {
+                                    let constants = message_constant_columns(&plan);
+                                    !dist.is_empty() && dist.iter().all(|c| constants.contains(c))
                                     // planner/join-stream-key-constant-side
-                    if !needs_exchange(&unreduced) {
+                                });
                     // planner/join-stream-key-constant-side
+                    if !needs_exchange(&unreduced) && !constant_dist {
                         // planner/stream-key-reduction
                         let dist: Vec<usize> = unreduced
                             .distribution()

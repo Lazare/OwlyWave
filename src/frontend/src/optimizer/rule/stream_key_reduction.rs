@@ -527,6 +527,54 @@ fn key_determined_inner(plan: &PlanRef, columns: &Columns, rewritten: bool) -> b
     false
 }
 
+/// `streaming_reduce_join_stream_key`: `plan`, a side of a join rewritten for streaming, keyed by
+/// its stream key without the columns that hold one constant in every row, when that key is then
+/// within the columns `join_columns` that the join compares; `plan` itself otherwise.
+///
+/// A column that holds the same value in every message does not tell two messages apart: the
+/// key without it has the same classes of messages, hence the same order guarantees (and the
+/// messages of every value still come from one actor). The join then finds the stream key of
+/// this side within its join key, and replaces it with the join columns of the other side, as it
+/// does for any side keyed by its join columns: at every instant at most one row of this side is
+/// live for a value of the join columns, in the actor of that value, and the changes of that row
+/// arrive in order.
+///
+/// The new key is carried by a projection of all the columns (see
+/// `generic::Project::reduced_stream_key`).
+pub(crate) fn with_stream_key_without_constants(plan: PlanRef, join_columns: &[usize]) -> PlanRef {
+    let ctx = plan.ctx();
+    if !ctx
+        .session_ctx()
+        .config()
+        .streaming_reduce_join_stream_key()
+        || ctx.is_stream_prune_baseline()
+    {
+        return plan;
+    }
+    let Some(key) = plan.stream_key() else {
+        return plan;
+    };
+    let constants = message_constant_columns(&plan);
+    let reduced: Vec<usize> = key
+        .iter()
+        .copied()
+        .filter(|column| !constants.contains(column))
+        .collect();
+    if reduced.len() == key.len() || !reduced.iter().all(|column| join_columns.contains(column)) {
+        return plan;
+    }
+    let exprs = plan
+        .schema()
+        .fields()
+        .iter()
+        .enumerate()
+        .map(|(column, field)| InputRef::new(column, field.data_type()).into())
+        .collect();
+    LogicalProject::new(plan, exprs)
+        .with_reduced_stream_key(reduced)
+        .into()
+}
+
 /// The plan of a materialized view with a reduced stream key, and for each column of `plan` the
 /// column of the new plan that it is, if it is still output.
 pub(crate) struct ReducedPlan {
