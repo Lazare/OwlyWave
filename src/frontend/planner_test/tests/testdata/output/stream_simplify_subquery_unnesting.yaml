@@ -250,24 +250,20 @@
   sql: |
     select p.id, (select max(r.x + p.v) from r where r.pid = p.id) as m from p;
   stream_plan: |-
-    StreamMaterialize { columns: [id, m, p.v(hidden), p.id(hidden), internal_last_seen_value(p.v)(hidden)], stream_key: [id, p.v], pk_columns: [id, p.v], pk_conflict: NoCheck }
+    StreamMaterialize { columns: [id, m, p.v(hidden), p.id(hidden), p.v#1(hidden)], stream_key: [id, p.v], pk_columns: [id, p.v], pk_conflict: NoCheck }
     └─StreamExchange { dist: HashShard(p.id, p.v) }
-      └─StreamHashJoin { type: LeftOuter, predicate: p.id IS NOT DISTINCT FROM p.id AND p.v IS NOT DISTINCT FROM internal_last_seen_value(p.v), output: [p.id, max($expr1), p.v, p.id, internal_last_seen_value(p.v)] }
+      └─StreamHashJoin { type: LeftOuter, predicate: p.id IS NOT DISTINCT FROM p.id AND p.v IS NOT DISTINCT FROM p.v, output: [p.id, max($expr1), p.v, p.id, p.v] }
         ├─StreamExchange { dist: HashShard(p.id) }
         │ └─StreamTableScan { table: p, columns: [p.id, p.v], stream_scan_type: SnapshotBackfill, stream_key: [p.id], pk: [id], dist: UpstreamHashShard(p.id) }
-        └─StreamProject { exprs: [p.id, internal_last_seen_value(p.v), max($expr1)] }
-          └─StreamHashAgg { group_key: [p.id, internal_last_seen_value(p.v)], aggs: [max($expr1), count] }
-            └─StreamHashJoin { type: LeftOuter, predicate: p.id IS NOT DISTINCT FROM p.id AND internal_last_seen_value(p.v) IS NOT DISTINCT FROM internal_last_seen_value(p.v), output: [p.id, internal_last_seen_value(p.v), $expr1, p.id, r.id] }
+        └─StreamProject { exprs: [p.id, p.v, max($expr1)] }
+          └─StreamHashAgg { group_key: [p.id, p.v], aggs: [max($expr1), count] }
+            └─StreamHashJoin { type: LeftOuter, predicate: p.id IS NOT DISTINCT FROM p.id AND p.v IS NOT DISTINCT FROM p.v, output: [p.id, p.v, $expr1, p.id, r.id] }
               ├─StreamExchange { dist: HashShard(p.id) }
-              │ └─StreamProject { exprs: [p.id, internal_last_seen_value(p.v)] }
-              │   └─StreamHashAgg { group_key: [p.id], aggs: [internal_last_seen_value(p.v), count] }
-              │     └─StreamTableScan { table: p, columns: [p.id, p.v], stream_scan_type: SnapshotBackfill, stream_key: [p.id], pk: [id], dist: UpstreamHashShard(p.id) }
-              └─StreamProject { exprs: [p.id, internal_last_seen_value(p.v), (r.x + internal_last_seen_value(p.v)) as $expr1, r.id] }
-                └─StreamHashJoin { type: Inner, predicate: p.id = r.pid, output: [p.id, internal_last_seen_value(p.v), r.x, r.id] }
+              │ └─StreamTableScan { table: p, columns: [p.id, p.v], stream_scan_type: SnapshotBackfill, stream_key: [p.id], pk: [id], dist: UpstreamHashShard(p.id) }
+              └─StreamProject { exprs: [p.id, p.v, (r.x + p.v) as $expr1, r.id] }
+                └─StreamHashJoin { type: Inner, predicate: p.id = r.pid, output: [p.id, p.v, r.x, r.id] }
                   ├─StreamExchange { dist: HashShard(p.id) }
-                  │ └─StreamProject { exprs: [p.id, internal_last_seen_value(p.v)] }
-                  │   └─StreamHashAgg { group_key: [p.id], aggs: [internal_last_seen_value(p.v), count] }
-                  │     └─StreamTableScan { table: p, columns: [p.id, p.v], stream_scan_type: SnapshotBackfill, stream_key: [p.id], pk: [id], dist: UpstreamHashShard(p.id) }
+                  │ └─StreamTableScan { table: p, columns: [p.id, p.v], stream_scan_type: SnapshotBackfill, stream_key: [p.id], pk: [id], dist: UpstreamHashShard(p.id) }
                   └─StreamExchange { dist: HashShard(r.pid) }
                     └─StreamTableScan { table: r, columns: [r.pid, r.x, r.id], stream_scan_type: SnapshotBackfill, stream_key: [r.id], pk: [id], dist: UpstreamHashShard(r.id) }
 - name: kept - a correlated condition that is not an equality
@@ -276,25 +272,21 @@
   sql: |
     select p.id, (select count(*) from r where r.pid = p.id and r.x > p.v) as c from p;
   stream_plan: |-
-    StreamMaterialize { columns: [id, c, p.v(hidden), p.id(hidden), internal_last_seen_value(p.v)(hidden)], stream_key: [id, p.v], pk_columns: [id, p.v], pk_conflict: NoCheck }
+    StreamMaterialize { columns: [id, c, p.v(hidden), p.id(hidden), p.v#1(hidden)], stream_key: [id, p.v], pk_columns: [id, p.v], pk_conflict: NoCheck }
     └─StreamExchange { dist: HashShard(p.id, p.v) }
-      └─StreamHashJoin { type: LeftOuter, predicate: p.id IS NOT DISTINCT FROM p.id AND p.v IS NOT DISTINCT FROM internal_last_seen_value(p.v), output: [p.id, count(1:Int32), p.v, p.id, internal_last_seen_value(p.v)] }
+      └─StreamHashJoin { type: LeftOuter, predicate: p.id IS NOT DISTINCT FROM p.id AND p.v IS NOT DISTINCT FROM p.v, output: [p.id, count(1:Int32), p.v, p.id, p.v] }
         ├─StreamExchange { dist: HashShard(p.id) }
         │ └─StreamTableScan { table: p, columns: [p.id, p.v], stream_scan_type: SnapshotBackfill, stream_key: [p.id], pk: [id], dist: UpstreamHashShard(p.id) }
-        └─StreamProject { exprs: [p.id, internal_last_seen_value(p.v), count(1:Int32)] }
-          └─StreamHashAgg { group_key: [p.id, internal_last_seen_value(p.v)], aggs: [count(1:Int32), count] }
-            └─StreamHashJoin { type: LeftOuter, predicate: p.id IS NOT DISTINCT FROM p.id AND internal_last_seen_value(p.v) IS NOT DISTINCT FROM internal_last_seen_value(p.v), output: [p.id, internal_last_seen_value(p.v), 1:Int32, p.id, r.id] }
+        └─StreamProject { exprs: [p.id, p.v, count(1:Int32)] }
+          └─StreamHashAgg { group_key: [p.id, p.v], aggs: [count(1:Int32), count] }
+            └─StreamHashJoin { type: LeftOuter, predicate: p.id IS NOT DISTINCT FROM p.id AND p.v IS NOT DISTINCT FROM p.v, output: [p.id, p.v, 1:Int32, p.id, r.id] }
               ├─StreamExchange { dist: HashShard(p.id) }
-              │ └─StreamProject { exprs: [p.id, internal_last_seen_value(p.v)] }
-              │   └─StreamHashAgg { group_key: [p.id], aggs: [internal_last_seen_value(p.v), count] }
-              │     └─StreamTableScan { table: p, columns: [p.id, p.v], stream_scan_type: SnapshotBackfill, stream_key: [p.id], pk: [id], dist: UpstreamHashShard(p.id) }
-              └─StreamProject { exprs: [p.id, internal_last_seen_value(p.v), 1:Int32, r.id] }
-                └─StreamFilter { predicate: (r.x > internal_last_seen_value(p.v)) }
+              │ └─StreamTableScan { table: p, columns: [p.id, p.v], stream_scan_type: SnapshotBackfill, stream_key: [p.id], pk: [id], dist: UpstreamHashShard(p.id) }
+              └─StreamProject { exprs: [p.id, p.v, 1:Int32, r.id] }
+                └─StreamFilter { predicate: (r.x > p.v) }
                   └─StreamHashJoin { type: Inner, predicate: p.id = r.pid, output: all }
                     ├─StreamExchange { dist: HashShard(p.id) }
-                    │ └─StreamProject { exprs: [p.id, internal_last_seen_value(p.v)] }
-                    │   └─StreamHashAgg { group_key: [p.id], aggs: [internal_last_seen_value(p.v), count] }
-                    │     └─StreamTableScan { table: p, columns: [p.id, p.v], stream_scan_type: SnapshotBackfill, stream_key: [p.id], pk: [id], dist: UpstreamHashShard(p.id) }
+                    │ └─StreamTableScan { table: p, columns: [p.id, p.v], stream_scan_type: SnapshotBackfill, stream_key: [p.id], pk: [id], dist: UpstreamHashShard(p.id) }
                     └─StreamExchange { dist: HashShard(r.pid) }
                       └─StreamTableScan { table: r, columns: [r.pid, r.x, r.id], stream_scan_type: SnapshotBackfill, stream_key: [r.id], pk: [id], dist: UpstreamHashShard(r.id) }
 - name: kept - IS NOT DISTINCT FROM written in the subquery
@@ -312,15 +304,11 @@
           └─StreamHashAgg { group_key: [p.id], aggs: [count(1:Int32), count] }
             └─StreamHashJoin { type: LeftOuter, predicate: p.id IS NOT DISTINCT FROM p.id, output: [p.id, 1:Int32, p.id, r.id] }
               ├─StreamExchange { dist: HashShard(p.id) }
-              │ └─StreamProject { exprs: [p.id], noop_update_hint: true }
-              │   └─StreamHashAgg { group_key: [p.id], aggs: [count] }
-              │     └─StreamTableScan { table: p, columns: [p.id], stream_scan_type: SnapshotBackfill, stream_key: [p.id], pk: [id], dist: UpstreamHashShard(p.id) }
+              │ └─StreamTableScan { table: p, columns: [p.id], stream_scan_type: SnapshotBackfill, stream_key: [p.id], pk: [id], dist: UpstreamHashShard(p.id) }
               └─StreamProject { exprs: [p.id, 1:Int32, r.id] }
                 └─StreamHashJoin { type: Inner, predicate: p.id IS NOT DISTINCT FROM r.pid, output: [p.id, r.id] }
                   ├─StreamExchange { dist: HashShard(p.id) }
-                  │ └─StreamProject { exprs: [p.id], noop_update_hint: true }
-                  │   └─StreamHashAgg { group_key: [p.id], aggs: [count] }
-                  │     └─StreamTableScan { table: p, columns: [p.id], stream_scan_type: SnapshotBackfill, stream_key: [p.id], pk: [id], dist: UpstreamHashShard(p.id) }
+                  │ └─StreamTableScan { table: p, columns: [p.id], stream_scan_type: SnapshotBackfill, stream_key: [p.id], pk: [id], dist: UpstreamHashShard(p.id) }
                   └─StreamExchange { dist: HashShard(r.pid) }
                     └─StreamTableScan { table: r, columns: [r.pid, r.id], stream_scan_type: SnapshotBackfill, stream_key: [r.id], pk: [id], dist: UpstreamHashShard(r.id) }
 - name: kept - the subquery groups its rows
@@ -386,8 +374,7 @@
         └─BatchHashAgg { group_key: [p.id], aggs: [count(1:Int32)] }
           └─BatchHashJoin { type: LeftOuter, predicate: p.id IS NOT DISTINCT FROM r.pid, output: [p.id, 1:Int32] }
             ├─BatchExchange { order: [], dist: HashShard(p.id) }
-            │ └─BatchSortAgg { group_key: [p.id], aggs: [] }
-            │   └─BatchScan { table: p, columns: [p.id], distribution: UpstreamHashShard(p.id) }
+            │ └─BatchScan { table: p, columns: [p.id], distribution: UpstreamHashShard(p.id) }
             └─BatchExchange { order: [], dist: HashShard(r.pid) }
               └─BatchProject { exprs: [r.pid, 1:Int32] }
                 └─BatchFilter { predicate: IsNotNull(r.pid) }

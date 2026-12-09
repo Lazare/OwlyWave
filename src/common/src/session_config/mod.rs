@@ -352,6 +352,22 @@ pub struct SessionConfig {
     batch_simplify_subquery_unnesting: bool,
 
     // planner/lateral-table-functions-and-key-self-joins
+    /// In a batch query, evaluate on each outer row a correlated subquery that reads no table,
+    /// only columns of the outer row through set-returning functions, instead of re-reading the
+    /// outer side to build the set of its distinct values; and compute on each row of a table an
+    /// aggregation of rows derived from it that the table is joined back with on its key.
+    /// Defaults to false.
+    #[parameter(default = false, flags = "SESSION_INIT")]
+    batch_unnest_lateral_functions: bool,
+
+    /// In a batch query, compute on each row of a relation (a table, or a shared sub-plan with a
+    /// proven unique key) an aggregation of rows derived from it, grouped by its key, that the
+    /// relation is joined back with on that key: the relation is read once and the join is
+    /// removed, also through two stacked aggregations and with `DISTINCT` aggregates. Defaults to
+    /// false.
+    #[parameter(default = false, flags = "SESSION_INIT")]
+    batch_fold_key_self_join: bool,
+
     // planner/group-key-star-joins
     // planner/union-join-factoring
     // planner/union-scans-merge-and-share
@@ -384,6 +400,21 @@ pub struct SessionConfig {
     // planner/union-scans-merge-and-share
     // planner/shared-subplans-and-stacked-aggregations
     // planner/lateral-table-functions-and-key-self-joins
+    /// In the plan of a new streaming job, evaluate on each outer row a correlated subquery that
+    /// reads no table, only columns of the outer row through set-returning functions (`LEFT JOIN
+    /// LATERAL`, `ARRAY(SELECT srf(..))`, an aggregate or a window over them), instead of
+    /// re-reading the outer side to build the set of its distinct values. Defaults to false.
+    #[parameter(default = false, flags = "SESSION_INIT")]
+    streaming_unnest_lateral_functions: bool,
+
+    /// In the plan of a new streaming job, compute on each row of a relation (a table, or a shared
+    /// sub-plan with a proven unique key) an aggregation of rows derived from it, grouped by its
+    /// key, that the relation is joined back with on that key: the relation is read once and the
+    /// join, which kept both copies of the rows in its state, is removed, also through two stacked
+    /// aggregations and with `DISTINCT` aggregates. Defaults to false.
+    #[parameter(default = false, flags = "SESSION_INIT")]
+    streaming_fold_key_self_join: bool,
+
     // planner/group-key-star-joins
     // planner/union-scans-merge-and-share
     // planner/share-table-scans
