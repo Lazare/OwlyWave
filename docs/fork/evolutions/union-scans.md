@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | Kind | optimizer rule (streaming and batch) |
-| Branch | `proto/plan-reduction-union-scans` (streaming), `proto/plan-reduction-batch-unnest` (batch) |
+| Branch | `planner/union-scans-merge-and-share` |
 | Status | prototype; streaming merge and share in rc4, batch in rc5; present in rc8 |
 | Variables | `streaming_merge_union_scans` (false), `streaming_share_union_scans` (false), `batch_merge_union_scans` (false) |
 | Design note | [`streaming-plan-reduction.md`](../../dev/src/design/streaming-plan-reduction.md), section "US" |

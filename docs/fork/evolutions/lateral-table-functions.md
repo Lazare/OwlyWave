@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | Kind | optimizer rule (streaming and batch) |
-| Branch | `proto/plan-reduction-lateral` (streaming), `proto/plan-reduction-batch-unnest` (batch) |
+| Branch | `planner/lateral-table-functions-and-key-self-joins` |
 | Status | prototype; streaming in rc4 (with a fix in rc5), batch in rc5; present in rc8 |
 | Variables | `streaming_unnest_lateral_functions` (false), `batch_unnest_lateral_functions` (false) |
 | Design note | [`streaming-plan-reduction.md`](../../dev/src/design/streaming-plan-reduction.md), ideas 9b and 9c |
