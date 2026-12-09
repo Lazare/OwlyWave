@@ -294,6 +294,23 @@ pub struct SessionConfig {
     // planner/group-key-star-joins
     // planner/union-scans-merge-and-share
     // planner/share-table-scans
+    // `share_table_scans` (`streaming_share_table_scans`).
+    /// In the plan of a new streaming job, read once, in a shared scan of the union of their
+    /// columns, a table that the job scans several times (a view used several times, a self
+    /// join): one backfill and one stream of changes instead of one per scan. Each reader
+    /// projects its columns and applies its own filter above the shared scan, through a
+    /// no-shuffle exchange. Defaults to false.
+    #[parameter(default = false, flags = "SESSION_INIT")]
+    streaming_share_table_scans: bool,
+
+    /// With `streaming_share_table_scans`, the smallest stored size of a table, in megabytes (key
+    /// and value bytes of the storage statistics, as in `rw_catalog.rw_table_stats`), for its
+    /// scans to be shared: a shared scan costs one more fragment, which the backfill of a small
+    /// table is not worth. A table without statistics is not shared. 0 shares every table.
+    /// Defaults to 100.
+    #[parameter(default = 100usize, flags = "SESSION_INIT")]
+    streaming_share_table_scans_min_mb: usize,
+
     // planner/status-ladder-case
     // planner/batch-second-pass-and-window-topn
     // planner/null-join-keys
