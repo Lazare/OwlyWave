@@ -34,6 +34,7 @@ user batch_enable_sort_agg
 user batch_exchange_buffer_max_mb
 user batch_expr_strict_mode
 user batch_fold_key_self_join
+user batch_group_key_star_joins
 user batch_hnsw_ef_search
 user batch_merge_repeated_lookups
 user batch_over_window_to_topn
@@ -107,6 +108,7 @@ user streaming_enable_unaligned_join
 user streaming_exact_not_in_without_equality
 user streaming_fold_key_self_join
 user streaming_force_filter_inside_join
+user streaming_group_key_star_joins
 user streaming_join_encoding
 user streaming_max_parallelism
 user streaming_merge_repeated_lookups
