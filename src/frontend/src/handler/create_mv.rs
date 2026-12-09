@@ -428,6 +428,8 @@ pub(crate) fn gen_create_mv_graph(
             // planner/or-join-to-union
             // planner/transitive-predicates
             // planner/aggregation-below-join
+            // Rule `AggJoinTransposeRule`.
+            || config.streaming_push_agg_below_join()
             // planner/set-operation-to-count
             // planner/set-operation-filter-merge
             // planner/reduce-group-keys
