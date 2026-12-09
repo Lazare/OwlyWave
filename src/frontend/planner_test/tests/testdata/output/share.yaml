@@ -151,24 +151,14 @@
     create table t(a int, b int);
     with cte as (select count(*) from t) select * from cte union all select * from cte;
   stream_plan: |-
-    StreamMaterialize { columns: [count, $src(hidden)], stream_key: [$src], pk_columns: [$src], pk_conflict: NoCheck }
-    └─StreamUnion { all: true }
-      ├─StreamExchange { dist: HashShard(0:Int32) }
-      │ └─StreamProject { exprs: [sum0(count), 0:Int32] }
-      │   └─StreamShare { id: 5 }
-      │     └─StreamProject { exprs: [sum0(count)] }
-      │       └─StreamSimpleAgg [append_only] { aggs: [sum0(count), count] }
-      │         └─StreamExchange { dist: Single }
-      │           └─StreamStatelessSimpleAgg { aggs: [count] }
-      │             └─StreamTableScan { table: t, columns: [t._row_id], stream_scan_type: SnapshotBackfill, stream_key: [t._row_id], pk: [_row_id], dist: UpstreamHashShard(t._row_id) }
-      └─StreamExchange { dist: HashShard(1:Int32) }
-        └─StreamProject { exprs: [sum0(count), 1:Int32] }
-          └─StreamShare { id: 5 }
-            └─StreamProject { exprs: [sum0(count)] }
-              └─StreamSimpleAgg [append_only] { aggs: [sum0(count), count] }
-                └─StreamExchange { dist: Single }
-                  └─StreamStatelessSimpleAgg { aggs: [count] }
-                    └─StreamTableScan { table: t, columns: [t._row_id], stream_scan_type: SnapshotBackfill, stream_key: [t._row_id], pk: [_row_id], dist: UpstreamHashShard(t._row_id) }
+    StreamMaterialize { columns: [count, flag(hidden)], stream_key: [flag], pk_columns: [flag], pk_conflict: NoCheck }
+    └─StreamProject { exprs: [sum0(count), flag] }
+      └─StreamExpand { column_subsets: [[sum0(count)], [sum0(count)]] }
+        └─StreamProject { exprs: [sum0(count)] }
+          └─StreamSimpleAgg [append_only] { aggs: [sum0(count), count] }
+            └─StreamExchange { dist: Single }
+              └─StreamStatelessSimpleAgg { aggs: [count] }
+                └─StreamTableScan { table: t, columns: [t._row_id], stream_scan_type: SnapshotBackfill, stream_key: [t._row_id], pk: [_row_id], dist: UpstreamHashShard(t._row_id) }
 - sql: |
     set enable_share_plan=false;
     create table t(a int, b int);

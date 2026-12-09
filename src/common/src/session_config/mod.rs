@@ -318,12 +318,32 @@ pub struct SessionConfig {
     batch_factor_union_join: bool,
 
     // planner/union-scans-merge-and-share
+    /// In a batch query, read once the table that several branches of a `UNION ALL` read, each
+    /// with its own filter and projection: one scan, one copy of each row per branch, and the
+    /// filter and projection of each branch applied to its copies. Defaults to false.
+    #[parameter(default = false, flags = "SESSION_INIT")]
+    batch_merge_union_scans: bool,
+
     // planner/batch-cost-based-join-ordering-and-cardinality-feedback
     // planner/union-scans-merge-and-share
+    /// In the plan of a new streaming job, read once the table that several branches of a
+    /// `UNION ALL` read, each with its own filter and projection: one scan, one copy of each row
+    /// per branch, and the filter and projection of each branch applied to its copies. Defaults to
+    /// true.
+    #[parameter(default = true, flags = "SESSION_INIT")]
+    streaming_merge_union_scans: bool,
+
     // planner/shared-subplans-and-stacked-aggregations
     // planner/lateral-table-functions-and-key-self-joins
     // planner/group-key-star-joins
     // planner/union-scans-merge-and-share
+    /// In the plan of a new streaming job, read once, in a shared scan, a table that several
+    /// branches of a union scan below a join, a table function or anything else: each branch
+    /// filters and projects the shared scan as its own scan did. Fewer scans and backfills, but
+    /// one more fragment per shared scan. Defaults to false.
+    #[parameter(default = false, flags = "SESSION_INIT")]
+    streaming_share_union_scans: bool,
+
     // planner/share-table-scans
     // planner/status-ladder-case
     // planner/batch-second-pass-and-window-topn
