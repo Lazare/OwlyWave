@@ -237,10 +237,17 @@ pub use constant_row_join_rule::*;
 mod union_scan_merge_rule;
 pub use union_scan_merge_rule::*;
 // planner/shared-subplans-and-stacked-aggregations
+// Merge of stacked aggregations and late sharing of identical sub-plans (streaming only).
+mod stacked_agg_merge_rule;
+pub use stacked_agg_merge_rule::*;
+mod identical_subplan_share;
+pub use identical_subplan_share::*;
 // planner/share-table-scans
 // planner/lateral-table-functions-and-key-self-joins
 // planner/group-key-star-joins
 // planner/shared-subplans-and-stacked-aggregations
+mod widened_subplan_share;
+pub use widened_subplan_share::*;
 // planner/status-ladder-case
 // planner/inline-values-join
 // planner/restrictions-from-or-conditions
@@ -435,12 +442,14 @@ macro_rules! for_all_rules {
             // planner/union-scans-merge-and-share
             , { UnionScanMergeRule }
             // planner/shared-subplans-and-stacked-aggregations
+            , { StackedAggMergeRule }
             // planner/lateral-table-functions-and-key-self-joins
             // planner/union-scans-merge-and-share
             , { UnionScanShareRule }
             // planner/lateral-table-functions-and-key-self-joins
             // planner/group-key-star-joins
             // planner/shared-subplans-and-stacked-aggregations
+            , { StackedAggOverUnionMergeRule }
             // planner/status-ladder-case
             // planner/inline-values-join
             // planner/restrictions-from-or-conditions
