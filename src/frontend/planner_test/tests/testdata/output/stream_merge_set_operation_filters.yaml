@@ -27,16 +27,15 @@
     StreamMaterialize { columns: [k, a], stream_key: [k, a], pk_columns: [k, a], pk_conflict: NoCheck }
     └─StreamExchange { dist: HashShard(t.k) }
       └─StreamProject { exprs: [t.k, t.a] }
-        └─StreamFilter { predicate: (count($expr1) > 0:Int64) AND (count($expr2) > 0:Int64) }
-          └─StreamProject { exprs: [t.k, t.a, count($expr1), count($expr2)] }
-            └─StreamHashAgg { group_key: [t.k, t.a], aggs: [count($expr1), count($expr2), count] }
+        └─StreamFilter { predicate: (count($expr3) > 0:Int64) AND (count($expr4) > 0:Int64) }
+          └─StreamProject { exprs: [t.k, t.a, count($expr3), count($expr4)] }
+            └─StreamHashAgg { group_key: [t.k, t.a], aggs: [count($expr3), count($expr4), count] }
               └─StreamExchange { dist: HashShard(t.k, t.a) }
-                └─StreamProject { exprs: [t.k, t.a, Case((flag = 0:Int64), 1:Int32, null:Int32) as $expr1, Case((flag = 0:Int64), null:Int32, 1:Int32) as $expr2, flag] }
-                  └─StreamFilter { predicate: Case((flag = 0:Int64), (t.a > 1:Int32), (flag = 1:Int64), (t.b < 5:Int32)) }
-                    └─StreamProject { exprs: [t.k, t.a, t.b, flag] }
-                      └─StreamExpand { column_subsets: [[t.k, t.a, t.b], [t.k, t.a, t.b]] }
-                        └─StreamFilter { predicate: ((t.a > 1:Int32) OR (t.b < 5:Int32)) }
-                          └─StreamTableScan { table: t, columns: [t.k, t.a, t.b], stream_scan_type: SnapshotBackfill, stream_key: [t.k], pk: [k], dist: UpstreamHashShard(t.k) }
+                └─StreamProject { exprs: [t.k, t.a, Case((flag = 0:Int64), 1:Int32, null:Int32) as $expr3, Case((flag = 0:Int64), null:Int32, 1:Int32) as $expr4, flag] }
+                  └─StreamExpand { column_subsets: [[t.k, t.a, $expr1, $expr2], [t.k, t.a, $expr1, $expr2]], conditions: [$expr1, $expr2] }
+                    └─StreamProject { exprs: [t.k, t.a, (t.a > 1:Int32) as $expr1, (t.b < 5:Int32) as $expr2] }
+                      └─StreamFilter { predicate: ((t.a > 1:Int32) OR (t.b < 5:Int32)) }
+                        └─StreamTableScan { table: t, columns: [t.k, t.a, t.b], stream_scan_type: SnapshotBackfill, stream_key: [t.k], pk: [k], dist: UpstreamHashShard(t.k) }
 - name: union of two filters, whole rows
   before:
   - setup
@@ -286,16 +285,15 @@
   stream_plan: |-
     StreamMaterialize { columns: [a], stream_key: [a], pk_columns: [a], pk_conflict: NoCheck }
     └─StreamProject { exprs: [t.a] }
-      └─StreamFilter { predicate: (count($expr1) > 0:Int64) AND (count($expr2) > 0:Int64) }
-        └─StreamProject { exprs: [t.a, count($expr1), count($expr2)] }
-          └─StreamHashAgg { group_key: [t.a], aggs: [count($expr1), count($expr2), count] }
+      └─StreamFilter { predicate: (count($expr3) > 0:Int64) AND (count($expr4) > 0:Int64) }
+        └─StreamProject { exprs: [t.a, count($expr3), count($expr4)] }
+          └─StreamHashAgg { group_key: [t.a], aggs: [count($expr3), count($expr4), count] }
             └─StreamExchange { dist: HashShard(t.a) }
-              └─StreamProject { exprs: [t.a, Case((flag = 0:Int64), 1:Int32, null:Int32) as $expr1, Case((flag = 0:Int64), null:Int32, 1:Int32) as $expr2, t.k, flag] }
-                └─StreamFilter { predicate: Case((flag = 0:Int64), (t.a > 1:Int32), (flag = 1:Int64), (t.b < 5:Int32)) }
-                  └─StreamProject { exprs: [t.a, t.b, flag, t.k] }
-                    └─StreamExpand { column_subsets: [[t.a, t.b], [t.a, t.b]] }
-                      └─StreamFilter { predicate: ((t.a > 1:Int32) OR (t.b < 5:Int32)) }
-                        └─StreamTableScan { table: t, columns: [t.a, t.b, t.k], stream_scan_type: SnapshotBackfill, stream_key: [t.k], pk: [k], dist: UpstreamHashShard(t.k) }
+              └─StreamProject { exprs: [t.a, Case((flag = 0:Int64), 1:Int32, null:Int32) as $expr3, Case((flag = 0:Int64), null:Int32, 1:Int32) as $expr4, t.k, flag] }
+                └─StreamExpand { column_subsets: [[t.a, $expr1, $expr2], [t.a, $expr1, $expr2]], conditions: [$expr1, $expr2] }
+                  └─StreamProject { exprs: [t.a, (t.a > 1:Int32) as $expr1, (t.b < 5:Int32) as $expr2, t.k] }
+                    └─StreamFilter { predicate: ((t.a > 1:Int32) OR (t.b < 5:Int32)) }
+                      └─StreamTableScan { table: t, columns: [t.a, t.b, t.k], stream_scan_type: SnapshotBackfill, stream_key: [t.k], pk: [k], dist: UpstreamHashShard(t.k) }
 - name: except whose second filter reads a column that is not output
   before:
   - setup
@@ -315,16 +313,15 @@
   stream_plan: |-
     StreamMaterialize { columns: [a], stream_key: [a], pk_columns: [a], pk_conflict: NoCheck }
     └─StreamProject { exprs: [t.a] }
-      └─StreamFilter { predicate: (count($expr1) > 0:Int64) AND (count($expr2) = 0:Int64) }
-        └─StreamProject { exprs: [t.a, count($expr1), count($expr2)] }
-          └─StreamHashAgg { group_key: [t.a], aggs: [count($expr1), count($expr2), count] }
+      └─StreamFilter { predicate: (count($expr3) > 0:Int64) AND (count($expr4) = 0:Int64) }
+        └─StreamProject { exprs: [t.a, count($expr3), count($expr4)] }
+          └─StreamHashAgg { group_key: [t.a], aggs: [count($expr3), count($expr4), count] }
             └─StreamExchange { dist: HashShard(t.a) }
-              └─StreamProject { exprs: [t.a, Case((flag = 0:Int64), 1:Int32, null:Int32) as $expr1, Case((flag = 0:Int64), null:Int32, 1:Int32) as $expr2, t.k, flag] }
-                └─StreamFilter { predicate: Case((flag = 0:Int64), (t.a > 1:Int32), (flag = 1:Int64), (t.b < 5:Int32)) }
-                  └─StreamProject { exprs: [t.a, t.b, flag, t.k] }
-                    └─StreamExpand { column_subsets: [[t.a, t.b], [t.a, t.b]] }
-                      └─StreamFilter { predicate: ((t.a > 1:Int32) OR (t.b < 5:Int32)) }
-                        └─StreamTableScan { table: t, columns: [t.a, t.b, t.k], stream_scan_type: SnapshotBackfill, stream_key: [t.k], pk: [k], dist: UpstreamHashShard(t.k) }
+              └─StreamProject { exprs: [t.a, Case((flag = 0:Int64), 1:Int32, null:Int32) as $expr3, Case((flag = 0:Int64), null:Int32, 1:Int32) as $expr4, t.k, flag] }
+                └─StreamExpand { column_subsets: [[t.a, $expr1, $expr2], [t.a, $expr1, $expr2]], conditions: [$expr1, $expr2] }
+                  └─StreamProject { exprs: [t.a, (t.a > 1:Int32) as $expr1, (t.b < 5:Int32) as $expr2, t.k] }
+                    └─StreamFilter { predicate: ((t.a > 1:Int32) OR (t.b < 5:Int32)) }
+                      └─StreamTableScan { table: t, columns: [t.a, t.b, t.k], stream_scan_type: SnapshotBackfill, stream_key: [t.k], pk: [k], dist: UpstreamHashShard(t.k) }
 - name: intersect whose filters read a numeric output column
   before:
   - setup
@@ -368,17 +365,16 @@
             └─BatchScan { table: t, columns: [t.b], distribution: SomeShard }
   stream_plan: |-
     StreamMaterialize { columns: [a], stream_key: [a], pk_columns: [a], pk_conflict: NoCheck }
-    └─StreamProject { exprs: [$expr1] }
-      └─StreamFilter { predicate: (count($expr2) > 0:Int64) AND (count($expr3) > 0:Int64) }
-        └─StreamProject { exprs: [$expr1, count($expr2), count($expr3)] }
-          └─StreamHashAgg { group_key: [$expr1], aggs: [count($expr2), count($expr3), count] }
-            └─StreamExchange { dist: HashShard($expr1) }
-              └─StreamProject { exprs: [Case((flag = 0:Int64), t.a, t.b) as $expr1, Case((flag = 0:Int64), 1:Int32, null:Int32) as $expr2, Case((flag = 0:Int64), null:Int32, 1:Int32) as $expr3, t.k, flag] }
-                └─StreamFilter { predicate: Case((flag = 0:Int64), (t.a > 1:Int32), (flag = 1:Int64), (t.b < 5:Int32)) }
-                  └─StreamProject { exprs: [t.a, t.b, flag, t.k] }
-                    └─StreamExpand { column_subsets: [[t.a, t.b], [t.a, t.b]] }
-                      └─StreamFilter { predicate: ((t.a > 1:Int32) OR (t.b < 5:Int32)) }
-                        └─StreamTableScan { table: t, columns: [t.a, t.b, t.k], stream_scan_type: SnapshotBackfill, stream_key: [t.k], pk: [k], dist: UpstreamHashShard(t.k) }
+    └─StreamProject { exprs: [$expr3] }
+      └─StreamFilter { predicate: (count($expr4) > 0:Int64) AND (count($expr5) > 0:Int64) }
+        └─StreamProject { exprs: [$expr3, count($expr4), count($expr5)] }
+          └─StreamHashAgg { group_key: [$expr3], aggs: [count($expr4), count($expr5), count] }
+            └─StreamExchange { dist: HashShard($expr3) }
+              └─StreamProject { exprs: [Case((flag = 0:Int64), t.a, t.b) as $expr3, Case((flag = 0:Int64), 1:Int32, null:Int32) as $expr4, Case((flag = 0:Int64), null:Int32, 1:Int32) as $expr5, t.k, flag] }
+                └─StreamExpand { column_subsets: [[t.a, t.b, $expr1, $expr2], [t.a, t.b, $expr1, $expr2]], conditions: [$expr1, $expr2] }
+                  └─StreamProject { exprs: [t.a, t.b, (t.a > 1:Int32) as $expr1, (t.b < 5:Int32) as $expr2, t.k] }
+                    └─StreamFilter { predicate: ((t.a > 1:Int32) OR (t.b < 5:Int32)) }
+                      └─StreamTableScan { table: t, columns: [t.a, t.b, t.k], stream_scan_type: SnapshotBackfill, stream_key: [t.k], pk: [k], dist: UpstreamHashShard(t.k) }
 - name: different tables
   before:
   - setup

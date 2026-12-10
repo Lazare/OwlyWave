@@ -50,6 +50,7 @@ use risingwave_common::catalog::TableId;
 use risingwave_common::types::DataType;
 use risingwave_common::util::iter_util::ZipEqFast;
 
+use super::never_true_predicate_rule::is_never_true;
 use super::prelude::{PlanRef, *};
 use super::repeated_lookup_merge_rule::{
     PureScan, and_all, map_input_refs, pure_scan, referred_columns, table_column,
@@ -241,7 +242,7 @@ impl Rule<Logical> for UnionScanMergeRule {
                 .iter()
                 .map(|&index| branches[index].as_ref().expect("a branch"))
                 .collect();
-            new_inputs[group[0]] = Some(merge(&members));
+            new_inputs[group[0]] = Some(merge(&members, self.for_batch));
             for &index in &group[1..] {
                 new_inputs[index] = None;
             }
@@ -344,12 +345,136 @@ pub(super) fn position_in(read: &Option<Vec<usize>>, column: usize) -> usize {
     }
 }
 
-/// Builds the single read of the branches, which read the same base.
-fn merge(members: &[&Branch]) -> PlanRef {
-    let first = members[0];
+/// Whether no row can pass the filters of two of the branches: for every pair, the conjunction
+/// of their predicates is never `TRUE` (see [`is_never_true`], and [`excludes`] for a conjunct
+/// and its negation).
+fn pairwise_disjoint(members: &[&Branch]) -> bool {
+    members.iter().enumerate().all(|(i, left)| {
+        members[i + 1..].iter().all(|right| {
+            let conjunctions: Vec<ExprImpl> = left
+                .predicate
+                .iter()
+                .chain(&right.predicate)
+                .cloned()
+                .collect();
+            is_never_true(&Condition { conjunctions })
+                || left
+                    .predicate
+                    .iter()
+                    .any(|a| right.predicate.iter().any(|b| excludes(a, b)))
+        })
+    })
+}
 
-    // What every branch requires is checked once below the `Expand`, with one of what each
-    // branch requires besides; the latter is checked again for the copy of each branch.
+/// Whether two conjuncts are never both `TRUE`: one is the negation of the other (`NOT e`,
+/// `e IS NULL` against `e IS NOT NULL`, `e IS TRUE` against `e IS NOT TRUE`, `e IS FALSE`
+/// against `e IS NOT FALSE`), for the same pure expression `e`.
+fn excludes(a: &ExprImpl, b: &ExprImpl) -> bool {
+    let negation = |expr: &ExprImpl| -> Option<(ExprType, ExprImpl)> {
+        let call = expr.as_function_call()?;
+        let [input] = call.inputs() else {
+            return None;
+        };
+        let opposite = match call.func_type() {
+            ExprType::Not => return Some((ExprType::Not, input.clone())),
+            ExprType::IsNull => ExprType::IsNotNull,
+            ExprType::IsNotNull => ExprType::IsNull,
+            ExprType::IsTrue => ExprType::IsNotTrue,
+            ExprType::IsNotTrue => ExprType::IsTrue,
+            ExprType::IsFalse => ExprType::IsNotFalse,
+            ExprType::IsNotFalse => ExprType::IsFalse,
+            _ => return None,
+        };
+        Some((opposite, input.clone()))
+    };
+    let is_negation_of = |negated: &ExprImpl, other: &ExprImpl| match negation(negated) {
+        // `NOT e` against `e`.
+        Some((ExprType::Not, inner)) => inner == *other && inner.is_pure(),
+        // `e IS NULL` against `e IS NOT NULL`, ...
+        Some((opposite, inner)) => other.as_function_call().is_some_and(|call| {
+            call.func_type() == opposite && call.inputs() == [inner.clone()] && inner.is_pure()
+        }),
+        None => false,
+    };
+    is_negation_of(a, b) || is_negation_of(b, a)
+}
+
+fn literal_flag(branch: usize) -> ExprImpl {
+    ExprImpl::literal_bigint(branch as i64)
+}
+
+/// The output columns of the merged branches over `plan`, whose column `flag` holds the number
+/// of the branch of each row: `CASE` on the flag of the expressions of the branches, mapped onto
+/// the columns of `plan` by `on_plan`.
+fn project_branches(
+    members: &[&Branch],
+    plan: PlanRef,
+    flag: usize,
+    on_plan: impl Fn(&ExprImpl) -> ExprImpl,
+) -> PlanRef {
+    let flag_is = |branch: usize| -> ExprImpl {
+        FunctionCall::new_unchecked(
+            ExprType::Equal,
+            vec![
+                InputRef::new(flag, DataType::Int64).into(),
+                literal_flag(branch),
+            ],
+            DataType::Boolean,
+        )
+        .into()
+    };
+    let exprs: Vec<ExprImpl> = (0..members[0].exprs.len())
+        .map(|column| {
+            let of_branch: Vec<ExprImpl> = members
+                .iter()
+                .map(|member| on_plan(&member.exprs[column]))
+                .collect();
+            if of_branch.iter().all(|expr| *expr == of_branch[0]) {
+                return of_branch[0].clone();
+            }
+            let return_type = of_branch[0].return_type();
+            let last = of_branch.len() - 1;
+            let mut inputs = vec![];
+            for (branch, expr) in of_branch.into_iter().enumerate() {
+                // The rows of the last branch are the only ones left.
+                if branch < last {
+                    inputs.push(flag_is(branch));
+                }
+                inputs.push(expr);
+            }
+            FunctionCall::new_unchecked(ExprType::Case, inputs, return_type).into()
+        })
+        .collect();
+    LogicalProject::create(plan, exprs)
+}
+
+/// Builds the single read of the branches, which read the same base.
+///
+/// - Branches whose filters no row can pass together (`*_merge_disjoint_union_scans`): each row
+///   gives at most one row, that of the first branch whose filter is `TRUE`; the number of that
+///   branch is computed from the row, and no copy is made.
+/// - Otherwise, an `Expand` makes one copy of the row per branch, numbered by its flag. With
+///   `*_merge_union_scans_conditional_copies`, the copy of a branch is only made when its filter
+///   is `TRUE`, evaluated once per row below the `Expand`; without, every copy is made and a
+///   filter drops those of the branches whose filter is not `TRUE`.
+fn merge(members: &[&Branch], for_batch: bool) -> PlanRef {
+    let ctx = members[0].plan.ctx();
+    let config = ctx.session_ctx().config();
+    let (disjoint_enabled, conditional_enabled) = if for_batch {
+        (
+            config.batch_merge_disjoint_union_scans(),
+            config.batch_merge_union_scans_conditional_copies(),
+        )
+    } else {
+        (
+            config.streaming_merge_disjoint_union_scans(),
+            config.streaming_merge_union_scans_conditional_copies(),
+        )
+    };
+    drop(config);
+
+    // What every branch requires is checked once below, with one of what each branch requires
+    // besides; the latter is checked again for the rows of each branch.
     let (common, own) = split_predicates(members);
     let mut below = common;
     if own.iter().all(|conjuncts| !conjuncts.is_empty()) {
@@ -360,12 +485,9 @@ fn merge(members: &[&Branch]) -> PlanRef {
                 .expect("at least two branches"),
         );
     }
+    let disjoint = disjoint_enabled && pairwise_disjoint(members);
     let (input, read) = read_base(members, below);
     let position = |column: usize| position_in(&read, column);
-
-    // One copy of each row per branch: the copy of the branch `i` has `flag = i`. Every subset
-    // keeps every column, so that no column is replaced with `NULL`; the expressions below refer
-    // to the original columns, in the second half of the output.
     let width = input.schema().len();
     let types: Vec<DataType> = input
         .schema()
@@ -373,37 +495,99 @@ fn merge(members: &[&Branch]) -> PlanRef {
         .iter()
         .map(|field| field.data_type())
         .collect();
+    // An expression over the columns of the base, over the columns of the read shifted by
+    // `offset`.
+    let on_read = |expr: &ExprImpl, offset: usize| {
+        map_input_refs(expr, |r| {
+            let column = position(r.index());
+            InputRef::new(offset + column, types[column].clone()).into()
+        })
+    };
+    // What each branch requires besides, over the columns of the read (`None`: nothing).
+    let conditions: Vec<Option<ExprImpl>> = own
+        .into_iter()
+        .map(|conjuncts| (!conjuncts.is_empty()).then(|| on_read(&and_all(conjuncts), 0)))
+        .collect();
+    let identity = || -> Vec<ExprImpl> {
+        (0..width)
+            .map(|column| InputRef::new(column, types[column].clone()).into())
+            .collect()
+    };
+
+    if disjoint {
+        // The number of the branch of a row: the first branch whose condition is `TRUE`. The read
+        // only gives rows for which one condition is `TRUE` (the `OR` of the conditions, or a
+        // branch without one), so the last branch takes the rest. At most one condition is
+        // `TRUE`: the row is that of the branch.
+        let last = members.len() - 1;
+        let mut inputs = vec![];
+        for (branch, condition) in conditions.into_iter().enumerate().take(last) {
+            inputs.push(condition.unwrap_or_else(|| ExprImpl::literal_bool(true)));
+            inputs.push(literal_flag(branch));
+        }
+        inputs.push(literal_flag(last));
+        let flag: ExprImpl =
+            FunctionCall::new_unchecked(ExprType::Case, inputs, DataType::Int64).into();
+        let mut exprs = identity();
+        exprs.push(flag);
+        let flagged = LogicalProject::create(input, exprs);
+        return project_branches(members, flagged, width, |expr| on_read(expr, 0));
+    }
+
+    if conditional_enabled && conditions.iter().any(Option::is_some) {
+        // The condition of each branch, computed once per row, decides which copies are made.
+        let mut exprs = identity();
+        let mut condition_columns = vec![];
+        for condition in conditions {
+            condition_columns.push(condition.map(|condition| {
+                exprs.push(condition);
+                exprs.len() - 1
+            }));
+        }
+        let expand_width = exprs.len();
+        let with_conditions = LogicalProject::create(input, exprs);
+        let expand: PlanRef = LogicalExpand::new_with_conditions(
+            with_conditions,
+            vec![(0..expand_width).collect(); members.len()],
+            condition_columns,
+        )
+        .into();
+        // The expressions refer to the original columns, in the second half of the output.
+        return project_branches(members, expand, 2 * expand_width, |expr| {
+            on_read(expr, expand_width)
+        });
+    }
+
+    // One copy of each row per branch: the copy of the branch `i` has `flag = i`. Every subset
+    // keeps every column, so that no column is replaced with `NULL`; the expressions below refer
+    // to the original columns, in the second half of the output.
     let expand: PlanRef = LogicalExpand::create(input, vec![(0..width).collect(); members.len()]);
     let flag_is = |branch: usize| -> ExprImpl {
         FunctionCall::new_unchecked(
             ExprType::Equal,
             vec![
                 InputRef::new(2 * width, DataType::Int64).into(),
-                ExprImpl::literal_bigint(branch as i64),
+                literal_flag(branch),
             ],
             DataType::Boolean,
         )
         .into()
     };
-    let on_expand = |expr: &ExprImpl| {
-        map_input_refs(expr, |r| {
-            let column = position(r.index());
-            InputRef::new(width + column, types[column].clone()).into()
-        })
-    };
 
     // The copy of a branch is kept when what the branch requires besides is true. `CASE`
     // evaluates the condition of a branch on the copies of that branch only.
-    let filtered = if own.iter().all(|conjuncts| conjuncts.is_empty()) {
+    let filtered = if conditions.iter().all(Option::is_none) {
         expand
     } else {
         let mut inputs = vec![];
-        for (branch, conjuncts) in own.into_iter().enumerate() {
+        for (branch, condition) in conditions.into_iter().enumerate() {
             inputs.push(flag_is(branch));
-            inputs.push(if conjuncts.is_empty() {
-                ExprImpl::literal_bool(true)
-            } else {
-                on_expand(&and_all(conjuncts))
+            inputs.push(match condition {
+                None => ExprImpl::literal_bool(true),
+                // Over the original columns of the copy.
+                Some(condition) => map_input_refs(&condition, |r| {
+                    InputRef::new(width + r.index(), r.return_type()).into()
+                }),
             });
         }
         let predicate: ExprImpl =
@@ -415,31 +599,7 @@ fn merge(members: &[&Branch]) -> PlanRef {
             },
         )
     };
-
-    // The columns of the copy of a branch are those of the branch.
-    let exprs: Vec<ExprImpl> = (0..first.exprs.len())
-        .map(|column| {
-            let of_branch: Vec<ExprImpl> = members
-                .iter()
-                .map(|member| on_expand(&member.exprs[column]))
-                .collect();
-            if of_branch.iter().all(|expr| *expr == of_branch[0]) {
-                return of_branch[0].clone();
-            }
-            let return_type = of_branch[0].return_type();
-            let last = of_branch.len() - 1;
-            let mut inputs = vec![];
-            for (branch, expr) in of_branch.into_iter().enumerate() {
-                // The copies of the last branch are the only ones left.
-                if branch < last {
-                    inputs.push(flag_is(branch));
-                }
-                inputs.push(expr);
-            }
-            FunctionCall::new_unchecked(ExprType::Case, inputs, return_type).into()
-        })
-        .collect();
-    LogicalProject::create(filtered, exprs)
+    project_branches(members, filtered, 2 * width, |expr| on_read(expr, width))
 }
 
 /// Whether the scan of a table may be shared by the branches of a union. As for the merged

@@ -455,6 +455,10 @@ pub(crate) fn gen_create_mv_graph(
             // planner/union-scans-merge-and-share
             // Rule `UnionScanMergeRule`.
             || config.streaming_merge_union_scans()
+            // planner/union-scans-without-copies
+            // Keys of the merged branches and of set-returning functions.
+            || config.streaming_expand_branch_column_key()
+            || config.streaming_project_set_element_key()
             // planner/shared-subplans-and-stacked-aggregations
             || config.streaming_merge_stacked_aggregations()
             || config.streaming_share_identical_subplans()

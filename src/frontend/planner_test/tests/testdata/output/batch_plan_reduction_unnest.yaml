@@ -942,19 +942,17 @@
     union all
     select b, y from m where b > 0;
   optimized_logical_plan_for_batch: |-
-    LogicalProject { exprs: [Case((flag = 0:Int64), m.a, m.b) as $expr1, Case((flag = 0:Int64), m.x, m.y) as $expr2] }
-    └─LogicalFilter { predicate: Case((flag = 0:Int64), (m.a > 0:Int32), (flag = 1:Int64), (m.b > 0:Int32)) }
-      └─LogicalProject { exprs: [m.a, m.b, m.x, m.y, flag] }
-        └─LogicalExpand { column_subsets: [[m.a, m.b, m.x, m.y], [m.a, m.b, m.x, m.y]] }
-          └─LogicalScan { table: m, columns: [m.a, m.b, m.x, m.y], predicate: ((m.a > 0:Int32) OR (m.b > 0:Int32)) }
+    LogicalProject { exprs: [Case((flag = 0:Int64), m.a, m.b) as $expr3, Case((flag = 0:Int64), m.x, m.y) as $expr4] }
+    └─LogicalExpand { column_subsets: [[m.a, m.b, m.x, m.y, $expr1, $expr2], [m.a, m.b, m.x, m.y, $expr1, $expr2]], conditions: [$expr1, $expr2] }
+      └─LogicalProject { exprs: [m.a, m.b, m.x, m.y, (m.a > 0:Int32) as $expr1, (m.b > 0:Int32) as $expr2] }
+        └─LogicalScan { table: m, columns: [m.a, m.b, m.x, m.y], predicate: ((m.a > 0:Int32) OR (m.b > 0:Int32)) }
   batch_plan: |-
     BatchExchange { order: [], dist: Single }
-    └─BatchProject { exprs: [Case((flag = 0:Int64), m.a, m.b) as $expr1, Case((flag = 0:Int64), m.x, m.y) as $expr2] }
-      └─BatchFilter { predicate: Case((flag = 0:Int64), (m.a > 0:Int32), (flag = 1:Int64), (m.b > 0:Int32)) }
-        └─BatchProject { exprs: [m.a, m.b, m.x, m.y, flag] }
-          └─BatchExpand { column_subsets: [[m.a, m.b, m.x, m.y], [m.a, m.b, m.x, m.y]] }
-            └─BatchFilter { predicate: ((m.a > 0:Int32) OR (m.b > 0:Int32)) }
-              └─BatchScan { table: m, columns: [m.a, m.b, m.x, m.y], distribution: SomeShard }
+    └─BatchProject { exprs: [Case((flag = 0:Int64), m.a, m.b) as $expr3, Case((flag = 0:Int64), m.x, m.y) as $expr4] }
+      └─BatchExpand { column_subsets: [[m.a, m.b, m.x, m.y, $expr1, $expr2], [m.a, m.b, m.x, m.y, $expr1, $expr2]], conditions: [$expr1, $expr2] }
+        └─BatchProject { exprs: [m.a, m.b, m.x, m.y, (m.a > 0:Int32) as $expr1, (m.b > 0:Int32) as $expr2] }
+          └─BatchFilter { predicate: ((m.a > 0:Int32) OR (m.b > 0:Int32)) }
+            └─BatchScan { table: m, columns: [m.a, m.b, m.x, m.y], distribution: SomeShard }
 - name: union scans - three branches, two of them read the same table
   before:
   - tables
@@ -968,12 +966,11 @@
   batch_plan: |-
     BatchUnion { all: true }
     ├─BatchExchange { order: [], dist: Single }
-    │ └─BatchProject { exprs: [m.k, Case((flag = 0:Int64), m.a, m.b) as $expr1, Case((flag = 0:Int64), 'm':Varchar, 'm2':Varchar) as $expr2] }
-    │   └─BatchFilter { predicate: Case((flag = 0:Int64), (m.a > 0:Int32), (flag = 1:Int64), (m.b > 0:Int32)) }
-    │     └─BatchProject { exprs: [m.k, m.a, m.b, flag] }
-    │       └─BatchExpand { column_subsets: [[m.k, m.a, m.b], [m.k, m.a, m.b]] }
-    │         └─BatchFilter { predicate: ((m.a > 0:Int32) OR (m.b > 0:Int32)) }
-    │           └─BatchScan { table: m, columns: [m.k, m.a, m.b], distribution: UpstreamHashShard(m.k) }
+    │ └─BatchProject { exprs: [m.k, Case((flag = 0:Int64), m.a, m.b) as $expr3, Case((flag = 0:Int64), 'm':Varchar, 'm2':Varchar) as $expr4] }
+    │   └─BatchExpand { column_subsets: [[m.k, m.a, m.b, $expr1, $expr2], [m.k, m.a, m.b, $expr1, $expr2]], conditions: [$expr1, $expr2] }
+    │     └─BatchProject { exprs: [m.k, m.a, m.b, (m.a > 0:Int32) as $expr1, (m.b > 0:Int32) as $expr2] }
+    │       └─BatchFilter { predicate: ((m.a > 0:Int32) OR (m.b > 0:Int32)) }
+    │         └─BatchScan { table: m, columns: [m.k, m.a, m.b], distribution: UpstreamHashShard(m.k) }
     └─BatchExchange { order: [], dist: Single }
       └─BatchProject { exprs: [p.id, p.v, 'p':Varchar] }
         └─BatchScan { table: p, columns: [p.id, p.v], distribution: UpstreamHashShard(p.id) }
@@ -1001,12 +998,9 @@
     select k, -v from mw where v < 0;
   batch_plan: |-
     BatchExchange { order: [], dist: Single }
-    └─BatchProject { exprs: [mw.k, Case((flag = 0:Int64), mw.v, Neg(mw.v)) as $expr1] }
-      └─BatchFilter { predicate: Case((flag = 0:Int64), (mw.v > 0:Int32), (flag = 1:Int64), (mw.v < 0:Int32)) }
-        └─BatchProject { exprs: [mw.k, mw.v, flag] }
-          └─BatchExpand { column_subsets: [[mw.k, mw.v], [mw.k, mw.v]] }
-            └─BatchFilter { predicate: ((mw.v > 0:Int32) OR (mw.v < 0:Int32)) }
-              └─BatchScan { table: mw, columns: [mw.k, mw.v], distribution: SomeShard }
+    └─BatchProject { exprs: [mw.k, Case((Case((mw.v > 0:Int32), 0:Int64, 1:Int64) = 0:Int64), mw.v, Neg(mw.v)) as $expr1] }
+      └─BatchFilter { predicate: ((mw.v > 0:Int32) OR (mw.v < 0:Int32)) }
+        └─BatchScan { table: mw, columns: [mw.k, mw.v], distribution: SomeShard }
 - name: union scans kept - a branch with a join
   before:
   - tables

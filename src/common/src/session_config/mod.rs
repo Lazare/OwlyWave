@@ -447,6 +447,47 @@ pub struct SessionConfig {
     #[parameter(default = true, flags = "SESSION_INIT")]
     streaming_merge_union_scans: bool,
 
+    // planner/union-scans-without-copies
+    /// With `streaming_merge_union_scans`, when no row can pass the filters of two of the merged
+    /// branches (equalities to different constants, ranges that do not overlap, `IS NULL` against
+    /// a comparison), give each row of the table at most one row: the branch whose filter is true
+    /// is computed from the row, without a copy of the row per branch, and the stream key stays
+    /// the key of the table. Defaults to true.
+    #[parameter(default = true, flags = "SESSION_INIT")]
+    streaming_merge_disjoint_union_scans: bool,
+
+    /// The same as `streaming_merge_disjoint_union_scans`, for batch queries (with
+    /// `batch_merge_union_scans`). Defaults to true.
+    #[parameter(default = true, flags = "SESSION_INIT")]
+    batch_merge_disjoint_union_scans: bool,
+
+    /// With `streaming_merge_union_scans`, when the filters of the merged branches may overlap,
+    /// make a copy of a row only for the branches whose filter is true: each copy of the `Expand`
+    /// carries its condition, evaluated once per row, instead of a copy per branch that a filter
+    /// then drops. Defaults to true.
+    #[parameter(default = true, flags = "SESSION_INIT")]
+    streaming_merge_union_scans_conditional_copies: bool,
+
+    /// The same as `streaming_merge_union_scans_conditional_copies`, for batch queries (with
+    /// `batch_merge_union_scans`). Defaults to true.
+    #[parameter(default = true, flags = "SESSION_INIT")]
+    batch_merge_union_scans_conditional_copies: bool,
+
+    /// In the plan of a new streaming job, key a projection over an `Expand` (the merged branches
+    /// of a `UNION ALL`) by an output column that tells the branches apart (a different constant
+    /// per branch, a call of an injective function with a different constant argument) instead of
+    /// the flag of the `Expand`: the flag is then neither computed into the stream key nor stored
+    /// by the operators above. Defaults to true.
+    #[parameter(default = true, flags = "SESSION_INIT")]
+    streaming_expand_branch_column_key: bool,
+
+    /// In the plan of a new streaming job, key the rows of a set-returning function that yields
+    /// distinct values for one input row (`generate_series` and `range` of integers or decimals,
+    /// `jsonb_object_keys`), alone in its projection, by the value it yields instead of its
+    /// position (`projected_row_id`). Defaults to true.
+    #[parameter(default = true, flags = "SESSION_INIT")]
+    streaming_project_set_element_key: bool,
+
     // planner/shared-subplans-and-stacked-aggregations
     /// In the plan of a new streaming job, merge an aggregation over another aggregation into one
     /// aggregation of the input of the inner one, when the outer one groups by inner group key

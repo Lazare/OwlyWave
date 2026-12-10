@@ -202,18 +202,14 @@
     union all
     select a.id, h.v from a join h on a.k = h.sid where h.v < 0;
   stream_plan: |-
-    StreamMaterialize { columns: [id, v, h.id(hidden), a.k(hidden), flag(hidden)], stream_key: [id, h.id, a.k, flag], pk_columns: [id, h.id, a.k, flag], pk_conflict: NoCheck }
-    └─StreamExchange { dist: HashShard(a.id, h.id, a.k, flag) }
-      └─StreamProject { exprs: [a.id, h.v, h.id, a.k, flag] }
-        └─StreamFilter { predicate: Case((flag = 0:Int64), (h.v > 0:Int32), (flag = 1:Int64), (h.v < 0:Int32)) }
-          └─StreamProject { exprs: [a.id, h.v, flag, h.id, a.k] }
-            └─StreamExpand { column_subsets: [[a.id, h.v], [a.id, h.v]] }
-              └─StreamHashJoin { type: Inner, predicate: a.k = h.sid, output: [a.id, h.v, a.k, h.id] }
-                ├─StreamExchange { dist: HashShard(a.k) }
-                │ └─StreamTableScan { table: a, columns: [a.id, a.k], stream_scan_type: SnapshotBackfill, stream_key: [a.id], pk: [id], dist: UpstreamHashShard(a.id) }
-                └─StreamExchange { dist: HashShard(h.sid) }
-                  └─StreamFilter { predicate: ((h.v > 0:Int32) OR (h.v < 0:Int32)) }
-                    └─StreamTableScan { table: h, columns: [h.sid, h.v, h.id], stream_scan_type: SnapshotBackfill, stream_key: [h.id], pk: [id], dist: UpstreamHashShard(h.id) }
+    StreamMaterialize { columns: [id, v, a.k(hidden), h.id(hidden)], stream_key: [id, h.id, a.k], pk_columns: [id, h.id, a.k], pk_conflict: NoCheck }
+    └─StreamExchange { dist: HashShard(a.id, a.k, h.id) }
+      └─StreamHashJoin { type: Inner, predicate: a.k = h.sid, output: [a.id, h.v, a.k, h.id] }
+        ├─StreamExchange { dist: HashShard(a.k) }
+        │ └─StreamTableScan { table: a, columns: [a.id, a.k], stream_scan_type: SnapshotBackfill, stream_key: [a.id], pk: [id], dist: UpstreamHashShard(a.id) }
+        └─StreamExchange { dist: HashShard(h.sid) }
+          └─StreamFilter { predicate: ((h.v > 0:Int32) OR (h.v < 0:Int32)) }
+            └─StreamTableScan { table: h, columns: [h.sid, h.v, h.id], stream_scan_type: SnapshotBackfill, stream_key: [h.id], pk: [id], dist: UpstreamHashShard(h.id) }
 - name: the same join reading other columns is shared with the columns of both
   before:
   - setup_share
@@ -267,16 +263,15 @@
   stream_plan: |-
     StreamMaterialize { columns: [id, rid, r.id(hidden), m.code(hidden), flag(hidden)], stream_key: [id, r.id, m.code, flag], pk_columns: [id, r.id, m.code, flag], pk_conflict: NoCheck }
     └─StreamExchange { dist: HashShard(m.id, r.id, m.code, flag) }
-      └─StreamProject { exprs: [m.id, Case((flag = 0:Int64), r.id, r.x::Varchar) as $expr1, r.id, m.code, flag] }
-        └─StreamFilter { predicate: Case((flag = 0:Int64), (m.dir = 'c':Varchar), (flag = 1:Int64), (m.id > 5:Int32)) }
-          └─StreamProject { exprs: [m.id, m.dir, r.id, r.x, flag, m.code] }
-            └─StreamExpand { column_subsets: [[m.id, m.dir, r.id, r.x], [m.id, m.dir, r.id, r.x]] }
-              └─StreamHashJoin { type: LeftOuter, predicate: m.code = r.code, output: [m.id, m.dir, r.id, r.x, m.code] }
-                ├─StreamExchange { dist: HashShard(m.code) }
-                │ └─StreamFilter { predicate: ((m.dir = 'c':Varchar) OR (m.id > 5:Int32)) }
-                │   └─StreamTableScan { table: m, columns: [m.id, m.code, m.dir], stream_scan_type: SnapshotBackfill, stream_key: [m.id], pk: [id], dist: UpstreamHashShard(m.id) }
-                └─StreamExchange { dist: HashShard(r.code) }
-                  └─StreamTableScan { table: r, columns: [r.id, r.code, r.x], stream_scan_type: SnapshotBackfill, stream_key: [r.id], pk: [id], dist: UpstreamHashShard(r.id) }
+      └─StreamProject { exprs: [m.id, Case((flag = 0:Int64), r.id, r.x::Varchar) as $expr3, r.id, m.code, flag] }
+        └─StreamExpand { column_subsets: [[m.id, r.id, r.x, $expr1, $expr2], [m.id, r.id, r.x, $expr1, $expr2]], conditions: [$expr1, $expr2] }
+          └─StreamProject { exprs: [m.id, r.id, r.x, (m.dir = 'c':Varchar) as $expr1, (m.id > 5:Int32) as $expr2, m.code] }
+            └─StreamHashJoin { type: LeftOuter, predicate: m.code = r.code, output: [m.id, m.dir, r.id, r.x, m.code] }
+              ├─StreamExchange { dist: HashShard(m.code) }
+              │ └─StreamFilter { predicate: ((m.dir = 'c':Varchar) OR (m.id > 5:Int32)) }
+              │   └─StreamTableScan { table: m, columns: [m.id, m.code, m.dir], stream_scan_type: SnapshotBackfill, stream_key: [m.id], pk: [id], dist: UpstreamHashShard(m.id) }
+              └─StreamExchange { dist: HashShard(r.code) }
+                └─StreamTableScan { table: r, columns: [r.id, r.code, r.x], stream_scan_type: SnapshotBackfill, stream_key: [r.id], pk: [id], dist: UpstreamHashShard(r.id) }
 - name: kept - a left join filtered on its optional side in one copy
   before:
   - setup_share

@@ -109,15 +109,14 @@
     from (select 'A' as tag, id from o union all select 'B' as tag, id from o where amount > 5) u
     join s on s.region = u.tag and s.order_id = u.id;
   stream_plan: |-
-    StreamMaterialize { columns: [tag, id, sid, flag(hidden)], stream_key: [id, flag, sid, tag], pk_columns: [id, flag, sid, tag], pk_conflict: NoCheck }
-    └─StreamExchange { dist: HashShard($expr1, o.id, s.sid, flag) }
-      └─StreamHashJoin { type: Inner, predicate: $expr1 = s.region AND o.id = s.order_id, output: [$expr1, o.id, s.sid, flag] }
-        ├─StreamExchange { dist: HashShard(o.id, $expr1) }
-        │ └─StreamProject { exprs: [Case((flag = 0:Int64), 'A':Varchar, 'B':Varchar) as $expr1, o.id, flag] }
-        │   └─StreamFilter { predicate: Case((flag = 0:Int64), true:Boolean, (flag = 1:Int64), (o.amount > 5:Int32)) }
-        │     └─StreamProject { exprs: [o.id, o.amount, flag] }
-        │       └─StreamExpand { column_subsets: [[o.id, o.amount], [o.id, o.amount]] }
-        │         └─StreamTableScan { table: o, columns: [o.id, o.amount], stream_scan_type: SnapshotBackfill, stream_key: [o.id], pk: [id], dist: UpstreamHashShard(o.id) }
+    StreamMaterialize { columns: [tag, id, sid], stream_key: [tag, id, sid], pk_columns: [tag, id, sid], pk_conflict: NoCheck }
+    └─StreamExchange { dist: HashShard($expr2, o.id, s.sid) }
+      └─StreamHashJoin { type: Inner, predicate: $expr2 = s.region AND o.id = s.order_id, output: [$expr2, o.id, s.sid] }
+        ├─StreamExchange { dist: HashShard(o.id, $expr2) }
+        │ └─StreamProject { exprs: [Case((flag = 0:Int64), 'A':Varchar, 'B':Varchar) as $expr2, o.id] }
+        │   └─StreamExpand { column_subsets: [[o.id, $expr1], [o.id, $expr1]], conditions: [true, $expr1] }
+        │     └─StreamProject { exprs: [o.id, (o.amount > 5:Int32) as $expr1] }
+        │       └─StreamTableScan { table: o, columns: [o.id, o.amount], stream_scan_type: SnapshotBackfill, stream_key: [o.id], pk: [id], dist: UpstreamHashShard(o.id) }
         └─StreamExchange { dist: HashShard(s.order_id, s.region) }
           └─StreamFilter { predicate: In(s.region, 'A':Varchar, 'B':Varchar) }
             └─StreamTableScan { table: s, columns: [s.sid, s.order_id, s.region], stream_scan_type: SnapshotBackfill, stream_key: [s.sid], pk: [sid], dist: UpstreamHashShard(s.sid) }
