@@ -4,6 +4,7 @@
     set streaming_reduce_stream_key = false;
     set streaming_simplify_on_unique_key = true;
     set streaming_preserve_mv_key = true;
+    set streaming_merge_union_scans = true;
     set streaming_extended_unique_keys = true;
     set streaming_expand_branch_keys = true;
     create table a (id varchar primary key, amount int, c1 int, c2 int, tag varchar);
@@ -20,6 +21,7 @@
   sql: |
     set streaming_simplify_on_unique_key = true;
     set streaming_preserve_mv_key = true;
+    set streaming_merge_union_scans = true;
     set streaming_extended_unique_keys = true;
     set streaming_expand_branch_keys = true;
     set streaming_reduce_stream_key = true;
@@ -37,6 +39,7 @@
   sql: |
     set streaming_simplify_on_unique_key = true;
     set streaming_preserve_mv_key = true;
+    set streaming_merge_union_scans = true;
     set streaming_extended_unique_keys = true;
     set streaming_expand_branch_keys = true;
     set streaming_reduce_stream_key = true;
@@ -55,6 +58,7 @@
   sql: |
     set streaming_simplify_on_unique_key = true;
     set streaming_preserve_mv_key = false;
+    set streaming_merge_union_scans = true;
     set streaming_extended_unique_keys = true;
     set streaming_expand_branch_keys = true;
     set streaming_reduce_stream_key = true;

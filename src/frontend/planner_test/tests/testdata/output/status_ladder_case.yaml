@@ -261,13 +261,12 @@
       ) u
     ) x where rn = 1;
   optimized_logical_plan_for_stream: |-
-    LogicalProject { exprs: [f.k, $expr1] }
+    LogicalProject { exprs: [f.k, $expr2] }
     └─LogicalTopN { order: [1:Int32 DESC], limit: 1, offset: 0, group_key: [f.k] }
-      └─LogicalProject { exprs: [f.k, Case((flag = 0:Int64), 'open':Varchar, 'paid':Varchar) as $expr1, 1:Int32] }
-        └─LogicalFilter { predicate: Case((flag = 0:Int64), true:Boolean, (flag = 1:Int64), (f.amt > 0:Int32)) }
-          └─LogicalProject { exprs: [f.k, f.amt, flag] }
-            └─LogicalExpand { column_subsets: [[f.k, f.amt], [f.k, f.amt]] }
-              └─LogicalScan { table: f, columns: [f.k, f.amt] }
+      └─LogicalProject { exprs: [f.k, Case((flag = 0:Int64), 'open':Varchar, 'paid':Varchar) as $expr2, 1:Int32] }
+        └─LogicalExpand { column_subsets: [[f.k, $expr1], [f.k, $expr1]], conditions: [true, $expr1] }
+          └─LogicalProject { exprs: [f.k, (f.amt > 0:Int32) as $expr1] }
+            └─LogicalScan { table: f, columns: [f.k, f.amt] }
 - name: kept - a status that is not a literal
   before:
   - setup
@@ -279,13 +278,12 @@
       ) u
     ) x where rn = 1;
   optimized_logical_plan_for_stream: |-
-    LogicalProject { exprs: [f.k, $expr1] }
-    └─LogicalTopN { order: [$expr2 DESC], limit: 1, offset: 0, group_key: [f.k] }
-      └─LogicalProject { exprs: [f.k, Case((flag = 0:Int64), 'open':Varchar, f.st) as $expr1, Case((flag = 0:Int64), 1:Int32, 2:Int32) as $expr2] }
-        └─LogicalFilter { predicate: Case((flag = 0:Int64), true:Boolean, (flag = 1:Int64), (f.amt > 0:Int32)) }
-          └─LogicalProject { exprs: [f.k, f.st, f.amt, flag] }
-            └─LogicalExpand { column_subsets: [[f.k, f.st, f.amt], [f.k, f.st, f.amt]] }
-              └─LogicalScan { table: f, columns: [f.k, f.st, f.amt] }
+    LogicalProject { exprs: [f.k, $expr2] }
+    └─LogicalTopN { order: [$expr3 DESC], limit: 1, offset: 0, group_key: [f.k] }
+      └─LogicalProject { exprs: [f.k, Case((flag = 0:Int64), 'open':Varchar, f.st) as $expr2, Case((flag = 0:Int64), 1:Int32, 2:Int32) as $expr3] }
+        └─LogicalExpand { column_subsets: [[f.k, f.st, $expr1], [f.k, f.st, $expr1]], conditions: [true, $expr1] }
+          └─LogicalProject { exprs: [f.k, f.st, (f.amt > 0:Int32) as $expr1] }
+            └─LogicalScan { table: f, columns: [f.k, f.st, f.amt] }
 - name: kept - the branches compute the key differently
   before:
   - setup
@@ -297,13 +295,12 @@
       ) u
     ) x where rn = 1;
   optimized_logical_plan_for_stream: |-
-    LogicalProject { exprs: [$expr1, $expr2] }
-    └─LogicalTopN { order: [$expr3 DESC], limit: 1, offset: 0, group_key: [$expr1] }
-      └─LogicalProject { exprs: [Case((flag = 0:Int64), f.k, f.r) as $expr1, Case((flag = 0:Int64), 'open':Varchar, 'paid':Varchar) as $expr2, Case((flag = 0:Int64), 1:Int32, 2:Int32) as $expr3] }
-        └─LogicalFilter { predicate: Case((flag = 0:Int64), true:Boolean, (flag = 1:Int64), (f.amt > 0:Int32)) }
-          └─LogicalProject { exprs: [f.r, f.k, f.amt, flag] }
-            └─LogicalExpand { column_subsets: [[f.r, f.k, f.amt], [f.r, f.k, f.amt]] }
-              └─LogicalScan { table: f, columns: [f.r, f.k, f.amt] }
+    LogicalProject { exprs: [$expr2, $expr3] }
+    └─LogicalTopN { order: [$expr4 DESC], limit: 1, offset: 0, group_key: [$expr2] }
+      └─LogicalProject { exprs: [Case((flag = 0:Int64), f.k, f.r) as $expr2, Case((flag = 0:Int64), 'open':Varchar, 'paid':Varchar) as $expr3, Case((flag = 0:Int64), 1:Int32, 2:Int32) as $expr4] }
+        └─LogicalExpand { column_subsets: [[f.r, f.k, $expr1], [f.r, f.k, $expr1]], conditions: [true, $expr1] }
+          └─LogicalProject { exprs: [f.r, f.k, (f.amt > 0:Int32) as $expr1] }
+            └─LogicalScan { table: f, columns: [f.r, f.k, f.amt] }
 - name: kept - two rows per key
   before:
   - setup
@@ -315,13 +312,12 @@
       ) u
     ) x where rn <= 2;
   optimized_logical_plan_for_stream: |-
-    LogicalProject { exprs: [f.k, $expr1] }
-    └─LogicalTopN { order: [$expr2 DESC], limit: 2, offset: 0, group_key: [f.k] }
-      └─LogicalProject { exprs: [f.k, Case((flag = 0:Int64), 'open':Varchar, 'paid':Varchar) as $expr1, Case((flag = 0:Int64), 1:Int32, 2:Int32) as $expr2] }
-        └─LogicalFilter { predicate: Case((flag = 0:Int64), true:Boolean, (flag = 1:Int64), (f.amt > 0:Int32)) }
-          └─LogicalProject { exprs: [f.k, f.amt, flag] }
-            └─LogicalExpand { column_subsets: [[f.k, f.amt], [f.k, f.amt]] }
-              └─LogicalScan { table: f, columns: [f.k, f.amt] }
+    LogicalProject { exprs: [f.k, $expr2] }
+    └─LogicalTopN { order: [$expr3 DESC], limit: 2, offset: 0, group_key: [f.k] }
+      └─LogicalProject { exprs: [f.k, Case((flag = 0:Int64), 'open':Varchar, 'paid':Varchar) as $expr2, Case((flag = 0:Int64), 1:Int32, 2:Int32) as $expr3] }
+        └─LogicalExpand { column_subsets: [[f.k, $expr1], [f.k, $expr1]], conditions: [true, $expr1] }
+          └─LogicalProject { exprs: [f.k, (f.amt > 0:Int32) as $expr1] }
+            └─LogicalScan { table: f, columns: [f.k, f.amt] }
 - name: kept - another column of the row is output
   before:
   - setup
@@ -333,13 +329,12 @@
       ) u
     ) x where rn = 1;
   optimized_logical_plan_for_stream: |-
-    LogicalProject { exprs: [f.k, $expr1, f.amt] }
-    └─LogicalTopN { order: [$expr2 DESC], limit: 1, offset: 0, group_key: [f.k] }
-      └─LogicalProject { exprs: [f.k, Case((flag = 0:Int64), 'open':Varchar, 'paid':Varchar) as $expr1, f.amt, Case((flag = 0:Int64), 1:Int32, 2:Int32) as $expr2] }
-        └─LogicalFilter { predicate: Case((flag = 0:Int64), true:Boolean, (flag = 1:Int64), (f.amt > 0:Int32)) }
-          └─LogicalProject { exprs: [f.k, f.amt, flag] }
-            └─LogicalExpand { column_subsets: [[f.k, f.amt], [f.k, f.amt]] }
-              └─LogicalScan { table: f, columns: [f.k, f.amt] }
+    LogicalProject { exprs: [f.k, $expr2, f.amt] }
+    └─LogicalTopN { order: [$expr3 DESC], limit: 1, offset: 0, group_key: [f.k] }
+      └─LogicalProject { exprs: [f.k, Case((flag = 0:Int64), 'open':Varchar, 'paid':Varchar) as $expr2, f.amt, Case((flag = 0:Int64), 1:Int32, 2:Int32) as $expr3] }
+        └─LogicalExpand { column_subsets: [[f.k, f.amt, $expr1], [f.k, f.amt, $expr1]], conditions: [true, $expr1] }
+          └─LogicalProject { exprs: [f.k, f.amt, (f.amt > 0:Int32) as $expr1] }
+            └─LogicalScan { table: f, columns: [f.k, f.amt] }
 - name: off - one aggregation per GROUP BY branch
   before:
   - setup_off
