@@ -56,9 +56,13 @@ the last column names the branch it continues (it changes the same lines).
 | 25 | `fork/barrier-stall-warning` |  |
 | 26 | `fork/block-cache-exact-buffers` |  |
 | 27 | `fork/memory-manager-exhausted-warning` |  |
-| 28 | `fork/ci-multiarch-image` |  |
-| 29 | `fork/ci-validation` |  |
-| 30 | `fork/docs` |  |
+| 28 | `fork/cdc-split-outside-ddl-lock` |  |
+| 29 | `fork/cdc-backfill-collation-safe-order` |  |
+| 30 | `fork/cdc-split-bounds-from-statistics` | `fork/cdc-backfill-collation-safe-order` |
+| 31 | `fork/cdc-initial-load-conflict-check` |  |
+| 32 | `fork/ci-multiarch-image` |  |
+| 33 | `fork/ci-validation` |  |
+| 34 | `fork/docs` |  |
 
 The content of each branch is described in the [list of evolutions](README.md) and in the notes
 of [`corrections/`](corrections/) and [`evolutions/`](evolutions/).

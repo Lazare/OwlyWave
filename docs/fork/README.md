@@ -247,6 +247,7 @@ in any image), **in progress** (no published code).
 | [Snapshot backfill lag warning](evolutions/snapshot-backfill-lag-warning.md) | operations | `fork/fix-snapshot-backfill` | candidate | `[meta.developer] snapshot_backfill_lag_warn_threshold_secs` (300, 0 disables), `snapshot_backfill_lag_warn_max_interval_secs` (1800) |
 | [Block cache read buffers](evolutions/block-cache-read-buffers.md) | engine | `fork/block-cache-exact-buffers` | candidate | none |
 | [Memory manager exhausted warning](evolutions/memory-manager-exhausted-warning.md) | operations | `fork/memory-manager-exhausted-warning` | candidate | `[streaming.developer] memory_manager_exhausted_warn_threshold_secs` (60, 0 disables) |
+| [Postgres CDC table backfill: splits outside the DDL locks, split bounds from statistics, initial load without conflict check](evolutions/cdc-table-backfill-postgres.md) | engine | `fork/cdc-split-outside-ddl-lock`, `fork/cdc-split-bounds-from-statistics`, `fork/cdc-initial-load-conflict-check` | candidate | none |
 | [Multi-arch image workflow](evolutions/ci-multiarch-image.md) | tooling | `fork/ci-multiarch-image` | integrated | workflow inputs |
 | [Validation workflows and rebuild script](evolutions/ci-validation.md) | tooling | `fork/ci-validation` | integrated | `check/**`, `validate/**` |
 | [Column facts and empty relations](evolutions/column-facts-and-empty-relations.md) | optimizer rule | `planner/column-facts-and-empty-relations` | prototype in rc4 (batch rc5), facts through `ProjectSet` in rc18 | `streaming_prune_empty_relation`, `batch_simplify_column_facts` (true since rc16) |
@@ -358,6 +359,7 @@ one file per fix. The fix branches are:
 | `fork/optimizer` | first/last value pruning, empty group key, empty relations in batch | yes |
 | `fork/fix-last-seen-value-null` | `internal_last_seen_value` and `NULL` inputs | yes |
 | `fork/fix-webhook-unready-worker` | webhook request during recovery answers 503 | yes |
+| `fork/cdc-backfill-collation-safe-order` | Postgres CDC backfill of text keys in a non-byte collation (backport of the upstream key ordering checks) | no (candidate) |
 
 Fixes made inside the plan-reduction line (for example the column pruning of set operations shipped
 in rc6) are documented there too.
