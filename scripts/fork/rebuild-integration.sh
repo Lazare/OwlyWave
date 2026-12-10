@@ -43,6 +43,7 @@ BRANCHES=(
   upstream-udf-purity
   batch-resource-governance
   batch-hash-join-empty-build-side
+  conditional-expand
   resource-journal-and-nofile-limit
   barrier-stall-warning
   block-cache-exact-buffers

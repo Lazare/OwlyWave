@@ -333,6 +333,9 @@ message HashAggNode {
 message ExpandNode {
   message Subset {
     repeated uint32 column_indices = 1;
+    // Fork: an input column of type boolean. When set, the copy of a row for this subset is
+    // made only when the column is TRUE in the row (NULL and FALSE drop it, as a filter does).
+    optional uint32 condition_column = 2;
   }
   repeated Subset column_subsets = 1;
 }
