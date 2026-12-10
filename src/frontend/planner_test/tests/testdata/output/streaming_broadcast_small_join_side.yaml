@@ -34,12 +34,12 @@
   stream_plan: |-
     StreamMaterialize { columns: [k, x, rate], stream_key: [k], pk_columns: [k], pk_conflict: NoCheck }
     └─StreamExchange { dist: HashShard(f.k) }
-      └─StreamHashJoin { type: LeftOuter, predicate: $expr1 = _rw_projected_row_id, broadcast: right, output: [f.k, f.x, c.rate] }
+      └─StreamHashJoin { type: LeftOuter, predicate: $expr1 = GenerateSeries(0:Int64, 255:Int64), broadcast: right, output: [f.k, f.x, c.rate] }
         ├─StreamExchange { dist: HashShard($expr1) }
         │ └─StreamProject { exprs: [f.k, f.x, 1:Int32, VnodeUser(256:Int32, f.k)::Int64 as $expr1] }
         │   └─StreamTableScan { table: f, columns: [f.k, f.x], stream_scan_type: SnapshotBackfill, stream_key: [f.k], pk: [k], dist: UpstreamHashShard(f.k) }
-        └─StreamExchange { dist: HashShard(_rw_projected_row_id) }
-          └─StreamProject { exprs: [c.rate, 1:Int32, c.name, _rw_projected_row_id] }
+        └─StreamExchange { dist: HashShard(GenerateSeries(0:Int64, 255:Int64)) }
+          └─StreamProject { exprs: [c.rate, 1:Int32, c.name, GenerateSeries(0:Int64, 255:Int64)] }
             └─StreamProjectSet { select_list: [$0, $1, $2, GenerateSeries(0:Int64, 255:Int64)] }
               └─StreamProject { exprs: [c.rate, 1:Int32, c.name] }
                 └─StreamFilter { predicate: (c.name = 'main':Varchar) }
@@ -50,7 +50,7 @@
     └── StreamExchange Hash([0]) from 1
 
     Fragment 1
-    StreamHashJoin { type: LeftOuter, predicate: $expr1 = _rw_projected_row_id, broadcast: right, output: [f.k, f.x, c.rate] }
+    StreamHashJoin { type: LeftOuter, predicate: $expr1 = GenerateSeries(0:Int64, 255:Int64), broadcast: right, output: [f.k, f.x, c.rate] }
     ├── tables: [ HashJoinLeft: 0, HashJoinDegreeLeft: 1, HashJoinRight: 2, HashJoinDegreeRight: 3 ]
     ├── StreamExchange Hash([3]) from 2
     └── StreamExchange Hash([3]) from 3
@@ -63,7 +63,7 @@
         └── BatchPlanNode
 
     Fragment 3
-    StreamProject { exprs: [c.rate, 1:Int32, c.name, _rw_projected_row_id] }
+    StreamProject { exprs: [c.rate, 1:Int32, c.name, GenerateSeries(0:Int64, 255:Int64)] }
     └── StreamProjectSet { select_list: [$0, $1, $2, GenerateSeries(0:Int64, 255:Int64)] }
         └── StreamProject { exprs: [c.rate, 1:Int32, c.name] }
             └── StreamFilter { predicate: (c.name = 'main':Varchar) }
@@ -76,9 +76,9 @@
 
     Table 1 { columns: [ $expr1, f_k, _degree, _rw_timestamp ], primary key: [ $0 ASC, $1 ASC ], value indices: [ 2 ], distribution key: [ 0 ], read pk prefix len hint: 1 }
 
-    Table 2 { columns: [ c_rate, 1:Int32, c_name, _rw_projected_row_id, _rw_timestamp ], primary key: [ $3 ASC, $2 ASC ], value indices: [ 0, 1, 2, 3 ], distribution key: [ 3 ], read pk prefix len hint: 1 }
+    Table 2 { columns: [ c_rate, 1:Int32, c_name, GenerateSeries(0:Int64, 255:Int64), _rw_timestamp ], primary key: [ $3 ASC, $2 ASC ], value indices: [ 0, 1, 2, 3 ], distribution key: [ 3 ], read pk prefix len hint: 1 }
 
-    Table 3 { columns: [ _rw_projected_row_id, c_name, _degree, _rw_timestamp ], primary key: [ $0 ASC, $1 ASC ], value indices: [ 2 ], distribution key: [ 0 ], read pk prefix len hint: 1 }
+    Table 3 { columns: [ GenerateSeries(0:Int64, 255:Int64), c_name, _degree, _rw_timestamp ], primary key: [ $0 ASC, $1 ASC ], value indices: [ 2 ], distribution key: [ 0 ], read pk prefix len hint: 1 }
 
     Table 4 { columns: [ vnode, epoch, row_count, is_epoch_finished, k, _rw_timestamp ], primary key: [ $0 ASC ], value indices: [ 1, 2, 3, 4 ], distribution key: [ 0 ], read pk prefix len hint: 1, vnode column idx: 0 }
 
@@ -100,12 +100,12 @@
   stream_plan: |-
     StreamMaterialize { columns: [k, rate], stream_key: [k], pk_columns: [k], pk_conflict: NoCheck }
     └─StreamExchange { dist: HashShard(f.k) }
-      └─StreamHashJoin { type: Inner, predicate: $expr1 = _rw_projected_row_id, broadcast: right, output: [f.k, c.rate] }
+      └─StreamHashJoin { type: Inner, predicate: $expr1 = GenerateSeries(0:Int64, 255:Int64), broadcast: right, output: [f.k, c.rate] }
         ├─StreamExchange { dist: HashShard($expr1) }
         │ └─StreamProject { exprs: [f.k, 1:Int32, VnodeUser(256:Int32, f.k)::Int64 as $expr1] }
         │   └─StreamTableScan { table: f, columns: [f.k], stream_scan_type: SnapshotBackfill, stream_key: [f.k], pk: [k], dist: UpstreamHashShard(f.k) }
-        └─StreamExchange { dist: HashShard(_rw_projected_row_id) }
-          └─StreamProject { exprs: [c.rate, 1:Int32, c.name, _rw_projected_row_id] }
+        └─StreamExchange { dist: HashShard(GenerateSeries(0:Int64, 255:Int64)) }
+          └─StreamProject { exprs: [c.rate, 1:Int32, c.name, GenerateSeries(0:Int64, 255:Int64)] }
             └─StreamProjectSet { select_list: [$0, $1, $2, GenerateSeries(0:Int64, 255:Int64)] }
               └─StreamProject { exprs: [c.rate, 1:Int32, c.name] }
                 └─StreamFilter { predicate: (c.name = 'main':Varchar) }
@@ -120,12 +120,12 @@
     └─StreamExchange { dist: HashShard(f.k) }
       └─StreamProject { exprs: [f.k, max(max(c.rate))] }
         └─StreamFilter { predicate: (f.x < max(max(c.rate))) }
-          └─StreamHashJoin { type: Inner, predicate: $expr1 = _rw_projected_row_id, broadcast: right, output: all }
+          └─StreamHashJoin { type: Inner, predicate: $expr1 = GenerateSeries(0:Int64, 255:Int64), broadcast: right, output: all }
             ├─StreamExchange { dist: HashShard($expr1) }
             │ └─StreamProject { exprs: [f.k, f.x, 1:Int32, VnodeUser(256:Int32, f.k)::Int64 as $expr1] }
             │   └─StreamTableScan { table: f, columns: [f.k, f.x], stream_scan_type: SnapshotBackfill, stream_key: [f.k], pk: [k], dist: UpstreamHashShard(f.k) }
-            └─StreamExchange { dist: HashShard(_rw_projected_row_id) }
-              └─StreamProject { exprs: [1:Int32, max(max(c.rate)), _rw_projected_row_id] }
+            └─StreamExchange { dist: HashShard(GenerateSeries(0:Int64, 255:Int64)) }
+              └─StreamProject { exprs: [1:Int32, max(max(c.rate)), GenerateSeries(0:Int64, 255:Int64)] }
                 └─StreamProjectSet { select_list: [$0, $1, GenerateSeries(0:Int64, 255:Int64)] }
                   └─StreamProject { exprs: [1:Int32, max(max(c.rate))] }
                     └─StreamSimpleAgg { aggs: [max(max(c.rate)), count] }
@@ -142,12 +142,12 @@
   stream_plan: |-
     StreamMaterialize { columns: [k, label], stream_key: [k], pk_columns: [k], pk_conflict: NoCheck }
     └─StreamExchange { dist: HashShard(f.k) }
-      └─StreamHashJoin { type: LeftOuter, predicate: $expr1 = _rw_projected_row_id, broadcast: right, output: [f.k, *VALUES*_0.column_1] }
+      └─StreamHashJoin { type: LeftOuter, predicate: $expr1 = GenerateSeries(0:Int64, 255:Int64), broadcast: right, output: [f.k, *VALUES*_0.column_1] }
         ├─StreamExchange { dist: HashShard($expr1) }
         │ └─StreamProject { exprs: [f.k, 1:Int32, VnodeUser(256:Int32, f.k)::Int64 as $expr1] }
         │   └─StreamTableScan { table: f, columns: [f.k], stream_scan_type: SnapshotBackfill, stream_key: [f.k], pk: [k], dist: UpstreamHashShard(f.k) }
-        └─StreamExchange { dist: HashShard(_rw_projected_row_id) }
-          └─StreamProject { exprs: [*VALUES*_0.column_0, *VALUES*_0.column_1, _row_id, _rw_projected_row_id] }
+        └─StreamExchange { dist: HashShard(GenerateSeries(0:Int64, 255:Int64)) }
+          └─StreamProject { exprs: [*VALUES*_0.column_0, *VALUES*_0.column_1, _row_id, GenerateSeries(0:Int64, 255:Int64)] }
             └─StreamProjectSet { select_list: [$0, $1, $2, GenerateSeries(0:Int64, 255:Int64)] }
               └─StreamValues { rows: [[1:Int32, 'only':Varchar, 0:Int64]] }
 - name: a left join with a limit 1 - its empty stream key leaves the key
@@ -158,12 +158,12 @@
   stream_plan: |-
     StreamMaterialize { columns: [k, rate], stream_key: [k], pk_columns: [k], pk_conflict: NoCheck }
     └─StreamExchange { dist: HashShard(f.k) }
-      └─StreamHashJoin { type: LeftOuter, predicate: $expr1 = _rw_projected_row_id, broadcast: right, output: [f.k, c.rate] }
+      └─StreamHashJoin { type: LeftOuter, predicate: $expr1 = GenerateSeries(0:Int64, 255:Int64), broadcast: right, output: [f.k, c.rate] }
         ├─StreamExchange { dist: HashShard($expr1) }
         │ └─StreamProject { exprs: [f.k, 1:Int32, VnodeUser(256:Int32, f.k)::Int64 as $expr1] }
         │   └─StreamTableScan { table: f, columns: [f.k], stream_scan_type: SnapshotBackfill, stream_key: [f.k], pk: [k], dist: UpstreamHashShard(f.k) }
-        └─StreamExchange { dist: HashShard(_rw_projected_row_id) }
-          └─StreamProject { exprs: [c.rate, 1:Int32, _rw_projected_row_id] }
+        └─StreamExchange { dist: HashShard(GenerateSeries(0:Int64, 255:Int64)) }
+          └─StreamProject { exprs: [c.rate, 1:Int32, GenerateSeries(0:Int64, 255:Int64)] }
             └─StreamProjectSet { select_list: [$0, $1, GenerateSeries(0:Int64, 255:Int64)] }
               └─StreamProject { exprs: [c.rate, 1:Int32] }
                 └─StreamTopN { order: [c.rate ASC], limit: 1, offset: 0 }
@@ -179,12 +179,12 @@
   stream_plan: |-
     StreamMaterialize { columns: [k], stream_key: [k], pk_columns: [k], pk_conflict: NoCheck }
     └─StreamExchange { dist: HashShard(f.k) }
-      └─StreamHashJoin { type: LeftSemi, predicate: $expr1 = _rw_projected_row_id, broadcast: right, output: [f.k] }
+      └─StreamHashJoin { type: LeftSemi, predicate: $expr1 = GenerateSeries(0:Int64, 255:Int64), broadcast: right, output: [f.k] }
         ├─StreamExchange { dist: HashShard($expr1) }
         │ └─StreamProject { exprs: [f.k, 1:Int32, VnodeUser(256:Int32, f.k)::Int64 as $expr1] }
         │   └─StreamTableScan { table: f, columns: [f.k], stream_scan_type: SnapshotBackfill, stream_key: [f.k], pk: [k], dist: UpstreamHashShard(f.k) }
-        └─StreamExchange { dist: HashShard(_rw_projected_row_id) }
-          └─StreamProject { exprs: [1:Int32, c.name, _rw_projected_row_id] }
+        └─StreamExchange { dist: HashShard(GenerateSeries(0:Int64, 255:Int64)) }
+          └─StreamProject { exprs: [1:Int32, c.name, GenerateSeries(0:Int64, 255:Int64)] }
             └─StreamProjectSet { select_list: [$0, $1, GenerateSeries(0:Int64, 255:Int64)] }
               └─StreamProject { exprs: [1:Int32, c.name] }
                 └─StreamFilter { predicate: (c.name = 'main':Varchar) }
@@ -197,12 +197,12 @@
   stream_plan: |-
     StreamMaterialize { columns: [k], stream_key: [k], pk_columns: [k], pk_conflict: NoCheck }
     └─StreamExchange { dist: HashShard(f.k) }
-      └─StreamHashJoin { type: LeftAnti, predicate: $expr1 = _rw_projected_row_id AND (c.rate > f.x), broadcast: right, output: [f.k] }
+      └─StreamHashJoin { type: LeftAnti, predicate: $expr1 = GenerateSeries(0:Int64, 255:Int64) AND (c.rate > f.x), broadcast: right, output: [f.k] }
         ├─StreamExchange { dist: HashShard($expr1) }
         │ └─StreamProject { exprs: [f.k, f.x, 1:Int32, VnodeUser(256:Int32, f.k)::Int64 as $expr1] }
         │   └─StreamTableScan { table: f, columns: [f.k, f.x], stream_scan_type: SnapshotBackfill, stream_key: [f.k], pk: [k], dist: UpstreamHashShard(f.k) }
-        └─StreamExchange { dist: HashShard(_rw_projected_row_id) }
-          └─StreamProject { exprs: [1:Int32, c.rate, c.name, _rw_projected_row_id] }
+        └─StreamExchange { dist: HashShard(GenerateSeries(0:Int64, 255:Int64)) }
+          └─StreamProject { exprs: [1:Int32, c.rate, c.name, GenerateSeries(0:Int64, 255:Int64)] }
             └─StreamProjectSet { select_list: [$0, $1, $2, GenerateSeries(0:Int64, 255:Int64)] }
               └─StreamProject { exprs: [1:Int32, c.rate, c.name] }
                 └─StreamFilter { predicate: (c.name = 'main':Varchar) }
@@ -215,12 +215,12 @@
   stream_plan: |-
     StreamMaterialize { columns: [k, rate], stream_key: [k], pk_columns: [k], pk_conflict: NoCheck }
     └─StreamExchange { dist: HashShard(f.k) }
-      └─StreamHashJoin { type: LeftOuter, predicate: $expr1 = _rw_projected_row_id, broadcast: right, output: [f.k, c.rate] }
+      └─StreamHashJoin { type: LeftOuter, predicate: $expr1 = GenerateSeries(0:Int64, 255:Int64), broadcast: right, output: [f.k, c.rate] }
         ├─StreamExchange { dist: HashShard($expr1) }
         │ └─StreamProject { exprs: [f.k, 1:Int32, VnodeUser(256:Int32, f.k)::Int64 as $expr1] }
         │   └─StreamTableScan { table: f, columns: [f.k], stream_scan_type: SnapshotBackfill, stream_key: [f.k], pk: [k], dist: UpstreamHashShard(f.k) }
-        └─StreamExchange { dist: HashShard(_rw_projected_row_id) }
-          └─StreamProject { exprs: [c.rate, 1:Int32, c.name, _rw_projected_row_id] }
+        └─StreamExchange { dist: HashShard(GenerateSeries(0:Int64, 255:Int64)) }
+          └─StreamProject { exprs: [c.rate, 1:Int32, c.name, GenerateSeries(0:Int64, 255:Int64)] }
             └─StreamProjectSet { select_list: [$0, $1, $2, GenerateSeries(0:Int64, 255:Int64)] }
               └─StreamProject { exprs: [c.rate, 1:Int32, c.name] }
                 └─StreamFilter { predicate: (c.name = 'main':Varchar) }
@@ -233,9 +233,9 @@
   stream_plan: |-
     StreamMaterialize { columns: [rate, k], stream_key: [k], pk_columns: [k], pk_conflict: NoCheck }
     └─StreamExchange { dist: HashShard(f.k) }
-      └─StreamHashJoin { type: Inner, predicate: _rw_projected_row_id = $expr1, broadcast: left, output: [c.rate, f.k] }
-        ├─StreamExchange { dist: HashShard(_rw_projected_row_id) }
-        │ └─StreamProject { exprs: [c.rate, 1:Int32, c.name, _rw_projected_row_id] }
+      └─StreamHashJoin { type: Inner, predicate: GenerateSeries(0:Int64, 255:Int64) = $expr1, broadcast: left, output: [c.rate, f.k] }
+        ├─StreamExchange { dist: HashShard(GenerateSeries(0:Int64, 255:Int64)) }
+        │ └─StreamProject { exprs: [c.rate, 1:Int32, c.name, GenerateSeries(0:Int64, 255:Int64)] }
         │   └─StreamProjectSet { select_list: [$0, $1, $2, GenerateSeries(0:Int64, 255:Int64)] }
         │     └─StreamProject { exprs: [c.rate, 1:Int32, c.name] }
         │       └─StreamFilter { predicate: (c.name = 'main':Varchar) }
@@ -251,12 +251,12 @@
   stream_plan: |-
     StreamMaterialize { columns: [g, x, rate, n._row_id(hidden)], stream_key: [n._row_id], pk_columns: [n._row_id], pk_conflict: NoCheck }
     └─StreamExchange { dist: HashShard(n._row_id) }
-      └─StreamHashJoin { type: LeftOuter, predicate: $expr1 = _rw_projected_row_id, broadcast: right, output: [n.g, n.x, c.rate, n._row_id] }
+      └─StreamHashJoin { type: LeftOuter, predicate: $expr1 = GenerateSeries(0:Int64, 255:Int64), broadcast: right, output: [n.g, n.x, c.rate, n._row_id] }
         ├─StreamExchange { dist: HashShard($expr1) }
         │ └─StreamProject { exprs: [n.g, n.x, 1:Int32, n._row_id, VnodeUser(256:Int32, n._row_id)::Int64 as $expr1] }
         │   └─StreamTableScan { table: n, columns: [n.g, n.x, n._row_id], stream_scan_type: SnapshotBackfill, stream_key: [n._row_id], pk: [_row_id], dist: UpstreamHashShard(n._row_id) }
-        └─StreamExchange { dist: HashShard(_rw_projected_row_id) }
-          └─StreamProject { exprs: [c.rate, 1:Int32, c.name, _rw_projected_row_id] }
+        └─StreamExchange { dist: HashShard(GenerateSeries(0:Int64, 255:Int64)) }
+          └─StreamProject { exprs: [c.rate, 1:Int32, c.name, GenerateSeries(0:Int64, 255:Int64)] }
             └─StreamProjectSet { select_list: [$0, $1, $2, GenerateSeries(0:Int64, 255:Int64)] }
               └─StreamProject { exprs: [c.rate, 1:Int32, c.name] }
                 └─StreamFilter { predicate: (c.name = 'main':Varchar) }
@@ -270,12 +270,12 @@
     StreamMaterialize { columns: [rate, cnt], stream_key: [rate], pk_columns: [rate], pk_conflict: NoCheck }
     └─StreamHashAgg { group_key: [c.rate], aggs: [count] }
       └─StreamExchange { dist: HashShard(c.rate) }
-        └─StreamHashJoin { type: LeftOuter, predicate: $expr1 = _rw_projected_row_id, broadcast: right, output: [c.rate, f.k] }
+        └─StreamHashJoin { type: LeftOuter, predicate: $expr1 = GenerateSeries(0:Int64, 255:Int64), broadcast: right, output: [c.rate, f.k] }
           ├─StreamExchange { dist: HashShard($expr1) }
           │ └─StreamProject { exprs: [1:Int32, f.k, VnodeUser(256:Int32, f.k)::Int64 as $expr1] }
           │   └─StreamTableScan { table: f, columns: [f.k], stream_scan_type: SnapshotBackfill, stream_key: [f.k], pk: [k], dist: UpstreamHashShard(f.k) }
-          └─StreamExchange { dist: HashShard(_rw_projected_row_id) }
-            └─StreamProject { exprs: [c.rate, 1:Int32, c.name, _rw_projected_row_id] }
+          └─StreamExchange { dist: HashShard(GenerateSeries(0:Int64, 255:Int64)) }
+            └─StreamProject { exprs: [c.rate, 1:Int32, c.name, GenerateSeries(0:Int64, 255:Int64)] }
               └─StreamProjectSet { select_list: [$0, $1, $2, GenerateSeries(0:Int64, 255:Int64)] }
                 └─StreamProject { exprs: [c.rate, 1:Int32, c.name] }
                   └─StreamFilter { predicate: (c.name = 'main':Varchar) }
@@ -288,12 +288,12 @@
   stream_plan: |-
     StreamMaterialize { columns: [k, rate, c.name(hidden)], stream_key: [k, c.name], pk_columns: [k, c.name], pk_conflict: NoCheck }
     └─StreamExchange { dist: HashShard(f.k, c.name) }
-      └─StreamHashJoin { type: LeftOuter, predicate: $expr1 = _rw_projected_row_id, broadcast: right, output: [f.k, c.rate, c.name] }
+      └─StreamHashJoin { type: LeftOuter, predicate: $expr1 = GenerateSeries(0:Int64, 255:Int64), broadcast: right, output: [f.k, c.rate, c.name] }
         ├─StreamExchange { dist: HashShard($expr1) }
         │ └─StreamProject { exprs: [f.k, 1:Int32, VnodeUser(256:Int32, f.k)::Int64 as $expr1] }
         │   └─StreamTableScan { table: f, columns: [f.k], stream_scan_type: SnapshotBackfill, stream_key: [f.k], pk: [k], dist: UpstreamHashShard(f.k) }
-        └─StreamExchange { dist: HashShard(_rw_projected_row_id) }
-          └─StreamProject { exprs: [c.rate, 1:Int32, c.name, _rw_projected_row_id] }
+        └─StreamExchange { dist: HashShard(GenerateSeries(0:Int64, 255:Int64)) }
+          └─StreamProject { exprs: [c.rate, 1:Int32, c.name, GenerateSeries(0:Int64, 255:Int64)] }
             └─StreamProjectSet { select_list: [$0, $1, $2, GenerateSeries(0:Int64, 255:Int64)] }
               └─StreamProject { exprs: [c.rate, 1:Int32, c.name] }
                 └─StreamTopN { order: [c.rate ASC], limit: 10, offset: 0 }
@@ -329,12 +329,12 @@
   stream_plan: |-
     StreamMaterialize { columns: [k, x, _row_id(hidden)], stream_key: [k, _row_id], pk_columns: [k, _row_id], pk_conflict: NoCheck }
     └─StreamExchange { dist: HashShard(f.k, _row_id) }
-      └─StreamHashJoin { type: Inner, predicate: $expr1 = _rw_projected_row_id, broadcast: right, output: [f.k, *VALUES*_0.column_1, _row_id] }
+      └─StreamHashJoin { type: Inner, predicate: $expr1 = GenerateSeries(0:Int64, 255:Int64), broadcast: right, output: [f.k, *VALUES*_0.column_1, _row_id] }
         ├─StreamExchange { dist: HashShard($expr1) }
         │ └─StreamProject { exprs: [f.k, 1:Int32, VnodeUser(256:Int32, f.k)::Int64 as $expr1] }
         │   └─StreamTableScan { table: f, columns: [f.k], stream_scan_type: SnapshotBackfill, stream_key: [f.k], pk: [k], dist: UpstreamHashShard(f.k) }
-        └─StreamExchange { dist: HashShard(_rw_projected_row_id) }
-          └─StreamProject { exprs: [*VALUES*_0.column_0, *VALUES*_0.column_1, _row_id, _rw_projected_row_id] }
+        └─StreamExchange { dist: HashShard(GenerateSeries(0:Int64, 255:Int64)) }
+          └─StreamProject { exprs: [*VALUES*_0.column_0, *VALUES*_0.column_1, _row_id, GenerateSeries(0:Int64, 255:Int64)] }
             └─StreamProjectSet { select_list: [$0, $1, $2, GenerateSeries(0:Int64, 255:Int64)] }
               └─StreamValues { rows: [[1:Int32, 1:Int32, 0:Int64], [1:Int32, 2:Int32, 1:Int64], [1:Int32, 3:Int32, 2:Int64], [1:Int32, 4:Int32, 3:Int64], [1:Int32, 5:Int32, 4:Int64], [1:Int32, 6:Int32, 5:Int64], [1:Int32, 7:Int32, 6:Int64], [1:Int32, 8:Int32, 7:Int64], [1:Int32, 9:Int32, 8:Int64], [1:Int32, 10:Int32, 9:Int64]] }
 - name: kept - a side of 11 constant rows
@@ -378,12 +378,12 @@
   stream_plan: |-
     StreamMaterialize { columns: [k, x, _row_id(hidden)], stream_key: [k, _row_id], pk_columns: [k, _row_id], pk_conflict: NoCheck }
     └─StreamExchange { dist: HashShard(f.k, _row_id) }
-      └─StreamHashJoin { type: Inner, predicate: $expr1 = _rw_projected_row_id, broadcast: right, output: [f.k, *VALUES*_0.column_1, _row_id] }
+      └─StreamHashJoin { type: Inner, predicate: $expr1 = GenerateSeries(0:Int64, 255:Int64), broadcast: right, output: [f.k, *VALUES*_0.column_1, _row_id] }
         ├─StreamExchange { dist: HashShard($expr1) }
         │ └─StreamProject { exprs: [f.k, 1:Int32, VnodeUser(256:Int32, f.k)::Int64 as $expr1] }
         │   └─StreamTableScan { table: f, columns: [f.k], stream_scan_type: SnapshotBackfill, stream_key: [f.k], pk: [k], dist: UpstreamHashShard(f.k) }
-        └─StreamExchange { dist: HashShard(_rw_projected_row_id) }
-          └─StreamProject { exprs: [*VALUES*_0.column_0, *VALUES*_0.column_1, _row_id, _rw_projected_row_id] }
+        └─StreamExchange { dist: HashShard(GenerateSeries(0:Int64, 255:Int64)) }
+          └─StreamProject { exprs: [*VALUES*_0.column_0, *VALUES*_0.column_1, _row_id, GenerateSeries(0:Int64, 255:Int64)] }
             └─StreamProjectSet { select_list: [$0, $1, $2, GenerateSeries(0:Int64, 255:Int64)] }
               └─StreamValues { rows: [[1:Int32, 1:Int32, 0:Int64], [1:Int32, 2:Int32, 1:Int64], [1:Int32, 3:Int32, 2:Int64], [1:Int32, 4:Int32, 3:Int64], [1:Int32, 5:Int32, 4:Int64]] }
 - name: kept - a one-row side with the proven limit disabled
@@ -411,12 +411,12 @@
   stream_plan: |-
     StreamMaterialize { columns: [k, rate, c.name(hidden), $src(hidden)], stream_key: [k, c.name, $src], pk_columns: [k, c.name, $src], pk_conflict: NoCheck }
     └─StreamExchange { dist: HashShard(f.k, c.name, $src) }
-      └─StreamHashJoin { type: LeftOuter, predicate: $expr1 = _rw_projected_row_id, broadcast: right, output: [f.k, c.rate, c.name, $src] }
+      └─StreamHashJoin { type: LeftOuter, predicate: $expr1 = GenerateSeries(0:Int64, 255:Int64), broadcast: right, output: [f.k, c.rate, c.name, $src] }
         ├─StreamExchange { dist: HashShard($expr1) }
         │ └─StreamProject { exprs: [f.k, 1:Int32, VnodeUser(256:Int32, f.k)::Int64 as $expr1] }
         │   └─StreamTableScan { table: f, columns: [f.k], stream_scan_type: SnapshotBackfill, stream_key: [f.k], pk: [k], dist: UpstreamHashShard(f.k) }
-        └─StreamExchange { dist: HashShard(_rw_projected_row_id) }
-          └─StreamProject { exprs: [c.rate, 1:Int32, c.name, $src, _rw_projected_row_id] }
+        └─StreamExchange { dist: HashShard(GenerateSeries(0:Int64, 255:Int64)) }
+          └─StreamProject { exprs: [c.rate, 1:Int32, c.name, $src, GenerateSeries(0:Int64, 255:Int64)] }
             └─StreamProjectSet { select_list: [$0, $1, $2, $3, GenerateSeries(0:Int64, 255:Int64)] }
               └─StreamProject { exprs: [c.rate, 1:Int32, c.name, $src] }
                 └─StreamUnion { all: true }
@@ -440,12 +440,12 @@
   stream_plan: |-
     StreamMaterialize { columns: [k, rate, c.name(hidden), $src(hidden)], stream_key: [k, c.name, $src], pk_columns: [k, c.name, $src], pk_conflict: NoCheck }
     └─StreamExchange { dist: HashShard(f.k, c.name, $src) }
-      └─StreamHashJoin { type: LeftOuter, predicate: $expr1 = _rw_projected_row_id, broadcast: right, output: [f.k, c.rate, c.name, $src] }
+      └─StreamHashJoin { type: LeftOuter, predicate: $expr1 = GenerateSeries(0:Int64, 255:Int64), broadcast: right, output: [f.k, c.rate, c.name, $src] }
         ├─StreamExchange { dist: HashShard($expr1) }
         │ └─StreamProject { exprs: [f.k, 1:Int32, VnodeUser(256:Int32, f.k)::Int64 as $expr1] }
         │   └─StreamTableScan { table: f, columns: [f.k], stream_scan_type: SnapshotBackfill, stream_key: [f.k], pk: [k], dist: UpstreamHashShard(f.k) }
-        └─StreamExchange { dist: HashShard(_rw_projected_row_id) }
-          └─StreamProject { exprs: [c.rate, 1:Int32, c.name, $src, _rw_projected_row_id] }
+        └─StreamExchange { dist: HashShard(GenerateSeries(0:Int64, 255:Int64)) }
+          └─StreamProject { exprs: [c.rate, 1:Int32, c.name, $src, GenerateSeries(0:Int64, 255:Int64)] }
             └─StreamProjectSet { select_list: [$0, $1, $2, $3, GenerateSeries(0:Int64, 255:Int64)] }
               └─StreamUnion { all: true }
                 ├─StreamExchange { dist: HashShard(c.name, 0:Int32) }
@@ -468,12 +468,12 @@
   stream_plan: |-
     StreamMaterialize { columns: [k, rate, c.name(hidden)], stream_key: [k, c.name], pk_columns: [k, c.name], pk_conflict: NoCheck }
     └─StreamExchange { dist: HashShard(f.k, c.name) }
-      └─StreamHashJoin { type: LeftOuter, predicate: $expr1 = _rw_projected_row_id, broadcast: right, output: [f.k, c.rate, c.name] }
+      └─StreamHashJoin { type: LeftOuter, predicate: $expr1 = GenerateSeries(0:Int64, 255:Int64), broadcast: right, output: [f.k, c.rate, c.name] }
         ├─StreamExchange { dist: HashShard($expr1) }
         │ └─StreamProject { exprs: [f.k, 1:Int32, VnodeUser(256:Int32, f.k)::Int64 as $expr1] }
         │   └─StreamTableScan { table: f, columns: [f.k], stream_scan_type: SnapshotBackfill, stream_key: [f.k], pk: [k], dist: UpstreamHashShard(f.k) }
-        └─StreamExchange { dist: HashShard(_rw_projected_row_id) }
-          └─StreamProject { exprs: [c.rate, 1:Int32, c.name, _rw_projected_row_id] }
+        └─StreamExchange { dist: HashShard(GenerateSeries(0:Int64, 255:Int64)) }
+          └─StreamProject { exprs: [c.rate, 1:Int32, c.name, GenerateSeries(0:Int64, 255:Int64)] }
             └─StreamProjectSet { select_list: [$0, $1, $2, GenerateSeries(0:Int64, 255:Int64)] }
               └─StreamProject { exprs: [c.rate, 1:Int32, c.name] }
                 └─StreamTopN { order: [c.rate ASC], limit: 11, offset: 0 }
@@ -490,12 +490,12 @@
   stream_plan: |-
     StreamMaterialize { columns: [k, rate, c.name(hidden)], stream_key: [k, c.name], pk_columns: [k, c.name], pk_conflict: NoCheck }
     └─StreamExchange { dist: HashShard(f.k, c.name) }
-      └─StreamHashJoin { type: LeftOuter, predicate: $expr1 = _rw_projected_row_id, broadcast: right, output: [f.k, c.rate, c.name] }
+      └─StreamHashJoin { type: LeftOuter, predicate: $expr1 = GenerateSeries(0:Int64, 255:Int64), broadcast: right, output: [f.k, c.rate, c.name] }
         ├─StreamExchange { dist: HashShard($expr1) }
         │ └─StreamProject { exprs: [f.k, 1:Int32, VnodeUser(256:Int32, f.k)::Int64 as $expr1] }
         │   └─StreamTableScan { table: f, columns: [f.k], stream_scan_type: SnapshotBackfill, stream_key: [f.k], pk: [k], dist: UpstreamHashShard(f.k) }
-        └─StreamExchange { dist: HashShard(_rw_projected_row_id) }
-          └─StreamProject { exprs: [c.rate, 1:Int32, c.name, _rw_projected_row_id] }
+        └─StreamExchange { dist: HashShard(GenerateSeries(0:Int64, 255:Int64)) }
+          └─StreamProject { exprs: [c.rate, 1:Int32, c.name, GenerateSeries(0:Int64, 255:Int64)] }
             └─StreamProjectSet { select_list: [$0, $1, $2, GenerateSeries(0:Int64, 255:Int64)] }
               └─StreamProject { exprs: [c.rate, 1:Int32, c.name] }
                 └─StreamTableScan { table: c, columns: [c.rate, c.name], stream_scan_type: SnapshotBackfill, stream_key: [c.name], pk: [name], dist: UpstreamHashShard(c.name) }
@@ -647,12 +647,12 @@
   stream_plan: |-
     StreamMaterialize { columns: [k, rate], stream_key: [k], pk_columns: [k], pk_conflict: NoCheck }
     └─StreamExchange { dist: HashShard(f.k) }
-      └─StreamHashJoin { type: Inner, predicate: $expr1 = _rw_projected_row_id, broadcast: right, output: [f.k, c.rate] }
+      └─StreamHashJoin { type: Inner, predicate: $expr1 = GenerateSeries(0:Int64, 255:Int64), broadcast: right, output: [f.k, c.rate] }
         ├─StreamExchange { dist: HashShard($expr1) }
         │ └─StreamProject { exprs: [f.k, 1:Int32, VnodeUser(256:Int32, f.k)::Int64 as $expr1] }
         │   └─StreamTableScan { table: f, columns: [f.k], stream_scan_type: SnapshotBackfill, stream_key: [f.k], pk: [k], dist: UpstreamHashShard(f.k) }
-        └─StreamExchange { dist: HashShard(_rw_projected_row_id) }
-          └─StreamProject { exprs: [c.rate, 1:Int32, c.name, _rw_projected_row_id] }
+        └─StreamExchange { dist: HashShard(GenerateSeries(0:Int64, 255:Int64)) }
+          └─StreamProject { exprs: [c.rate, 1:Int32, c.name, GenerateSeries(0:Int64, 255:Int64)] }
             └─StreamProjectSet { select_list: [$0, $1, $2, GenerateSeries(0:Int64, 255:Int64)] }
               └─StreamProject { exprs: [c.rate, 1:Int32, c.name] }
                 └─StreamFilter { predicate: (c.name = 'main':Varchar) }
@@ -666,12 +666,12 @@
   stream_plan: |-
     StreamMaterialize { columns: [k, mr], stream_key: [k], pk_columns: [k], pk_conflict: NoCheck }
     └─StreamExchange { dist: HashShard(f.k) }
-      └─StreamHashJoin { type: LeftOuter, predicate: $expr1 = _rw_projected_row_id, broadcast: right, output: [f.k, max(max(c.rate))] }
+      └─StreamHashJoin { type: LeftOuter, predicate: $expr1 = GenerateSeries(0:Int64, 255:Int64), broadcast: right, output: [f.k, max(max(c.rate))] }
         ├─StreamExchange { dist: HashShard($expr1) }
         │ └─StreamProject { exprs: [f.k, 1:Int32, VnodeUser(256:Int32, f.k)::Int64 as $expr1] }
         │   └─StreamTableScan { table: f, columns: [f.k], stream_scan_type: SnapshotBackfill, stream_key: [f.k], pk: [k], dist: UpstreamHashShard(f.k) }
-        └─StreamExchange { dist: HashShard(_rw_projected_row_id) }
-          └─StreamProject { exprs: [max(max(c.rate)), 1:Int32, _rw_projected_row_id] }
+        └─StreamExchange { dist: HashShard(GenerateSeries(0:Int64, 255:Int64)) }
+          └─StreamProject { exprs: [max(max(c.rate)), 1:Int32, GenerateSeries(0:Int64, 255:Int64)] }
             └─StreamProjectSet { select_list: [$0, $1, GenerateSeries(0:Int64, 255:Int64)] }
               └─StreamProject { exprs: [max(max(c.rate)), 1:Int32] }
                 └─StreamSimpleAgg { aggs: [max(max(c.rate)), count] }
@@ -690,12 +690,12 @@
     └─StreamExchange { dist: HashShard(f.k) }
       └─StreamProject { exprs: [f.k, c.rate] }
         └─StreamFilter { predicate: (f.x > c.lo) }
-          └─StreamHashJoin { type: Inner, predicate: $expr1 = _rw_projected_row_id, broadcast: right, output: all }
+          └─StreamHashJoin { type: Inner, predicate: $expr1 = GenerateSeries(0:Int64, 255:Int64), broadcast: right, output: all }
             ├─StreamExchange { dist: HashShard($expr1) }
             │ └─StreamProject { exprs: [f.k, f.x, 1:Int32, VnodeUser(256:Int32, f.k)::Int64 as $expr1] }
             │   └─StreamTableScan { table: f, columns: [f.k, f.x], stream_scan_type: SnapshotBackfill, stream_key: [f.k], pk: [k], dist: UpstreamHashShard(f.k) }
-            └─StreamExchange { dist: HashShard(_rw_projected_row_id) }
-              └─StreamProject { exprs: [c.rate, c.lo, 1:Int32, c.name, _rw_projected_row_id] }
+            └─StreamExchange { dist: HashShard(GenerateSeries(0:Int64, 255:Int64)) }
+              └─StreamProject { exprs: [c.rate, c.lo, 1:Int32, c.name, GenerateSeries(0:Int64, 255:Int64)] }
                 └─StreamProjectSet { select_list: [$0, $1, $2, $3, GenerateSeries(0:Int64, 255:Int64)] }
                   └─StreamProject { exprs: [c.rate, c.lo, 1:Int32, c.name] }
                     └─StreamFilter { predicate: (c.name = 'main':Varchar) }
@@ -744,12 +744,12 @@
   stream_plan: |-
     StreamMaterialize { columns: [k], stream_key: [k], pk_columns: [k], pk_conflict: NoCheck }
     └─StreamExchange { dist: HashShard(f.k) }
-      └─StreamHashJoin { type: LeftSemi, predicate: $expr1 = _rw_projected_row_id, broadcast: right, output: [f.k] }
+      └─StreamHashJoin { type: LeftSemi, predicate: $expr1 = GenerateSeries(0:Int64, 255:Int64), broadcast: right, output: [f.k] }
         ├─StreamExchange { dist: HashShard($expr1) }
         │ └─StreamProject { exprs: [f.k, 1:Int32, VnodeUser(256:Int32, f.k)::Int64 as $expr1] }
         │   └─StreamTableScan { table: f, columns: [f.k], stream_scan_type: SnapshotBackfill, stream_key: [f.k], pk: [k], dist: UpstreamHashShard(f.k) }
-        └─StreamExchange { dist: HashShard(_rw_projected_row_id) }
-          └─StreamProject { exprs: [1:Int32, c.name, _rw_projected_row_id] }
+        └─StreamExchange { dist: HashShard(GenerateSeries(0:Int64, 255:Int64)) }
+          └─StreamProject { exprs: [1:Int32, c.name, GenerateSeries(0:Int64, 255:Int64)] }
             └─StreamProjectSet { select_list: [$0, $1, GenerateSeries(0:Int64, 255:Int64)] }
               └─StreamProject { exprs: [1:Int32, c.name] }
                 └─StreamFilter { predicate: (c.name = 'main':Varchar) }
@@ -763,12 +763,12 @@
   stream_plan: |-
     StreamMaterialize { columns: [k], stream_key: [k], pk_columns: [k], pk_conflict: NoCheck }
     └─StreamExchange { dist: HashShard(f.k) }
-      └─StreamHashJoin { type: LeftAnti, predicate: $expr1 = _rw_projected_row_id, broadcast: right, output: [f.k] }
+      └─StreamHashJoin { type: LeftAnti, predicate: $expr1 = GenerateSeries(0:Int64, 255:Int64), broadcast: right, output: [f.k] }
         ├─StreamExchange { dist: HashShard($expr1) }
         │ └─StreamProject { exprs: [f.k, 1:Int32, VnodeUser(256:Int32, f.k)::Int64 as $expr1] }
         │   └─StreamTableScan { table: f, columns: [f.k], stream_scan_type: SnapshotBackfill, stream_key: [f.k], pk: [k], dist: UpstreamHashShard(f.k) }
-        └─StreamExchange { dist: HashShard(_rw_projected_row_id) }
-          └─StreamProject { exprs: [1:Int32, c.name, _rw_projected_row_id] }
+        └─StreamExchange { dist: HashShard(GenerateSeries(0:Int64, 255:Int64)) }
+          └─StreamProject { exprs: [1:Int32, c.name, GenerateSeries(0:Int64, 255:Int64)] }
             └─StreamProjectSet { select_list: [$0, $1, GenerateSeries(0:Int64, 255:Int64)] }
               └─StreamProject { exprs: [1:Int32, c.name] }
                 └─StreamFilter { predicate: (c.name = 'main':Varchar) }
@@ -788,12 +788,12 @@
   stream_plan: |-
     StreamMaterialize { columns: [k], stream_key: [k], pk_columns: [k], pk_conflict: NoCheck }
     └─StreamExchange { dist: HashShard(f.k) }
-      └─StreamHashJoin { type: LeftSemi, predicate: $expr1 = _rw_projected_row_id, broadcast: right, output: [f.k] }
+      └─StreamHashJoin { type: LeftSemi, predicate: $expr1 = GenerateSeries(0:Int64, 255:Int64), broadcast: right, output: [f.k] }
         ├─StreamExchange { dist: HashShard($expr1) }
         │ └─StreamProject { exprs: [f.k, 1:Int32, VnodeUser(256:Int32, f.k)::Int64 as $expr1] }
         │   └─StreamTableScan { table: f, columns: [f.k], stream_scan_type: SnapshotBackfill, stream_key: [f.k], pk: [k], dist: UpstreamHashShard(f.k) }
-        └─StreamExchange { dist: HashShard(_rw_projected_row_id) }
-          └─StreamProject { exprs: [1:Int32, _rw_projected_row_id] }
+        └─StreamExchange { dist: HashShard(GenerateSeries(0:Int64, 255:Int64)) }
+          └─StreamProject { exprs: [1:Int32, GenerateSeries(0:Int64, 255:Int64)] }
             └─StreamProjectSet { select_list: [$0, GenerateSeries(0:Int64, 255:Int64)] }
               └─StreamProject { exprs: [1:Int32], noop_update_hint: true }
                 └─StreamFilter { predicate: (sum0(count) > 0:Int64) }
@@ -819,12 +819,12 @@
   stream_plan: |-
     StreamMaterialize { columns: [k, x], stream_key: [k], pk_columns: [k], pk_conflict: NoCheck }
     └─StreamExchange { dist: HashShard(f.k) }
-      └─StreamHashJoin { type: LeftAnti, predicate: $expr1 = _rw_projected_row_id, broadcast: right, output: [f.k, f.x] }
+      └─StreamHashJoin { type: LeftAnti, predicate: $expr1 = GenerateSeries(0:Int64, 255:Int64), broadcast: right, output: [f.k, f.x] }
         ├─StreamExchange { dist: HashShard($expr1) }
         │ └─StreamProject { exprs: [f.k, f.x, 1:Int32, VnodeUser(256:Int32, f.k)::Int64 as $expr1] }
         │   └─StreamTableScan { table: f, columns: [f.k, f.x], stream_scan_type: SnapshotBackfill, stream_key: [f.k], pk: [k], dist: UpstreamHashShard(f.k) }
-        └─StreamExchange { dist: HashShard(_rw_projected_row_id) }
-          └─StreamProject { exprs: [1:Int32, _rw_projected_row_id] }
+        └─StreamExchange { dist: HashShard(GenerateSeries(0:Int64, 255:Int64)) }
+          └─StreamProject { exprs: [1:Int32, GenerateSeries(0:Int64, 255:Int64)] }
             └─StreamProjectSet { select_list: [$0, GenerateSeries(0:Int64, 255:Int64)] }
               └─StreamProject { exprs: [1:Int32], noop_update_hint: true }
                 └─StreamFilter { predicate: (sum0(count) > 0:Int64) }
@@ -865,12 +865,12 @@
   stream_plan: |-
     StreamMaterialize { columns: [k], stream_key: [k], pk_columns: [k], pk_conflict: NoCheck }
     └─StreamExchange { dist: HashShard(f.k) }
-      └─StreamHashJoin { type: Inner, predicate: $expr1 = _rw_projected_row_id, broadcast: right, output: [f.k] }
+      └─StreamHashJoin { type: Inner, predicate: $expr1 = GenerateSeries(0:Int64, 255:Int64), broadcast: right, output: [f.k] }
         ├─StreamExchange { dist: HashShard($expr1) }
         │ └─StreamProject { exprs: [f.k, 1:Int32, VnodeUser(256:Int32, f.k)::Int64 as $expr1] }
         │   └─StreamTableScan { table: f, columns: [f.k], stream_scan_type: SnapshotBackfill, stream_key: [f.k], pk: [k], dist: UpstreamHashShard(f.k) }
-        └─StreamExchange { dist: HashShard(_rw_projected_row_id) }
-          └─StreamProject { exprs: [1:Int32, 1:Int32, _rw_projected_row_id] }
+        └─StreamExchange { dist: HashShard(GenerateSeries(0:Int64, 255:Int64)) }
+          └─StreamProject { exprs: [1:Int32, 1:Int32, GenerateSeries(0:Int64, 255:Int64)] }
             └─StreamProjectSet { select_list: [$0, $1, GenerateSeries(0:Int64, 255:Int64)] }
               └─StreamProject { exprs: [1:Int32, 1:Int32], noop_update_hint: true }
                 └─StreamHashAgg { group_key: [1:Int32], aggs: [count] }
@@ -912,12 +912,12 @@
   stream_plan: |-
     StreamMaterialize { columns: [k], stream_key: [k], pk_columns: [k], pk_conflict: NoCheck }
     └─StreamExchange { dist: HashShard(f.k) }
-      └─StreamHashJoin { type: LeftSemi, predicate: $expr1 = _rw_projected_row_id, broadcast: right, output: [f.k] }
+      └─StreamHashJoin { type: LeftSemi, predicate: $expr1 = GenerateSeries(0:Int64, 255:Int64), broadcast: right, output: [f.k] }
         ├─StreamExchange { dist: HashShard($expr1) }
         │ └─StreamProject { exprs: [f.k, 1:Int32, 1:Int32, VnodeUser(256:Int32, f.k)::Int64 as $expr1] }
         │   └─StreamTableScan { table: f, columns: [f.k], stream_scan_type: SnapshotBackfill, stream_key: [f.k], pk: [k], dist: UpstreamHashShard(f.k) }
-        └─StreamExchange { dist: HashShard(_rw_projected_row_id) }
-          └─StreamProject { exprs: [1:Int32, _rw_projected_row_id] }
+        └─StreamExchange { dist: HashShard(GenerateSeries(0:Int64, 255:Int64)) }
+          └─StreamProject { exprs: [1:Int32, GenerateSeries(0:Int64, 255:Int64)] }
             └─StreamProjectSet { select_list: [$0, GenerateSeries(0:Int64, 255:Int64)] }
               └─StreamProject { exprs: [1:Int32], noop_update_hint: true }
                 └─StreamFilter { predicate: (sum0(count) > 0:Int64) }
@@ -933,7 +933,7 @@
     └── StreamExchange Hash([0]) from 1
 
     Fragment 1
-    StreamHashJoin { type: LeftSemi, predicate: $expr1 = _rw_projected_row_id, broadcast: right, output: [f.k] }
+    StreamHashJoin { type: LeftSemi, predicate: $expr1 = GenerateSeries(0:Int64, 255:Int64), broadcast: right, output: [f.k] }
     ├── tables: [ HashJoinLeft: 0, HashJoinDegreeLeft: 1, HashJoinRight: 2, HashJoinDegreeRight: 3 ]
     ├── StreamExchange Hash([3]) from 2
     └── StreamExchange Hash([1]) from 3
@@ -946,7 +946,7 @@
         └── BatchPlanNode
 
     Fragment 3
-    StreamProject { exprs: [1:Int32, _rw_projected_row_id] }
+    StreamProject { exprs: [1:Int32, GenerateSeries(0:Int64, 255:Int64)] }
     └── StreamProjectSet { select_list: [$0, GenerateSeries(0:Int64, 255:Int64)] }
         └── StreamProject { exprs: [1:Int32], noop_update_hint: true }
             └── StreamFilter { predicate: (sum0(count) > 0:Int64) }
@@ -977,14 +977,14 @@
     └── read pk prefix len hint: 1
 
     Table 2
-    ├── columns: [ 1:Int32, _rw_projected_row_id, _rw_timestamp ]
+    ├── columns: [ 1:Int32, GenerateSeries(0:Int64, 255:Int64), _rw_timestamp ]
     ├── primary key: [ $1 ASC ]
     ├── value indices: [ 0, 1 ]
     ├── distribution key: [ 1 ]
     └── read pk prefix len hint: 1
 
     Table 3
-    ├── columns: [ _rw_projected_row_id, _degree, _rw_timestamp ]
+    ├── columns: [ GenerateSeries(0:Int64, 255:Int64), _degree, _rw_timestamp ]
     ├── primary key: [ $0 ASC ]
     ├── value indices: [ 1 ]
     ├── distribution key: [ 0 ]
@@ -1018,12 +1018,12 @@
   stream_plan: |-
     StreamMaterialize { columns: [k], stream_key: [k], pk_columns: [k], pk_conflict: NoCheck }
     └─StreamExchange { dist: HashShard(f.k) }
-      └─StreamHashJoin { type: LeftSemi, predicate: $expr1 = _rw_projected_row_id, broadcast: right, output: [f.k] }
+      └─StreamHashJoin { type: LeftSemi, predicate: $expr1 = GenerateSeries(0:Int64, 255:Int64), broadcast: right, output: [f.k] }
         ├─StreamExchange { dist: HashShard($expr1) }
         │ └─StreamProject { exprs: [f.k, 1:Int32, 1:Int32, VnodeUser(256:Int32, f.k)::Int64 as $expr1] }
         │   └─StreamTableScan { table: f, columns: [f.k], stream_scan_type: SnapshotBackfill, stream_key: [f.k], pk: [k], dist: UpstreamHashShard(f.k) }
-        └─StreamExchange { dist: HashShard(_rw_projected_row_id) }
-          └─StreamProject { exprs: [1:Int32, _rw_projected_row_id] }
+        └─StreamExchange { dist: HashShard(GenerateSeries(0:Int64, 255:Int64)) }
+          └─StreamProject { exprs: [1:Int32, GenerateSeries(0:Int64, 255:Int64)] }
             └─StreamProjectSet { select_list: [$0, GenerateSeries(0:Int64, 255:Int64)] }
               └─StreamProject { exprs: [1:Int32], noop_update_hint: true }
                 └─StreamFilter { predicate: (sum0(count) > 0:Int64) }
@@ -1041,12 +1041,12 @@
   stream_plan: |-
     StreamMaterialize { columns: [k, x], stream_key: [k], pk_columns: [k], pk_conflict: NoCheck }
     └─StreamExchange { dist: HashShard(f.k) }
-      └─StreamHashJoin { type: LeftAnti, predicate: $expr1 = _rw_projected_row_id, broadcast: right, output: [f.k, f.x] }
+      └─StreamHashJoin { type: LeftAnti, predicate: $expr1 = GenerateSeries(0:Int64, 255:Int64), broadcast: right, output: [f.k, f.x] }
         ├─StreamExchange { dist: HashShard($expr1) }
         │ └─StreamProject { exprs: [f.k, f.x, 1:Int32, 1:Int32, VnodeUser(256:Int32, f.k)::Int64 as $expr1] }
         │   └─StreamTableScan { table: f, columns: [f.k, f.x], stream_scan_type: SnapshotBackfill, stream_key: [f.k], pk: [k], dist: UpstreamHashShard(f.k) }
-        └─StreamExchange { dist: HashShard(_rw_projected_row_id) }
-          └─StreamProject { exprs: [1:Int32, _rw_projected_row_id] }
+        └─StreamExchange { dist: HashShard(GenerateSeries(0:Int64, 255:Int64)) }
+          └─StreamProject { exprs: [1:Int32, GenerateSeries(0:Int64, 255:Int64)] }
             └─StreamProjectSet { select_list: [$0, GenerateSeries(0:Int64, 255:Int64)] }
               └─StreamProject { exprs: [1:Int32], noop_update_hint: true }
                 └─StreamFilter { predicate: (sum0(count) > 0:Int64) }
@@ -1064,13 +1064,13 @@
   stream_plan: |-
     StreamMaterialize { columns: [k], stream_key: [k], pk_columns: [k], pk_conflict: NoCheck }
     └─StreamExchange { dist: HashShard(f.k) }
-      └─StreamHashJoin { type: LeftSemi, predicate: $expr1 = _rw_projected_row_id, broadcast: right, output: [f.k] }
+      └─StreamHashJoin { type: LeftSemi, predicate: $expr1 = GenerateSeries(0:Int64, 255:Int64), broadcast: right, output: [f.k] }
         ├─StreamExchange { dist: HashShard($expr1) }
         │ └─StreamProject { exprs: [f.k, 1:Int32, 1:Int32, VnodeUser(256:Int32, f.k)::Int64 as $expr1] }
         │   └─StreamFilter { predicate: (f.x > 3:Int32) }
         │     └─StreamTableScan { table: f, columns: [f.k, f.x], stream_scan_type: SnapshotBackfill, stream_key: [f.k], pk: [k], dist: UpstreamHashShard(f.k) }
-        └─StreamExchange { dist: HashShard(_rw_projected_row_id) }
-          └─StreamProject { exprs: [1:Int32, _rw_projected_row_id] }
+        └─StreamExchange { dist: HashShard(GenerateSeries(0:Int64, 255:Int64)) }
+          └─StreamProject { exprs: [1:Int32, GenerateSeries(0:Int64, 255:Int64)] }
             └─StreamProjectSet { select_list: [$0, GenerateSeries(0:Int64, 255:Int64)] }
               └─StreamProject { exprs: [1:Int32], noop_update_hint: true }
                 └─StreamFilter { predicate: (sum0(count) > 0:Int64) }
@@ -1088,13 +1088,13 @@
   stream_plan: |-
     StreamMaterialize { columns: [k], stream_key: [k], pk_columns: [k], pk_conflict: NoCheck }
     └─StreamExchange { dist: HashShard(f.k) }
-      └─StreamHashJoin { type: LeftSemi, predicate: $expr1 = _rw_projected_row_id, broadcast: right, output: [f.k] }
+      └─StreamHashJoin { type: LeftSemi, predicate: $expr1 = GenerateSeries(0:Int64, 255:Int64), broadcast: right, output: [f.k] }
         ├─StreamExchange { dist: HashShard($expr1) }
         │ └─StreamProject { exprs: [f.k, f.g, 1:Int32, VnodeUser(256:Int32, f.k)::Int64 as $expr1] }
         │   └─StreamFilter { predicate: (f.g = 1:Int32) }
         │     └─StreamTableScan { table: f, columns: [f.k, f.g], stream_scan_type: SnapshotBackfill, stream_key: [f.k], pk: [k], dist: UpstreamHashShard(f.k) }
-        └─StreamExchange { dist: HashShard(_rw_projected_row_id) }
-          └─StreamProject { exprs: [1:Int32, _rw_projected_row_id] }
+        └─StreamExchange { dist: HashShard(GenerateSeries(0:Int64, 255:Int64)) }
+          └─StreamProject { exprs: [1:Int32, GenerateSeries(0:Int64, 255:Int64)] }
             └─StreamProjectSet { select_list: [$0, GenerateSeries(0:Int64, 255:Int64)] }
               └─StreamProject { exprs: [1:Int32], noop_update_hint: true }
                 └─StreamFilter { predicate: (sum0(count) > 0:Int64) }
@@ -1112,13 +1112,13 @@
   stream_plan: |-
     StreamMaterialize { columns: [k], stream_key: [k], pk_columns: [k], pk_conflict: NoCheck }
     └─StreamExchange { dist: HashShard(f.k) }
-      └─StreamHashJoin { type: LeftSemi, predicate: $expr1 = _rw_projected_row_id, broadcast: right, output: [f.k] }
+      └─StreamHashJoin { type: LeftSemi, predicate: $expr1 = GenerateSeries(0:Int64, 255:Int64), broadcast: right, output: [f.k] }
         ├─StreamExchange { dist: HashShard($expr1) }
         │ └─StreamProject { exprs: [f.k, f.g, 1:Int32, VnodeUser(256:Int32, f.k)::Int64 as $expr1] }
         │   └─StreamFilter { predicate: (f.g = 1:Int32) }
         │     └─StreamTableScan { table: f, columns: [f.k, f.g], stream_scan_type: SnapshotBackfill, stream_key: [f.k], pk: [k], dist: UpstreamHashShard(f.k) }
-        └─StreamExchange { dist: HashShard(_rw_projected_row_id) }
-          └─StreamProject { exprs: [1:Int32, _rw_projected_row_id] }
+        └─StreamExchange { dist: HashShard(GenerateSeries(0:Int64, 255:Int64)) }
+          └─StreamProject { exprs: [1:Int32, GenerateSeries(0:Int64, 255:Int64)] }
             └─StreamProjectSet { select_list: [$0, GenerateSeries(0:Int64, 255:Int64)] }
               └─StreamProject { exprs: [1:Int32], noop_update_hint: true }
                 └─StreamFilter { predicate: (sum0(count) > 0:Int64) }
@@ -1136,13 +1136,13 @@
   stream_plan: |-
     StreamMaterialize { columns: [k, e, _rw_projected_row_id(hidden)], stream_key: [k, _rw_projected_row_id], pk_columns: [k, _rw_projected_row_id], pk_conflict: NoCheck }
     └─StreamExchange { dist: HashShard(f.k, _rw_projected_row_id) }
-      └─StreamHashJoin { type: LeftSemi, predicate: $expr1 = _rw_projected_row_id, broadcast: right, output: [f.k, Unnest(Array($1, $2)), _rw_projected_row_id] }
+      └─StreamHashJoin { type: LeftSemi, predicate: $expr1 = GenerateSeries(0:Int64, 255:Int64), broadcast: right, output: [f.k, Unnest(Array($1, $2)), _rw_projected_row_id] }
         ├─StreamExchange { dist: HashShard($expr1) }
         │ └─StreamProject { exprs: [_rw_projected_row_id, f.k, Unnest(Array($1, $2)), 1:Int32, 1:Int32, VnodeUser(256:Int32, f.k, _rw_projected_row_id)::Int64 as $expr1] }
         │   └─StreamProjectSet { select_list: [$0, Unnest(Array($1, $2)), 1:Int32] }
         │     └─StreamTableScan { table: f, columns: [f.k, f.g, f.x], stream_scan_type: SnapshotBackfill, stream_key: [f.k], pk: [k], dist: UpstreamHashShard(f.k) }
-        └─StreamExchange { dist: HashShard(_rw_projected_row_id) }
-          └─StreamProject { exprs: [1:Int32, _rw_projected_row_id] }
+        └─StreamExchange { dist: HashShard(GenerateSeries(0:Int64, 255:Int64)) }
+          └─StreamProject { exprs: [1:Int32, GenerateSeries(0:Int64, 255:Int64)] }
             └─StreamProjectSet { select_list: [$0, GenerateSeries(0:Int64, 255:Int64)] }
               └─StreamProject { exprs: [1:Int32], noop_update_hint: true }
                 └─StreamFilter { predicate: (sum0(count) > 0:Int64) }
@@ -1292,12 +1292,12 @@
   stream_plan: |-
     StreamMaterialize { columns: [k, w], stream_key: [k], pk_columns: [k], pk_conflict: NoCheck }
     └─StreamExchange { dist: HashShard(f.k) }
-      └─StreamHashJoin { type: LeftOuter, predicate: $expr1 = _rw_projected_row_id, broadcast: right, output: [f.k, s.w] }
+      └─StreamHashJoin { type: LeftOuter, predicate: $expr1 = GenerateSeries(0:Int64, 255:Int64), broadcast: right, output: [f.k, s.w] }
         ├─StreamExchange { dist: HashShard($expr1) }
         │ └─StreamProject { exprs: [f.k, 1:Int32, VnodeUser(256:Int32, f.k)::Int64 as $expr1] }
         │   └─StreamTableScan { table: f, columns: [f.k], stream_scan_type: SnapshotBackfill, stream_key: [f.k], pk: [k], dist: UpstreamHashShard(f.k) }
-        └─StreamExchange { dist: HashShard(_rw_projected_row_id) }
-          └─StreamProject { exprs: [s.w, s.val, s.id, _rw_projected_row_id] }
+        └─StreamExchange { dist: HashShard(GenerateSeries(0:Int64, 255:Int64)) }
+          └─StreamProject { exprs: [s.w, s.val, s.id, GenerateSeries(0:Int64, 255:Int64)] }
             └─StreamProjectSet { select_list: [$0, $1, $2, GenerateSeries(0:Int64, 255:Int64)] }
               └─StreamProject { exprs: [s.w, s.val, s.id] }
                 └─StreamFilter { predicate: (s.id = 7:Int32) AND (s.val = 1:Int32) }
@@ -1308,15 +1308,15 @@
   sql: |
     select u.k, u.e, s.w from (select k, generate_series(1, x) as e, 1 as one from f) u left join (select w, 1 as one from s where id = 7) s on u.one = s.one;
   stream_plan: |-
-    StreamMaterialize { columns: [k, e, w, _rw_projected_row_id(hidden)], stream_key: [k, _rw_projected_row_id], pk_columns: [k, _rw_projected_row_id], pk_conflict: NoCheck }
-    └─StreamExchange { dist: HashShard(f.k, _rw_projected_row_id) }
-      └─StreamHashJoin { type: LeftOuter, predicate: $expr1 = _rw_projected_row_id, broadcast: right, output: [f.k, GenerateSeries(1:Int32, $1), s.w, _rw_projected_row_id] }
+    StreamMaterialize { columns: [k, e, w], stream_key: [k, e], pk_columns: [k, e], pk_conflict: NoCheck }
+    └─StreamExchange { dist: HashShard(f.k, GenerateSeries(1:Int32, $1)) }
+      └─StreamHashJoin { type: LeftOuter, predicate: $expr1 = GenerateSeries(0:Int64, 255:Int64), broadcast: right, output: [f.k, GenerateSeries(1:Int32, $1), s.w] }
         ├─StreamExchange { dist: HashShard($expr1) }
-        │ └─StreamProject { exprs: [_rw_projected_row_id, f.k, GenerateSeries(1:Int32, $1), 1:Int32, VnodeUser(256:Int32, f.k, _rw_projected_row_id)::Int64 as $expr1] }
+        │ └─StreamProject { exprs: [_rw_projected_row_id, f.k, GenerateSeries(1:Int32, $1), 1:Int32, VnodeUser(256:Int32, f.k, GenerateSeries(1:Int32, $1))::Int64 as $expr1] }
         │   └─StreamProjectSet { select_list: [$0, GenerateSeries(1:Int32, $1), 1:Int32] }
         │     └─StreamTableScan { table: f, columns: [f.k, f.x], stream_scan_type: SnapshotBackfill, stream_key: [f.k], pk: [k], dist: UpstreamHashShard(f.k) }
-        └─StreamExchange { dist: HashShard(_rw_projected_row_id) }
-          └─StreamProject { exprs: [s.w, 1:Int32, s.id, _rw_projected_row_id] }
+        └─StreamExchange { dist: HashShard(GenerateSeries(0:Int64, 255:Int64)) }
+          └─StreamProject { exprs: [s.w, 1:Int32, s.id, GenerateSeries(0:Int64, 255:Int64)] }
             └─StreamProjectSet { select_list: [$0, $1, $2, GenerateSeries(0:Int64, 255:Int64)] }
               └─StreamProject { exprs: [s.w, 1:Int32, s.id] }
                 └─StreamFilter { predicate: (s.id = 7:Int32) }
@@ -1329,12 +1329,12 @@
   stream_plan: |-
     StreamMaterialize { columns: [k, w], stream_key: [k, w], pk_columns: [k, w], pk_conflict: NoCheck }
     └─StreamExchange { dist: HashShard(f.k, s.w) }
-      └─StreamHashJoin { type: Inner, predicate: $expr1 = _rw_projected_row_id, broadcast: right, output: [f.k, s.w] }
+      └─StreamHashJoin { type: Inner, predicate: $expr1 = GenerateSeries(0:Int64, 255:Int64), broadcast: right, output: [f.k, s.w] }
         ├─StreamExchange { dist: HashShard($expr1) }
         │ └─StreamProject { exprs: [f.k, 1:Int32, VnodeUser(256:Int32, f.k)::Int64 as $expr1] }
         │   └─StreamTableScan { table: f, columns: [f.k], stream_scan_type: SnapshotBackfill, stream_key: [f.k], pk: [k], dist: UpstreamHashShard(f.k) }
-        └─StreamExchange { dist: HashShard(_rw_projected_row_id) }
-          └─StreamProject { exprs: [s.w, max(1:Int32), _rw_projected_row_id] }
+        └─StreamExchange { dist: HashShard(GenerateSeries(0:Int64, 255:Int64)) }
+          └─StreamProject { exprs: [s.w, max(1:Int32), GenerateSeries(0:Int64, 255:Int64)] }
             └─StreamProjectSet { select_list: [$0, $1, GenerateSeries(0:Int64, 255:Int64)] }
               └─StreamProject { exprs: [s.w, max(1:Int32)] }
                 └─StreamHashAgg { group_key: [s.w], aggs: [max(1:Int32), count] }

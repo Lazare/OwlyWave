@@ -206,15 +206,15 @@
     └─StreamUnion { all: true }
       ├─StreamExchange { dist: HashShard(f.k, c.name, $src, 0:Int32) }
       │ └─StreamProject { exprs: [f.k, f.x, c.rate, f.k, $src, c.name, 0:Int32] }
-      │   └─StreamHashJoin { type: Inner, predicate: $expr1 = _rw_projected_row_id, broadcast: right, output: [f.k, f.x, c.rate, c.name, $src] }
+      │   └─StreamHashJoin { type: Inner, predicate: $expr1 = GenerateSeries(0:Int64, 255:Int64), broadcast: right, output: [f.k, f.x, c.rate, c.name, $src] }
       │     ├─StreamExchange { dist: HashShard($expr1) }
       │     │ └─StreamProject { exprs: [f.k, f.g, f.x, 1:Int32, VnodeUser(256:Int32, f.k)::Int64 as $expr1] }
       │     │   └─StreamFilter { predicate: (f.g = 1:Int32) }
       │     │     └─StreamShare { id: 2 }
       │     │       └─StreamFilter { predicate: ((f.g = 1:Int32) OR (f.g = 2:Int32)) }
       │     │         └─StreamTableScan { table: f, columns: [f.k, f.g, f.x], stream_scan_type: SnapshotBackfill, stream_key: [f.k], pk: [k], dist: UpstreamHashShard(f.k) }
-      │     └─StreamExchange { dist: HashShard(_rw_projected_row_id) }
-      │       └─StreamProject { exprs: [c.name, c.rate, 1:Int32, $src, _rw_projected_row_id] }
+      │     └─StreamExchange { dist: HashShard(GenerateSeries(0:Int64, 255:Int64)) }
+      │       └─StreamProject { exprs: [c.name, c.rate, 1:Int32, $src, GenerateSeries(0:Int64, 255:Int64)] }
       │         └─StreamProjectSet { select_list: [$0, $1, $2, $3, GenerateSeries(0:Int64, 255:Int64)] }
       │           └─StreamProject { exprs: [c.name, c.rate, 1:Int32, $src] }
       │             └─StreamFilter { predicate: (c.name = 'main':Varchar) }
@@ -230,15 +230,15 @@
       │                         └─StreamTableScan { table: c, columns: [c.name, c.rate], pk_scan_range: name = Some(Utf8("other")), stream_scan_type: SnapshotBackfill, stream_key: [c.name], pk: [name], dist: UpstreamHashShard(c.name) }
       └─StreamExchange { dist: HashShard(f.k, c.name, $src, 1:Int32) }
         └─StreamProject { exprs: [f.k, f.x, c.rate, f.k, $src, c.name, 1:Int32] }
-          └─StreamHashJoin { type: Inner, predicate: $expr2 = _rw_projected_row_id, broadcast: right, output: [f.k, f.x, c.rate, c.name, $src] }
+          └─StreamHashJoin { type: Inner, predicate: $expr2 = GenerateSeries(0:Int64, 255:Int64), broadcast: right, output: [f.k, f.x, c.rate, c.name, $src] }
             ├─StreamExchange { dist: HashShard($expr2) }
             │ └─StreamProject { exprs: [f.k, f.g, f.x, 1:Int32, VnodeUser(256:Int32, f.k)::Int64 as $expr2] }
             │   └─StreamFilter { predicate: (f.g = 2:Int32) }
             │     └─StreamShare { id: 2 }
             │       └─StreamFilter { predicate: ((f.g = 1:Int32) OR (f.g = 2:Int32)) }
             │         └─StreamTableScan { table: f, columns: [f.k, f.g, f.x], stream_scan_type: SnapshotBackfill, stream_key: [f.k], pk: [k], dist: UpstreamHashShard(f.k) }
-            └─StreamExchange { dist: HashShard(_rw_projected_row_id) }
-              └─StreamProject { exprs: [c.name, c.rate, 1:Int32, $src, _rw_projected_row_id] }
+            └─StreamExchange { dist: HashShard(GenerateSeries(0:Int64, 255:Int64)) }
+              └─StreamProject { exprs: [c.name, c.rate, 1:Int32, $src, GenerateSeries(0:Int64, 255:Int64)] }
                 └─StreamProjectSet { select_list: [$0, $1, $2, $3, GenerateSeries(0:Int64, 255:Int64)] }
                   └─StreamProject { exprs: [c.name, c.rate, 1:Int32, $src] }
                     └─StreamFilter { predicate: (c.name = 'other':Varchar) }
@@ -681,7 +681,7 @@
     └─StreamExchange { dist: HashShard(p.id, p.a_id, $src) }
       └─StreamProject { exprs: [p.id, p.amount, pa.name, st.updated_at, p.id, p.a_id, $src] }
         └─StreamFilter { predicate: (st.updated_at < $expr2) }
-          └─StreamHashJoin { type: Inner, predicate: $expr1 = _rw_projected_row_id, broadcast: right, output: all }
+          └─StreamHashJoin { type: Inner, predicate: $expr1 = GenerateSeries(0:Int64, 255:Int64), broadcast: right, output: all }
             ├─StreamExchange { dist: HashShard($expr1) }
             │ └─StreamProject { exprs: [p.id, p.amount, pa.name, st.updated_at, 1:Int32, p.id, p.a_id, $src, VnodeUser(256:Int32, p.id, p.a_id, $src)::Int64 as $expr1] }
             │   └─StreamUnion { all: true }
@@ -711,8 +711,8 @@
             │           └─StreamExchange { dist: HashShard(st.p_id) }
             │             └─StreamShare { id: 6 }
             │               └─StreamTableScan { table: st, columns: [st.p_id, st.updated_at], stream_scan_type: SnapshotBackfill, stream_key: [st.p_id], pk: [p_id], dist: UpstreamHashShard(st.p_id) }
-            └─StreamExchange { dist: HashShard(_rw_projected_row_id) }
-              └─StreamProject { exprs: [$expr2, 1:Int32, cfg.cid, _rw_projected_row_id] }
+            └─StreamExchange { dist: HashShard(GenerateSeries(0:Int64, 255:Int64)) }
+              └─StreamProject { exprs: [$expr2, 1:Int32, cfg.cid, GenerateSeries(0:Int64, 255:Int64)] }
                 └─StreamProjectSet { select_list: [$0, $1, $2, GenerateSeries(0:Int64, 255:Int64)] }
                   └─StreamProject { exprs: [CastWithTimeZone(JsonbAccessStr(cfg.body, 'ts':Varchar), 'UTC':Varchar) as $expr2, 1:Int32, cfg.cid] }
                     └─StreamFilter { predicate: (cfg.cid = 'lim':Varchar) }
@@ -816,7 +816,7 @@
     └─StreamExchange { dist: HashShard(p.id, p.a_id, $src, p.id) }
       └─StreamProject { exprs: [p.id, p.amount, pa.name, st.updated_at, p.id, p.a_id, $src, p.id] }
         └─StreamFilter { predicate: (st.updated_at < $expr2) }
-          └─StreamHashJoin { type: Inner, predicate: $expr1 = _rw_projected_row_id, broadcast: right, output: all }
+          └─StreamHashJoin { type: Inner, predicate: $expr1 = GenerateSeries(0:Int64, 255:Int64), broadcast: right, output: all }
             ├─StreamExchange { dist: HashShard($expr1) }
             │ └─StreamProject { exprs: [p.id, p.amount, pa.name, st.updated_at, 1:Int32, p.id, p.a_id, $src, p.id, VnodeUser(256:Int32, p.id, p.a_id, $src, p.id)::Int64 as $expr1] }
             │   └─StreamHashJoin { type: Inner, predicate: p.id = st.p_id, output: [p.id, p.amount, pa.name, st.updated_at, p.id, p.a_id, $src, p.id, st.p_id] }
@@ -839,8 +839,8 @@
             │     │         └─StreamTableScan { table: pb, columns: [pb.id, pb.kind], stream_scan_type: SnapshotBackfill, stream_key: [pb.id], pk: [id], dist: UpstreamHashShard(pb.id) }
             │     └─StreamExchange { dist: HashShard(st.p_id) }
             │       └─StreamTableScan { table: st, columns: [st.p_id, st.updated_at], stream_scan_type: SnapshotBackfill, stream_key: [st.p_id], pk: [p_id], dist: UpstreamHashShard(st.p_id) }
-            └─StreamExchange { dist: HashShard(_rw_projected_row_id) }
-              └─StreamProject { exprs: [$expr2, 1:Int32, cfg.cid, _rw_projected_row_id] }
+            └─StreamExchange { dist: HashShard(GenerateSeries(0:Int64, 255:Int64)) }
+              └─StreamProject { exprs: [$expr2, 1:Int32, cfg.cid, GenerateSeries(0:Int64, 255:Int64)] }
                 └─StreamProjectSet { select_list: [$0, $1, $2, GenerateSeries(0:Int64, 255:Int64)] }
                   └─StreamProject { exprs: [CastWithTimeZone(JsonbAccessStr(cfg.body, 'ts':Varchar), 'UTC':Varchar) as $expr2, 1:Int32, cfg.cid] }
                     └─StreamFilter { predicate: (cfg.cid = 'lim':Varchar) }
@@ -1016,7 +1016,7 @@
     └─StreamExchange { dist: HashShard(p.id, p.amount, pa.name, st.updated_at) }
       └─StreamProject { exprs: [p.id, p.amount, pa.name, st.updated_at] }
         └─StreamFilter { predicate: (st.updated_at < $expr2) }
-          └─StreamHashJoin { type: Inner, predicate: $expr1 = _rw_projected_row_id, broadcast: right, output: all }
+          └─StreamHashJoin { type: Inner, predicate: $expr1 = GenerateSeries(0:Int64, 255:Int64), broadcast: right, output: all }
             ├─StreamExchange { dist: HashShard($expr1) }
             │ └─StreamProject { exprs: [p.id, p.amount, pa.name, st.updated_at, 1:Int32, VnodeUser(256:Int32, p.id, p.amount, pa.name, st.updated_at)::Int64 as $expr1], noop_update_hint: true }
             │   └─StreamHashAgg { group_key: [p.id, p.amount, pa.name, st.updated_at], aggs: [count] }
@@ -1048,8 +1048,8 @@
             │         └─StreamExchange { dist: HashShard(st.p_id) }
             │           └─StreamFilter { predicate: IsNotNull(st.updated_at) }
             │             └─StreamTableScan { table: st, columns: [st.p_id, st.updated_at], stream_scan_type: SnapshotBackfill, stream_key: [st.p_id], pk: [p_id], dist: UpstreamHashShard(st.p_id) }
-            └─StreamExchange { dist: HashShard(_rw_projected_row_id) }
-              └─StreamProject { exprs: [$expr2, 1:Int32, cfg.cid, _rw_projected_row_id] }
+            └─StreamExchange { dist: HashShard(GenerateSeries(0:Int64, 255:Int64)) }
+              └─StreamProject { exprs: [$expr2, 1:Int32, cfg.cid, GenerateSeries(0:Int64, 255:Int64)] }
                 └─StreamProjectSet { select_list: [$0, $1, $2, GenerateSeries(0:Int64, 255:Int64)] }
                   └─StreamProject { exprs: [CastWithTimeZone(JsonbAccessStr(cfg.body, 'ts':Varchar), 'UTC':Varchar) as $expr2, 1:Int32, cfg.cid] }
                     └─StreamFilter { predicate: (cfg.cid = 'lim':Varchar) }

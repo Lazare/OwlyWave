@@ -941,9 +941,10 @@ impl LogicalJoin {
     /// - the large side gets a last column `rw_vnode(n, <its stream key>)::bigint`, with `n` the
     ///   number of virtual nodes of the job (`streaming_max_parallelism`);
     /// - the small side is copied `n` times (`ProjectSet` of `generate_series(0, n - 1)`) and gets
-    ///   the `projected_row_id` of the copy, `0..n`, as its last column;
+    ///   the number of the copy, `0..n` (its `projected_row_id`, or the value of the series when
+    ///   that is the stream key of the `ProjectSet`), as its last column;
     /// - the condition is the one of the join without its equalities on a constant (always `TRUE`)
-    ///   and with `salt = projected_row_id`.
+    ///   and with `salt = <number of the copy>`.
     ///
     /// `None` if the join is not a cross join any more, or the large side has an empty stream key
     /// (at most one row: nothing to spread).
@@ -992,7 +993,7 @@ impl LogicalJoin {
         exprs.push(salt);
         let large_salted: PlanRef = LogicalProject::new(large, exprs).into();
 
-        // The copies of the small side, with the `projected_row_id` of the copy last.
+        // The copies of the small side, with the number of the copy last.
         let small_len = small.schema().len();
         let single_key = crate::optimizer::rule::has_single_stream_key(&small);
         let mut select_list: Vec<ExprImpl> = (0..small_len)
@@ -1008,11 +1009,21 @@ impl LogicalJoin {
         .ok()?;
         select_list.push(series.into());
         let project_set: PlanRef = LogicalProjectSet::new(small.clone(), select_list).into();
-        // The first column of a `ProjectSet` is its `projected_row_id`.
+        // The first column of a `ProjectSet` is its `projected_row_id`, the last one the value of
+        // the series: both are the number of the copy. The one in the stream key of the
+        // `ProjectSet` is kept (the value with `streaming_project_set_element_key`).
+        let copy_column = if project_set
+            .stream_key()
+            .is_some_and(|key| key.contains(&(small_len + 1)))
+        {
+            small_len + 1
+        } else {
+            0
+        };
         let mut exprs: Vec<ExprImpl> = (0..small_len)
             .map(|column| InputRef::new(column + 1, small.schema()[column].data_type()).into())
             .collect();
-        exprs.push(InputRef::new(0, DataType::Int64).into());
+        exprs.push(InputRef::new(copy_column, DataType::Int64).into());
         let small_copied: PlanRef = LogicalProject::new(project_set, exprs).into();
 
         let (mut on, output_indices) =
