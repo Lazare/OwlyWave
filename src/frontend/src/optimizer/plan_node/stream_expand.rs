@@ -89,7 +89,10 @@ impl StreamNode for StreamExpand {
 
 fn subset_to_protobuf(subset: &[usize]) -> Subset {
     let column_indices = subset.iter().map(|key| *key as u32).collect();
-    Subset { column_indices }
+    Subset {
+        column_indices,
+        condition_column: None,
+    }
 }
 
 impl ExprRewritable<Stream> for StreamExpand {}

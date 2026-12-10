@@ -88,7 +88,10 @@ impl ToBatchPb for BatchExpand {
 
 fn subset_to_protobuf(subset: &[usize]) -> Subset {
     let column_indices = subset.iter().map(|key| *key as u32).collect_vec();
-    Subset { column_indices }
+    Subset {
+        column_indices,
+        condition_column: None,
+    }
 }
 
 impl ToLocalBatch for BatchExpand {
