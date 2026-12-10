@@ -5,7 +5,7 @@
 | Kind | feature (connector) |
 | Branch | `fork/postgres-sink-wal-retention-budget` (continues `fork/postgres-sink-group`) |
 | Status | candidate |
-| Configuration | sink or `postgres` connection options `wal_retention.max_bytes` (none: no budget), `wal_retention.resume_bytes` (80 % of the maximum), `wal_retention.poll_interval` (`5s`) |
+| Configuration | sink or `postgres` connection options `wal_retention.max_bytes` (`32GB`; `off` or `0` disables), `wal_retention.resume_bytes` (80 % of the maximum), `wal_retention.poll_interval` (`5s`) |
 | Code | `src/connector/src/sink/postgres_wal_retention.rs` |
 
 ## Summary
@@ -13,7 +13,8 @@
 The Postgres sinks that write into a database hold their writes while the replication slots of
 the Postgres CDC sources of RisingWave on that same database retain more WAL than a budget given
 in bytes, and write again once the retained WAL is back under a lower size. The other slots of
-the server (other subscribers and consumers) are ignored. While held, a sink stops reading its log store, which grows in the
+the server (other subscribers and consumers) are ignored. The budget is on by default (32GB) for
+every decoupled Postgres sink, including the sinks created before it existed. While held, a sink stops reading its log store, which grows in the
 storage of RisingWave: the rest of the streaming graph keeps checkpointing.
 
 ## Motivation
@@ -65,6 +66,12 @@ CREATE SINK s_f FROM f WITH (
 
   where `$1` holds the names of the slots of RisingWave on the target. Without such a slot, the
   retained WAL is 0 and the budget never holds.
+- No cost without CDC source: as long as no CDC slot of RisingWave has an upstream database of
+  the name of the target (a scan of the registry of the process, in memory), the monitor opens no
+  connection and runs no query; it connects when such a slot appears, and closes its connection
+  when there is none. Since every Postgres sink has a budget by default, this keeps the sinks of
+  databases without CDC source free of any extra connection; the cheap query alone would still
+  cost one connection per target and per process, held forever.
 - Hysteresis: the sinks hold when the retained WAL is above `wal_retention.max_bytes`, and write
   again when it is at or under `wal_retention.resume_bytes`. The changes of state are logged with
   the slot that retains the most, its `wal_status` and its `safe_wal_size`.
@@ -74,28 +81,53 @@ CREATE SINK s_f FROM f WITH (
   resume size and the shortest interval apply, as long as these sinks run.
 - Fail open: when the retained WAL can not be read (missing privilege, connection failure, a
   timeout of 30 s), the monitor logs a warning (once per series of failures), counts the failure
-  and lets the sinks write. A budget that can not be measured at all is refused when the sink or
-  the connection is created.
+  and lets the sinks write. A budget set explicitly that can not be measured at all is refused
+  when the sink or the connection is created; the default budget is not checked at creation and
+  fails open at run time (see below).
 - The monitor stops with the last sink of its database in the process.
 
 ## Configuration
 
-- `wal_retention.max_bytes`: enables the budget. A size in bytes, with an optional unit `B`, `kB`,
-  `MB`, `GB` or `TB` (multiples of 1024, as in the settings of Postgres): `'21474836480'` or
-  `'20GB'`. Must be greater than 0.
-- `wal_retention.resume_bytes`: same format, at most the maximum. Default: 80 % of the maximum.
+- `wal_retention.max_bytes`: the budget. A size in bytes, with an optional unit `B`, `kB`, `MB`,
+  `GB` or `TB` (multiples of 1024, as in the settings of Postgres): `'21474836480'` or `'20GB'`.
+  Default `32GB` (34359738368 bytes). `'off'` (case ignored) or `'0'` disables the budget of the
+  sink; any other value that is not a size is refused.
+- `wal_retention.resume_bytes`: same format, at most the maximum (the default one included).
+  Default: 80 % of the maximum in force for the sink.
 - `wal_retention.poll_interval`: `500ms`, `5s`, `1min`, `1h`, or seconds alone. At least 100 ms.
   Default `5s`.
 - The three options are accepted in the sink and in its `postgres` connection; the value of the
-  sink wins. The two others require `wal_retention.max_bytes`.
+  sink wins. With `off`, the two others are checked and ignored.
 - The user of the sink must be able to read `pg_replication_slots` and call
   `pg_current_wal_lsn()` and `pg_control_system()` (all allowed to every user by default on
   Postgres 15 to 17; grant it `pg_monitor` where they are restricted).
-- The sink must be decoupled (`sink_decouple`, the default of the Postgres sink): with
-  `SET sink_decouple = false`, `CREATE SINK` is refused with
-  ``"`wal_retention.max_bytes` requires sink_decouple to be enabled"``.
+- The budget needs a decoupled sink (`sink_decouple`, the default of the Postgres sink). With
+  `SET sink_decouple = false`:
+  - a budget set explicitly (`wal_retention.max_bytes` other than `off` / `0`, in the sink or its
+    connection) is refused with
+    ``"`wal_retention.max_bytes` requires sink_decouple to be enabled"``;
+  - without option, the sink is created and the default budget does not apply: a notice to the
+    session and an info log at creation, and an info log at each start of the sink (the compute
+    node gives it `wal_retention.max_bytes = 'off'` when it builds the sink executor on an
+    in-memory log store).
+- Sinks created before the default existed: their catalog has no option, so the compute node
+  gives them the default budget when it builds them (decoupled), or none (not decoupled): no
+  migration and no change of catalog.
 
-### Why refuse a sink that is not decoupled, rather than decouple it
+### Why the default fails open instead of refusing the sink
+
+The default applies to every Postgres sink, which did not ask for it: refusing a `CREATE SINK`
+or a `CREATE CONNECTION` because the role can not read `pg_replication_slots`, or because the
+upstream of a CDC source can not be identified, would break sinks that work today for a feature
+the user did not request. So the default is never checked at creation; at run time an
+unreadable measure is a warning (once per series of failures) and the metric
+`postgres_sink_wal_retention_poll_failures`, and the sinks write. A budget set explicitly is
+still checked at creation (the target queries): whoever sets it expects it to work, and a silent
+budget that never holds would be worse than an error. Run time failures of an explicit budget
+fail open too, for the same reason as before (a fault of the measure must not stop the sinks for
+good).
+
+### Why refuse an explicit budget on a sink that is not decoupled, rather than decouple it
 
 Without a log store, the sink executor writes in the path of the barriers: a held sink would
 stop the barriers, hence the checkpoints of every streaming job, for as long as the WAL stays
@@ -128,8 +160,8 @@ The size of the log store of a held sink shows in the usual log store metrics
 The question: does the Postgres CDC source of RisingWave advance its slot when the WAL only
 holds changes to tables that it does not capture (here, the writes of the sinks)?
 
-Yes, but only once per heartbeat interval, `debezium.heartbeat.interval.ms`, whose default is
-**300000 ms (5 minutes)** with both engines:
+Yes, but only once per heartbeat interval, `debezium.heartbeat.interval.ms`, whose upstream
+default is 300000 ms (5 minutes) with both engines:
 
 - Debezium engine (`postgres.properties`): `pgoutput` of Postgres 15 and later sends nothing for a
   transaction that touches no table of the publication, so the offset of the source does not move
@@ -139,32 +171,54 @@ Yes, but only once per heartbeat interval, `debezium.heartbeat.interval.ms`, who
   moves the offset to the current end of the WAL and emits a heartbeat. RisingWave commits this
   offset to Debezium after the next checkpoint (`WaitCheckpointTask::CommitCdcOffset`), which
   marks it processed in the embedded engine; the engine confirms it to the slot (`flushLsn`) at
-  its next offset flush, every `offset.flush.interval.ms` = 60 s. This interval is written
-  without placeholder in `debezium.properties`, and the `debezium.*` options of a source are only
-  added when absent (`putIfAbsent`): a source can not lower it today. Observed locally: the slot
-  moved about 65 s after a change of a captured table.
+  its next offset flush, every `offset.flush.interval.ms`. Upstream, this interval is 60 s,
+  written without placeholder in `debezium.properties`, and the `debezium.*` options of a source
+  are only added when absent (`putIfAbsent`), so a source could not lower it. Observed locally
+  and in CI with the upstream defaults: the slot moved about 65 s after a change of a captured
+  table.
 - Native engine (`cdc.engine = 'native'`): it learns the current end of the WAL from the
   keepalives of the server (requested every 10 s) and emits a heartbeat with it at most once per
-  `debezium.heartbeat.interval.ms`, confirmed after the next checkpoint.
+  `debezium.heartbeat.interval.ms`; the position is confirmed to the slot right after the next
+  checkpoint (no flush delay).
 
-So with the defaults, the slot can stay up to 5 minutes (plus a checkpoint, plus up to 60 s with
-Debezium) behind while the captured tables are idle, and the sinks can produce that much WAL in
-the meantime; the `restart_lsn` then follows the confirmed position at the next
-`xl_running_xacts` record, and stays behind any transaction that was running at that point.
+The `restart_lsn` then follows the confirmed position at the next `xl_running_xacts` record, and
+stays behind any transaction that was running at that point.
 
-What fixes it:
+### New defaults: `fork/cdc-slot-advance-defaults`
 
-- Setting: lower the heartbeat interval of the CDC source, for instance
-  `debezium.heartbeat.interval.ms = '10000'` in its `WITH` clause. The lag then becomes about
-  10 s plus a checkpoint (native engine), or plus up to 60 s (Debezium), at the cost of one tiny
-  WAL message per interval (Debezium) or nothing (native engine). The default of the fork stays
-  the upstream one.
-- Code (Debezium only, not made here because it changes the CDC source, outside this branch):
-  make the offset flush configurable with a one-line change of `debezium.properties`,
-  `offset.flush.interval.ms=${debezium.offset.flush.interval.ms:-60000}`, or a lower default.
+The branch `fork/cdc-slot-advance-defaults` (continues `fork/pg-cdc-native-engine`, whose
+native engine holds the default heartbeat) changes the two delays:
 
-With the budget above, a lagging slot holds the sinks instead of filling the disk; with a short
-heartbeat interval it rarely needs to.
+| Option of the CDC source | Engines | Upstream default | Fork default |
+|---|---|---|---|
+| `debezium.heartbeat.interval.ms` | Postgres, Debezium and native | 300000 (5 min) | 60000 (60 s) |
+| `debezium.offset.flush.interval.ms` | every Debezium source (Postgres, MySQL, SQL Server, MongoDB) | 60000, not settable | 30000 (30 s), settable per source |
+
+- `offset.flush.interval.ms` is now `${debezium.offset.flush.interval.ms:-30000}` in
+  `debezium.properties`: the placeholder takes the value of the source, which therefore wins
+  (the same mechanism as the heartbeat; the `putIfAbsent` that adds the other `debezium.*`
+  options is unchanged, so no other option changes behavior).
+- Behavior change: without option, a Debezium source confirms its position to its slot about
+  twice as often (every 30 s instead of 60 s), and a Postgres source with idle captured tables
+  moves its slot every 60 s instead of every 5 minutes. The cost is one tiny transactional WAL
+  message per minute per Debezium Postgres source (the heartbeat action query) and nothing for
+  the native engine; the heartbeat needs no other object or privilege on the upstream
+  (`pg_logical_emit_message` is executable by every user, the native engine only reads
+  keepalives). It works for shared CDC sources and for CDC tables with the Debezium engine (both
+  read `postgres.properties`); the native engine only exists for shared sources.
+- The native engine has no offset flush: it confirms right after the checkpoint, so only its
+  heartbeat default changes.
+- With the new defaults, the slot of a source whose captured tables are idle lags by at most
+  about 60 s (native) or 90 s (Debezium) plus a checkpoint. Lower values remain a setting of the
+  source, for instance `debezium.heartbeat.interval.ms = '10000'` and
+  `debezium.offset.flush.interval.ms = '5000'`.
+- Test: `e2e_test/streaming/cdc_slot_advance.slt`: with `debezium.offset.flush.interval.ms = '1000'`
+  the slot confirms a captured change within seconds (instead of about 65 s); without any option,
+  the slots of a Debezium and of a native source move after writes to a table that no source
+  captures within the window of the new defaults.
+
+With the budget above, a lagging slot holds the sinks instead of filling the disk; with these
+defaults it rarely needs to.
 
 ## Correctness / safety argument
 
@@ -172,8 +226,9 @@ heartbeat interval it rarely needs to.
   the storage of RisingWave, and the sink writes them in order once the budget allows it. The
   guarantee of the Postgres sink is unchanged (at least once; exactly once in the absence of a
   connection failure during a commit).
-- The barriers do not depend on the reader of a decoupled log store, and a non-decoupled sink with
-  a budget is refused: holding never stops the checkpoints of the graph.
+- The barriers do not depend on the reader of a decoupled log store; an explicit budget on a
+  non-decoupled sink is refused, and the default one is turned off for it by the compute node,
+  also for sinks created before the default: holding never stops the checkpoints of the graph.
 - The monitor fails open: a fault of the measure can not stop the sinks for good.
 - Sinks of a group with `sink_order = 'last'`: they write into the same database, so they are held
   together; a `last` sink keeps waiting for the others as before.
@@ -190,9 +245,15 @@ Candidate on `fork/postgres-sink-wal-retention-budget`.
   failure counted, the choice of the slots of RisingWave for a target (same identity under
   another host name counts, another server behind the same address or another database does
   not, unknown identity falls back to host, port and database, no slot counts nothing), the
-  registry of the CDC slots.
-- `e2e_test/streaming/sink_group/wal_retention.slt`: refused options and a refused non-decoupled
-  sink; two sinks of one database (one through a connection, one without) with a budget of 16MB;
+  registry of the CDC slots, the default (32GB, resume at 80 %, other options applied to it),
+  `off` / `0` in any case or unit, which values count as an explicit budget, and no connection
+  (no failure counted) without a CDC slot on the database of the target.
+- `e2e_test/streaming/sink_group/wal_retention.slt`: refused options (a resume size above the
+  default maximum, a value that is neither a size nor `off`) and a refused explicit budget on a
+  non-decoupled sink; a non-decoupled sink without option is created and is never held; a sink
+  without option gets the default (metric 34359738368) and then shares the smallest budget of the
+  others; a sink with `off` is never held; three sinks of one database (one through a connection,
+  one with its own values, one with the default) share a budget of 16MB;
   a foreign logical slot that nobody consumes, lagging by 25MB, does not hold them; a shared CDC
   source of RisingWave on the same database, reached as `127.0.0.1` while the sinks use
   `localhost`, is counted (metric), and 25MB of writes to a table that it does not capture make
