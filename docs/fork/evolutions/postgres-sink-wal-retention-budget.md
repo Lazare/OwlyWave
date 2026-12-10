@@ -171,7 +171,9 @@ default is 300000 ms (5 minutes) with both engines:
   moves the offset to the current end of the WAL and emits a heartbeat. RisingWave commits this
   offset to Debezium after the next checkpoint (`WaitCheckpointTask::CommitCdcOffset`), which
   marks it processed in the embedded engine; the engine confirms it to the slot (`flushLsn`) at
-  its next offset flush, every `offset.flush.interval.ms`. Upstream, this interval is 60 s,
+  its next offset flush. The engine only considers a flush when RisingWave commits an offset (after
+  a change or a heartbeat has moved it), and flushes then if `offset.flush.interval.ms` has elapsed
+  since the previous flush: a lone change is confirmed at the next change or heartbeat. Upstream, this interval is 60 s,
   written without placeholder in `debezium.properties`, and the `debezium.*` options of a source
   are only added when absent (`putIfAbsent`), so a source could not lower it. Observed locally
   and in CI with the upstream defaults: the slot moved about 65 s after a change of a captured
@@ -198,8 +200,8 @@ native engine holds the default heartbeat) changes the two delays:
   `debezium.properties`: the placeholder takes the value of the source, which therefore wins
   (the same mechanism as the heartbeat; the `putIfAbsent` that adds the other `debezium.*`
   options is unchanged, so no other option changes behavior).
-- Behavior change: without option, a Debezium source confirms its position to its slot about
-  twice as often (every 30 s instead of 60 s), and a Postgres source with idle captured tables
+- Behavior change: without option, a Debezium source may confirm its position to its slot every
+  30 s instead of every 60 s (at the first offset commit after that interval), and a Postgres source with idle captured tables
   moves its slot every 60 s instead of every 5 minutes. The cost is one tiny transactional WAL
   message per minute per Debezium Postgres source (the heartbeat action query) and nothing for
   the native engine; the heartbeat needs no other object or privilege on the upstream
@@ -209,11 +211,17 @@ native engine holds the default heartbeat) changes the two delays:
 - The native engine has no offset flush: it confirms right after the checkpoint, so only its
   heartbeat default changes.
 - With the new defaults, the slot of a source whose captured tables are idle lags by at most
-  about 60 s (native) or 90 s (Debezium) plus a checkpoint. Lower values remain a setting of the
+  about 60 s (native) or 120 s (Debezium) plus a checkpoint. Debezium commits the heartbeat in
+  two steps one checkpoint apart (the heartbeat record carries the position reached before the
+  heartbeat message, the message itself follows); the flush happens at the first step, and the
+  second falls within the 30 s flush interval, so the slot reaches the heartbeat's own position
+  only at the next heartbeat. Observed locally: native slot moved 55 s after the writes, Debezium
+  slot 115 s after. Lower values remain a setting of the
   source, for instance `debezium.heartbeat.interval.ms = '10000'` and
   `debezium.offset.flush.interval.ms = '5000'`.
 - Test: `e2e_test/streaming/cdc_slot_advance.slt`: with `debezium.offset.flush.interval.ms = '1000'`
-  the slot confirms a captured change within seconds (instead of about 65 s); without any option,
+  and changes every second, the slot confirms a captured change within about a second (instead of
+  about 65 s); without any option,
   the slots of a Debezium and of a native source move after writes to a table that no source
   captures within the window of the new defaults.
 
