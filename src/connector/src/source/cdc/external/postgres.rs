@@ -562,7 +562,10 @@ impl PostgresExternalTableReader {
             "PostgreSQL CDC TEXT/VARCHAR primary-key ordering requires a valid, ready, \
              non-partial B-tree index whose leading keys are ({required_order}), but table \
              {table} has no such index; create one before starting CDC, for example: \
-             CREATE INDEX ON {table} ({required_order})"
+             CREATE INDEX ON {table} ({required_order}); or give the text key columns the \
+             \"C\" collation, for example: ALTER TABLE {table} ALTER COLUMN <column> TYPE <type> \
+             COLLATE \"C\" (with bypass_pk_order_validation = 'true' the backfill may miss \
+             or duplicate rows)"
         )
         .into())
     }
@@ -651,6 +654,52 @@ impl PostgresExternalTableReader {
             .await?;
         }
         Ok(pk_ordering)
+    }
+
+    /// Checks, when a CDC table is created, what the reader of its backfill checks: that the
+    /// upstream table can be read in the order RisingWave compares its primary key (`pk_names`,
+    /// in the order of the RisingWave table). Without it, a refused table would only fail in its
+    /// backfill, which retries to create its reader forever (backfill v1).
+    ///
+    /// A primary key that is not the upstream one is left to the validation of the schema, which
+    /// refuses it with its own message.
+    pub async fn check_pk_ordering_for_backfill(
+        config: &ExternalTableConfig,
+        pk_names: &[String],
+    ) -> ConnectorResult<()> {
+        let client = create_pg_client(&config.pg_connection_config()?, None).await?;
+        let schema_table_name = SchemaTableName {
+            schema_name: config.schema.clone(),
+            table_name: config.table.clone(),
+        };
+        let mut upstream_pk: Vec<String> = client
+            .query(
+                "SELECT a.attname::text \
+                 FROM pg_index i \
+                 CROSS JOIN LATERAL generate_series(0, coalesce((to_jsonb(i) ->> 'indnkeyatts')::int, i.indnatts) - 1) k \
+                 JOIN pg_attribute a ON a.attrelid = i.indrelid AND a.attnum = i.indkey[k] \
+                 WHERE i.indrelid = $1::text::regclass AND i.indisprimary",
+                &[&Self::get_normalized_table_name(&schema_table_name)],
+            )
+            .await
+            .context("failed to read the primary key of the Postgres table")?
+            .into_iter()
+            .map(|row| row.get(0))
+            .collect();
+        let mut declared_pk = pk_names.to_vec();
+        upstream_pk.sort();
+        declared_pk.sort();
+        if upstream_pk != declared_pk {
+            return Ok(());
+        }
+        Self::discover_and_validate_pk_ordering(
+            &client,
+            &schema_table_name,
+            pk_names,
+            config.bypass_pk_order_validation,
+        )
+        .await?;
+        Ok(())
     }
 
     pub async fn new(

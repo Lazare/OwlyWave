@@ -39,7 +39,7 @@ use risingwave_common::util::value_encoding::DatumToProtoExt;
 use risingwave_common::{bail, bail_not_implemented};
 use risingwave_connector::source::cdc::external::ExternalCdcTableType;
 use risingwave_connector::source::cdc::{
-    build_cdc_table_id, normalize_simple_postgres_quoted_table_name,
+    CDC_BACKFILL_ENABLE_KEY, build_cdc_table_id, normalize_simple_postgres_quoted_table_name,
 };
 use risingwave_connector::{AUTO_SCHEMA_CHANGE_KEY, WithOptionsSecResolved, WithPropertiesExt};
 use risingwave_pb::catalog::connection::Info as ConnectionInfo;
@@ -74,8 +74,9 @@ use crate::expr::{Expr, ExprImpl, ExprRewriter};
 use crate::handler::HandlerArgs;
 use crate::handler::cdc::{
     bind_cdc_pk_comparisons_externally, bind_cdc_table_schema, bind_cdc_table_schema_externally,
-    derive_with_options_for_cdc_table, not_null_check_for_cdc_table,
-    reject_pk_filtered_by_debezium_column_filter, sanity_check_for_table_on_cdc_source,
+    check_cdc_backfill_pk_ordering, derive_with_options_for_cdc_table,
+    not_null_check_for_cdc_table, reject_pk_filtered_by_debezium_column_filter,
+    sanity_check_for_table_on_cdc_source,
 };
 use crate::handler::create_source::{
     bind_connector_props, bind_create_source_or_table_with_connector, bind_source_watermark,
@@ -1167,6 +1168,16 @@ pub(super) async fn handle_create_table_plan(
             // corrupts downstream (UPDATE turns into a fresh INSERT, DELETE no-ops). Plain
             // (non-CDC) tables don't hit this check.
             reject_pk_filtered_by_debezium_column_filter(&pk_names, &cdc_with_options)?;
+
+            // The backfill (unless `snapshot = 'false'`) must read the upstream table in the order
+            // RisingWave compares the primary key.
+            let backfill_enabled = !handler_args
+                .with_options
+                .get(CDC_BACKFILL_ENABLE_KEY)
+                .is_some_and(|v| v.eq_ignore_ascii_case("false"));
+            if backfill_enabled {
+                Box::pin(check_cdc_backfill_pk_ordering(&cdc_with_options, &pk_names)).await?;
+            }
 
             let context: OptimizerContextRef =
                 OptimizerContext::new(handler_args, explain_options).into();

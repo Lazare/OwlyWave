@@ -572,6 +572,22 @@ impl ExternalTableImpl {
         }
     }
 
+    /// Checks, when a CDC table is created, that its backfill can read the upstream table in
+    /// the order RisingWave compares its primary key (`pk_names`, in the order of the RisingWave
+    /// table): the checks of the reader of the backfill, run before the table exists. Only
+    /// Postgres for now.
+    pub async fn check_backfill_pk_ordering(
+        config: &ExternalTableConfig,
+        pk_names: &[String],
+    ) -> ConnectorResult<()> {
+        match CdcSourceType::from(config.connector.as_str()) {
+            CdcSourceType::Postgres => {
+                PostgresExternalTableReader::check_pk_ordering_for_backfill(config, pk_names).await
+            }
+            _ => Ok(()),
+        }
+    }
+
     /// Discover CDC backfill comparison semantics without loading the full table schema.
     /// Used when SQL defines the columns explicitly, so there is no existing table
     /// instance whose metadata can be reused via [`Self::pk_column_comparisons`].
