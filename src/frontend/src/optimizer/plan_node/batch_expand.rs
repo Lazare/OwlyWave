@@ -80,17 +80,18 @@ impl ToBatchPb for BatchExpand {
             column_subsets: self
                 .column_subsets()
                 .iter()
-                .map(|subset| subset_to_protobuf(subset))
+                .enumerate()
+                .map(|(i, subset)| subset_to_protobuf(subset, self.core.condition(i)))
                 .collect_vec(),
         })
     }
 }
 
-fn subset_to_protobuf(subset: &[usize]) -> Subset {
+fn subset_to_protobuf(subset: &[usize], condition: Option<usize>) -> Subset {
     let column_indices = subset.iter().map(|key| *key as u32).collect_vec();
     Subset {
         column_indices,
-        condition_column: None,
+        condition_column: condition.map(|column| column as u32),
     }
 }
 

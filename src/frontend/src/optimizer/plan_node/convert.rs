@@ -142,6 +142,9 @@ pub struct RewriteStreamContext {
     // `StreamTableScan` is built. Other backfill types keep logical stream-key semantics.
     backfill_type: BackfillType,
     locality_backfill_enabled: bool,
+    /// Fork (`streaming_expand_branch_column_key`): the root of the plan being rewritten, whose
+    /// stream key the plan of a materialized view reduces on its own.
+    root: Option<PlanNodeId>,
 }
 
 impl RewriteStreamContext {
@@ -153,7 +156,19 @@ impl RewriteStreamContext {
             share_rewrite_map: HashMap::new(),
             backfill_type,
             locality_backfill_enabled,
+            root: None,
         }
+    }
+
+    /// Fork: records the root of the plan being rewritten.
+    pub fn with_root(mut self, root: PlanNodeId) -> Self {
+        self.root = Some(root);
+        self
+    }
+
+    /// Fork: whether the node is the root of the plan being rewritten.
+    pub fn is_root(&self, plan_node_id: PlanNodeId) -> bool {
+        self.root == Some(plan_node_id)
     }
 
     pub fn backfill_type(&self) -> BackfillType {

@@ -48,20 +48,18 @@
     union all
     select b, y from t where b > 0;
   optimized_logical_plan_for_stream: |-
-    LogicalProject { exprs: [Case((flag = 0:Int64), t.a, t.b) as $expr1, Case((flag = 0:Int64), t.x, t.y) as $expr2] }
-    └─LogicalFilter { predicate: Case((flag = 0:Int64), (t.a > 0:Int32), (flag = 1:Int64), (t.b > 0:Int32)) }
-      └─LogicalProject { exprs: [t.a, t.b, t.x, t.y, flag] }
-        └─LogicalExpand { column_subsets: [[t.a, t.b, t.x, t.y], [t.a, t.b, t.x, t.y]] }
-          └─LogicalScan { table: t, columns: [t.a, t.b, t.x, t.y], predicate: ((t.a > 0:Int32) OR (t.b > 0:Int32)) }
+    LogicalProject { exprs: [Case((flag = 0:Int64), t.a, t.b) as $expr3, Case((flag = 0:Int64), t.x, t.y) as $expr4] }
+    └─LogicalExpand { column_subsets: [[t.a, t.b, t.x, t.y, $expr1, $expr2], [t.a, t.b, t.x, t.y, $expr1, $expr2]], conditions: [$expr1, $expr2] }
+      └─LogicalProject { exprs: [t.a, t.b, t.x, t.y, (t.a > 0:Int32) as $expr1, (t.b > 0:Int32) as $expr2] }
+        └─LogicalScan { table: t, columns: [t.a, t.b, t.x, t.y], predicate: ((t.a > 0:Int32) OR (t.b > 0:Int32)) }
   stream_plan: |-
     StreamMaterialize { columns: [a, x, t.k(hidden), flag(hidden)], stream_key: [t.k, flag], pk_columns: [t.k, flag], pk_conflict: NoCheck }
     └─StreamExchange { dist: HashShard(t.k, flag) }
-      └─StreamProject { exprs: [Case((flag = 0:Int64), t.a, t.b) as $expr1, Case((flag = 0:Int64), t.x, t.y) as $expr2, t.k, flag] }
-        └─StreamFilter { predicate: Case((flag = 0:Int64), (t.a > 0:Int32), (flag = 1:Int64), (t.b > 0:Int32)) }
-          └─StreamProject { exprs: [t.a, t.b, t.x, t.y, flag, t.k] }
-            └─StreamExpand { column_subsets: [[t.a, t.b, t.x, t.y], [t.a, t.b, t.x, t.y]] }
-              └─StreamFilter { predicate: ((t.a > 0:Int32) OR (t.b > 0:Int32)) }
-                └─StreamTableScan { table: t, columns: [t.a, t.b, t.x, t.y, t.k], stream_scan_type: SnapshotBackfill, stream_key: [t.k], pk: [k], dist: UpstreamHashShard(t.k) }
+      └─StreamProject { exprs: [Case((flag = 0:Int64), t.a, t.b) as $expr3, Case((flag = 0:Int64), t.x, t.y) as $expr4, t.k, flag] }
+        └─StreamExpand { column_subsets: [[t.a, t.b, t.x, t.y, $expr1, $expr2], [t.a, t.b, t.x, t.y, $expr1, $expr2]], conditions: [$expr1, $expr2] }
+          └─StreamProject { exprs: [t.a, t.b, t.x, t.y, (t.a > 0:Int32) as $expr1, (t.b > 0:Int32) as $expr2, t.k] }
+            └─StreamFilter { predicate: ((t.a > 0:Int32) OR (t.b > 0:Int32)) }
+              └─StreamTableScan { table: t, columns: [t.a, t.b, t.x, t.y, t.k], stream_scan_type: SnapshotBackfill, stream_key: [t.k], pk: [k], dist: UpstreamHashShard(t.k) }
 - name: the batch plan does not change
   before:
   - setup
@@ -85,20 +83,15 @@
     union all
     select k, 'no' as s, 4 as p from t where not flag;
   optimized_logical_plan_for_stream: |-
-    LogicalProject { exprs: [t.k, Case((flag = 0:Int64), 'yes':Varchar, 'no':Varchar) as $expr1, Case((flag = 0:Int64), 5:Int32, 4:Int32) as $expr2] }
-    └─LogicalFilter { predicate: Case((flag = 0:Int64), t.flag, (flag = 1:Int64), Not(t.flag)) }
-      └─LogicalProject { exprs: [t.k, t.flag, flag] }
-        └─LogicalExpand { column_subsets: [[t.k, t.flag], [t.k, t.flag]] }
-          └─LogicalScan { table: t, columns: [t.k, t.flag], predicate: (t.flag OR Not(t.flag)) }
+    LogicalProject { exprs: [t.k, Case(($expr1 = 0:Int64), 'yes':Varchar, 'no':Varchar) as $expr2, Case(($expr1 = 0:Int64), 5:Int32, 4:Int32) as $expr3] }
+    └─LogicalProject { exprs: [t.k, Case(t.flag, 0:Int64, 1:Int64) as $expr1] }
+      └─LogicalScan { table: t, columns: [t.k, t.flag], predicate: (t.flag OR Not(t.flag)) }
   stream_plan: |-
-    StreamMaterialize { columns: [k, s, p], stream_key: [k, s], pk_columns: [k, s], pk_conflict: NoCheck }
-    └─StreamExchange { dist: HashShard(t.k, $expr1) }
-      └─StreamProject { exprs: [t.k, Case((flag = 0:Int64), 'yes':Varchar, 'no':Varchar) as $expr1, Case((flag = 0:Int64), 5:Int32, 4:Int32) as $expr2] }
-        └─StreamFilter { predicate: Case((flag = 0:Int64), t.flag, (flag = 1:Int64), Not(t.flag)) }
-          └─StreamProject { exprs: [t.k, t.flag, flag] }
-            └─StreamExpand { column_subsets: [[t.k, t.flag], [t.k, t.flag]] }
-              └─StreamFilter { predicate: (t.flag OR Not(t.flag)) }
-                └─StreamTableScan { table: t, columns: [t.k, t.flag], stream_scan_type: SnapshotBackfill, stream_key: [t.k], pk: [k], dist: UpstreamHashShard(t.k) }
+    StreamMaterialize { columns: [k, s, p], stream_key: [k], pk_columns: [k], pk_conflict: NoCheck }
+    └─StreamProject { exprs: [t.k, Case(($expr1 = 0:Int64), 'yes':Varchar, 'no':Varchar) as $expr2, Case(($expr1 = 0:Int64), 5:Int32, 4:Int32) as $expr3] }
+      └─StreamProject { exprs: [t.k, Case(t.flag, 0:Int64, 1:Int64) as $expr1] }
+        └─StreamFilter { predicate: (t.flag OR Not(t.flag)) }
+          └─StreamTableScan { table: t, columns: [t.k, t.flag], stream_scan_type: SnapshotBackfill, stream_key: [t.k], pk: [k], dist: UpstreamHashShard(t.k) }
 - name: three branches without a filter
   before:
   - setup
@@ -126,11 +119,10 @@
     union all
     select k, 'nulls' as st, 2 as p from t where a is null;
   optimized_logical_plan_for_stream: |-
-    LogicalProject { exprs: [t.k, Case((flag = 0:Int64), 'all':Varchar, 'nulls':Varchar) as $expr1, Case((flag = 0:Int64), 1:Int32, 2:Int32) as $expr2] }
-    └─LogicalFilter { predicate: Case((flag = 0:Int64), true:Boolean, (flag = 1:Int64), IsNull(t.a)) }
-      └─LogicalProject { exprs: [t.k, t.a, flag] }
-        └─LogicalExpand { column_subsets: [[t.k, t.a], [t.k, t.a]] }
-          └─LogicalScan { table: t, columns: [t.k, t.a] }
+    LogicalProject { exprs: [t.k, Case((flag = 0:Int64), 'all':Varchar, 'nulls':Varchar) as $expr2, Case((flag = 0:Int64), 1:Int32, 2:Int32) as $expr3] }
+    └─LogicalExpand { column_subsets: [[t.k, $expr1], [t.k, $expr1]], conditions: [true, $expr1] }
+      └─LogicalProject { exprs: [t.k, IsNull(t.a) as $expr1] }
+        └─LogicalScan { table: t, columns: [t.k, t.a] }
 - name: a conjunct common to every branch is checked once
   before:
   - setup
@@ -139,11 +131,10 @@
     union all
     select k, b from t where b < 5 and a > 0;
   optimized_logical_plan_for_stream: |-
-    LogicalProject { exprs: [t.k, Case((flag = 0:Int64), t.a, t.b) as $expr1] }
-    └─LogicalFilter { predicate: Case((flag = 0:Int64), (t.b > 1:Int32), (flag = 1:Int64), (t.b < 5:Int32)) }
-      └─LogicalProject { exprs: [t.k, t.a, t.b, flag] }
-        └─LogicalExpand { column_subsets: [[t.k, t.a, t.b], [t.k, t.a, t.b]] }
-          └─LogicalScan { table: t, columns: [t.k, t.a, t.b], predicate: (t.a > 0:Int32) AND ((t.b > 1:Int32) OR (t.b < 5:Int32)) }
+    LogicalProject { exprs: [t.k, Case((flag = 0:Int64), t.a, t.b) as $expr3] }
+    └─LogicalExpand { column_subsets: [[t.k, t.a, t.b, $expr1, $expr2], [t.k, t.a, t.b, $expr1, $expr2]], conditions: [$expr1, $expr2] }
+      └─LogicalProject { exprs: [t.k, t.a, t.b, (t.b > 1:Int32) as $expr1, (t.b < 5:Int32) as $expr2] }
+        └─LogicalScan { table: t, columns: [t.k, t.a, t.b], predicate: (t.a > 0:Int32) AND ((t.b > 1:Int32) OR (t.b < 5:Int32)) }
 - name: branches over the same shared sub-plan
   before:
   - setup
@@ -155,20 +146,18 @@
     union all
     select a, b from c;
   optimized_logical_plan_for_stream: |-
-    LogicalProject { exprs: [Case((flag = 0:Int64), t.k, (flag = 1:Int64), t.k, t.a) as $expr1, Case((flag = 0:Int64), t.a, (flag = 1:Int64), t.b, t.b) as $expr2] }
-    └─LogicalFilter { predicate: Case((flag = 0:Int64), (t.b > 1:Int32), (flag = 1:Int64), (t.b < 5:Int32), (flag = 2:Int64), true:Boolean) }
-      └─LogicalProject { exprs: [t.k, t.a, t.b, flag] }
-        └─LogicalExpand { column_subsets: [[t.k, t.a, t.b], [t.k, t.a, t.b], [t.k, t.a, t.b]] }
-          └─LogicalScan { table: t, columns: [t.k, t.a, t.b], predicate: IsNotNull(t.a) }
+    LogicalProject { exprs: [Case((flag = 0:Int64), t.k, (flag = 1:Int64), t.k, t.a) as $expr3, Case((flag = 0:Int64), t.a, (flag = 1:Int64), t.b, t.b) as $expr4] }
+    └─LogicalExpand { column_subsets: [[t.k, t.a, t.b, $expr1, $expr2], [t.k, t.a, t.b, $expr1, $expr2], [t.k, t.a, t.b, $expr1, $expr2]], conditions: [$expr1, $expr2, true] }
+      └─LogicalProject { exprs: [t.k, t.a, t.b, (t.b > 1:Int32) as $expr1, (t.b < 5:Int32) as $expr2] }
+        └─LogicalScan { table: t, columns: [t.k, t.a, t.b], predicate: IsNotNull(t.a) }
   stream_plan: |-
     StreamMaterialize { columns: [k, a, t.k(hidden), flag(hidden)], stream_key: [t.k, flag], pk_columns: [t.k, flag], pk_conflict: NoCheck }
     └─StreamExchange { dist: HashShard(t.k, flag) }
-      └─StreamProject { exprs: [Case((flag = 0:Int64), t.k, (flag = 1:Int64), t.k, t.a) as $expr1, Case((flag = 0:Int64), t.a, (flag = 1:Int64), t.b, t.b) as $expr2, t.k, flag] }
-        └─StreamFilter { predicate: Case((flag = 0:Int64), (t.b > 1:Int32), (flag = 1:Int64), (t.b < 5:Int32), (flag = 2:Int64), true:Boolean) }
-          └─StreamProject { exprs: [t.k, t.a, t.b, flag] }
-            └─StreamExpand { column_subsets: [[t.k, t.a, t.b], [t.k, t.a, t.b], [t.k, t.a, t.b]] }
-              └─StreamFilter { predicate: IsNotNull(t.a) }
-                └─StreamTableScan { table: t, columns: [t.k, t.a, t.b], stream_scan_type: SnapshotBackfill, stream_key: [t.k], pk: [k], dist: UpstreamHashShard(t.k) }
+      └─StreamProject { exprs: [Case((flag = 0:Int64), t.k, (flag = 1:Int64), t.k, t.a) as $expr3, Case((flag = 0:Int64), t.a, (flag = 1:Int64), t.b, t.b) as $expr4, t.k, flag] }
+        └─StreamExpand { column_subsets: [[t.k, t.a, t.b, $expr1, $expr2], [t.k, t.a, t.b, $expr1, $expr2], [t.k, t.a, t.b, $expr1, $expr2]], conditions: [$expr1, $expr2, true] }
+          └─StreamProject { exprs: [t.k, t.a, t.b, (t.b > 1:Int32) as $expr1, (t.b < 5:Int32) as $expr2] }
+            └─StreamFilter { predicate: IsNotNull(t.a) }
+              └─StreamTableScan { table: t, columns: [t.k, t.a, t.b], stream_scan_type: SnapshotBackfill, stream_key: [t.k], pk: [k], dist: UpstreamHashShard(t.k) }
 - name: the shared sub-plan stays shared with its other consumers
   before:
   - setup
@@ -180,14 +169,13 @@
       select k, b from c where b < 5
     ) s join c on s.k = c.k;
   optimized_logical_plan_for_stream: |-
-    LogicalProject { exprs: [t.k, Case((flag = 0:Int64), t.a, t.b) as $expr1, t.b] }
+    LogicalProject { exprs: [t.k, Case((flag = 0:Int64), t.a, t.b) as $expr3, t.b] }
     └─LogicalJoin { type: Inner, on: (t.k = t.k), output: all }
-      ├─LogicalFilter { predicate: Case((flag = 0:Int64), (t.b > 1:Int32), (flag = 1:Int64), (t.b < 5:Int32)) }
-      │ └─LogicalProject { exprs: [t.k, t.a, t.b, flag] }
-      │   └─LogicalExpand { column_subsets: [[t.k, t.a, t.b], [t.k, t.a, t.b]] }
-      │     └─LogicalFilter { predicate: ((t.b > 1:Int32) OR (t.b < 5:Int32)) }
-      │       └─LogicalShare { id: 1 }
-      │         └─LogicalScan { table: t, columns: [t.k, t.a, t.b], predicate: IsNotNull(t.a) }
+      ├─LogicalExpand { column_subsets: [[t.k, t.a, t.b, $expr1, $expr2], [t.k, t.a, t.b, $expr1, $expr2]], conditions: [$expr1, $expr2] }
+      │ └─LogicalProject { exprs: [t.k, t.a, t.b, (t.b > 1:Int32) as $expr1, (t.b < 5:Int32) as $expr2] }
+      │   └─LogicalFilter { predicate: ((t.b > 1:Int32) OR (t.b < 5:Int32)) }
+      │     └─LogicalShare { id: 1 }
+      │       └─LogicalScan { table: t, columns: [t.k, t.a, t.b], predicate: IsNotNull(t.a) }
       └─LogicalShare { id: 1 }
         └─LogicalScan { table: t, columns: [t.k, t.a, t.b], predicate: IsNotNull(t.a) }
 - name: the same branch twice keeps its duplicates
@@ -214,16 +202,14 @@
     select k, a from u where a < 0;
   optimized_logical_plan_for_stream: |-
     LogicalUnion { all: true }
-    ├─LogicalProject { exprs: [t.k, Case((flag = 0:Int64), t.a, t.b) as $expr1] }
-    │ └─LogicalFilter { predicate: Case((flag = 0:Int64), (t.a > 0:Int32), (flag = 1:Int64), (t.b > 0:Int32)) }
-    │   └─LogicalProject { exprs: [t.k, t.a, t.b, flag] }
-    │     └─LogicalExpand { column_subsets: [[t.k, t.a, t.b], [t.k, t.a, t.b]] }
-    │       └─LogicalScan { table: t, columns: [t.k, t.a, t.b], predicate: ((t.a > 0:Int32) OR (t.b > 0:Int32)) }
-    └─LogicalProject { exprs: [u.k, Case((flag = 0:Int64), u.c, u.a) as $expr2] }
-      └─LogicalFilter { predicate: Case((flag = 0:Int64), (u.c > 0:Int32), (flag = 1:Int64), (u.a < 0:Int32)) }
-        └─LogicalProject { exprs: [u.k, u.a, u.c, flag] }
-          └─LogicalExpand { column_subsets: [[u.k, u.a, u.c], [u.k, u.a, u.c]] }
-            └─LogicalScan { table: u, columns: [u.k, u.a, u.c], predicate: ((u.c > 0:Int32) OR (u.a < 0:Int32)) }
+    ├─LogicalProject { exprs: [t.k, Case((flag = 0:Int64), t.a, t.b) as $expr3] }
+    │ └─LogicalExpand { column_subsets: [[t.k, t.a, t.b, $expr1, $expr2], [t.k, t.a, t.b, $expr1, $expr2]], conditions: [$expr1, $expr2] }
+    │   └─LogicalProject { exprs: [t.k, t.a, t.b, (t.a > 0:Int32) as $expr1, (t.b > 0:Int32) as $expr2] }
+    │     └─LogicalScan { table: t, columns: [t.k, t.a, t.b], predicate: ((t.a > 0:Int32) OR (t.b > 0:Int32)) }
+    └─LogicalProject { exprs: [u.k, Case((flag = 0:Int64), u.c, u.a) as $expr6] }
+      └─LogicalExpand { column_subsets: [[u.k, u.a, u.c, $expr4, $expr5], [u.k, u.a, u.c, $expr4, $expr5]], conditions: [$expr4, $expr5] }
+        └─LogicalProject { exprs: [u.k, u.a, u.c, (u.c > 0:Int32) as $expr4, (u.a < 0:Int32) as $expr5] }
+          └─LogicalScan { table: u, columns: [u.k, u.a, u.c], predicate: ((u.c > 0:Int32) OR (u.a < 0:Int32)) }
 - name: three branches, two of them read the same table
   before:
   - setup
@@ -235,25 +221,24 @@
     select k, b, 't2' from t where b > 0;
   optimized_logical_plan_for_stream: |-
     LogicalUnion { all: true }
-    ├─LogicalProject { exprs: [t.k, Case((flag = 0:Int64), t.a, t.b) as $expr1, Case((flag = 0:Int64), 't':Varchar, 't2':Varchar) as $expr2] }
-    │ └─LogicalFilter { predicate: Case((flag = 0:Int64), (t.a > 0:Int32), (flag = 1:Int64), (t.b > 0:Int32)) }
-    │   └─LogicalProject { exprs: [t.k, t.a, t.b, flag] }
-    │     └─LogicalExpand { column_subsets: [[t.k, t.a, t.b], [t.k, t.a, t.b]] }
-    │       └─LogicalScan { table: t, columns: [t.k, t.a, t.b], predicate: ((t.a > 0:Int32) OR (t.b > 0:Int32)) }
+    ├─LogicalProject { exprs: [t.k, Case((flag = 0:Int64), t.a, t.b) as $expr3, Case((flag = 0:Int64), 't':Varchar, 't2':Varchar) as $expr4] }
+    │ └─LogicalExpand { column_subsets: [[t.k, t.a, t.b, $expr1, $expr2], [t.k, t.a, t.b, $expr1, $expr2]], conditions: [$expr1, $expr2] }
+    │   └─LogicalProject { exprs: [t.k, t.a, t.b, (t.a > 0:Int32) as $expr1, (t.b > 0:Int32) as $expr2] }
+    │     └─LogicalScan { table: t, columns: [t.k, t.a, t.b], predicate: ((t.a > 0:Int32) OR (t.b > 0:Int32)) }
     └─LogicalProject { exprs: [u.k, u.c, 'u':Varchar] }
       └─LogicalScan { table: u, columns: [u.k, u.c] }
   stream_plan: |-
-    StreamMaterialize { columns: [k, a, src, t.k(hidden), flag(hidden), $src(hidden)], stream_key: [t.k, flag, $src], pk_columns: [t.k, flag, $src], pk_conflict: NoCheck }
+    StreamMaterialize { columns: [k, a, src, $src(hidden)], stream_key: [k, src, $src], pk_columns: [k, src, $src], pk_conflict: NoCheck }
     └─StreamUnion { all: true }
-      ├─StreamExchange { dist: HashShard(t.k, flag, 0:Int32) }
-      │ └─StreamProject { exprs: [t.k, Case((flag = 0:Int64), t.a, t.b) as $expr1, Case((flag = 0:Int64), 't':Varchar, 't2':Varchar) as $expr2, t.k, flag, 0:Int32] }
-      │   └─StreamFilter { predicate: Case((flag = 0:Int64), (t.a > 0:Int32), (flag = 1:Int64), (t.b > 0:Int32)) }
-      │     └─StreamProject { exprs: [t.k, t.a, t.b, flag] }
-      │       └─StreamExpand { column_subsets: [[t.k, t.a, t.b], [t.k, t.a, t.b]] }
+      ├─StreamExchange { dist: HashShard(t.k, $expr4, 0:Int32) }
+      │ └─StreamProject { exprs: [t.k, $expr3, $expr4, 0:Int32] }
+      │   └─StreamProject { exprs: [t.k, Case((flag = 0:Int64), t.a, t.b) as $expr3, Case((flag = 0:Int64), 't':Varchar, 't2':Varchar) as $expr4] }
+      │     └─StreamExpand { column_subsets: [[t.k, t.a, t.b, $expr1, $expr2], [t.k, t.a, t.b, $expr1, $expr2]], conditions: [$expr1, $expr2] }
+      │       └─StreamProject { exprs: [t.k, t.a, t.b, (t.a > 0:Int32) as $expr1, (t.b > 0:Int32) as $expr2] }
       │         └─StreamFilter { predicate: ((t.a > 0:Int32) OR (t.b > 0:Int32)) }
       │           └─StreamTableScan { table: t, columns: [t.k, t.a, t.b], stream_scan_type: SnapshotBackfill, stream_key: [t.k], pk: [k], dist: UpstreamHashShard(t.k) }
-      └─StreamExchange { dist: HashShard(u.k, null:Int64, 1:Int32) }
-        └─StreamProject { exprs: [u.k, u.c, 'u':Varchar, u.k, null:Int64, 1:Int32] }
+      └─StreamExchange { dist: HashShard(u.k, 'u':Varchar, 1:Int32) }
+        └─StreamProject { exprs: [u.k, u.c, 'u':Varchar, 1:Int32] }
           └─StreamTableScan { table: u, columns: [u.k, u.c], stream_scan_type: SnapshotBackfill, stream_key: [u.k], pk: [k], dist: UpstreamHashShard(u.k) }
 - name: computed columns differ between branches
   before:
@@ -263,11 +248,9 @@
     union all
     select k, b + 1, 'y' from t where x = 'B';
   optimized_logical_plan_for_stream: |-
-    LogicalProject { exprs: [t.k, Case((flag = 0:Int64), Greatest(t.a, 0:Int32), (t.b + 1:Int32)) as $expr1, Case((flag = 0:Int64), 'x':Varchar, 'y':Varchar) as $expr2] }
-    └─LogicalFilter { predicate: Case((flag = 0:Int64), (t.x = 'A':Varchar), (flag = 1:Int64), (t.x = 'B':Varchar)) }
-      └─LogicalProject { exprs: [t.k, t.a, t.b, t.x, flag] }
-        └─LogicalExpand { column_subsets: [[t.k, t.a, t.b, t.x], [t.k, t.a, t.b, t.x]] }
-          └─LogicalScan { table: t, columns: [t.k, t.a, t.b, t.x], predicate: ((t.x = 'A':Varchar) OR (t.x = 'B':Varchar)) }
+    LogicalProject { exprs: [t.k, Case(($expr1 = 0:Int64), Greatest(t.a, 0:Int32), (t.b + 1:Int32)) as $expr2, Case(($expr1 = 0:Int64), 'x':Varchar, 'y':Varchar) as $expr3] }
+    └─LogicalProject { exprs: [t.k, t.a, t.b, Case((t.x = 'A':Varchar), 0:Int64, 1:Int64) as $expr1] }
+      └─LogicalScan { table: t, columns: [t.k, t.a, t.b, t.x], predicate: ((t.x = 'A':Varchar) OR (t.x = 'B':Varchar)) }
 - name: union without all
   before:
   - setup
@@ -276,23 +259,21 @@
     union
     select a, y, 'y' from t where y is not null;
   optimized_logical_plan_for_stream: |-
-    LogicalAgg { group_key: [t.a, $expr1, $expr2], aggs: [] }
-    └─LogicalProject { exprs: [t.a, Case((flag = 0:Int64), t.x, t.y) as $expr1, Case((flag = 0:Int64), 'x':Varchar, 'y':Varchar) as $expr2] }
-      └─LogicalFilter { predicate: Case((flag = 0:Int64), IsNotNull(t.x), (flag = 1:Int64), IsNotNull(t.y)) }
-        └─LogicalProject { exprs: [t.a, t.x, t.y, flag] }
-          └─LogicalExpand { column_subsets: [[t.a, t.x, t.y], [t.a, t.x, t.y]] }
-            └─LogicalScan { table: t, columns: [t.a, t.x, t.y], predicate: (IsNotNull(t.x) OR IsNotNull(t.y)) }
+    LogicalAgg { group_key: [t.a, $expr3, $expr4], aggs: [] }
+    └─LogicalProject { exprs: [t.a, Case((flag = 0:Int64), t.x, t.y) as $expr3, Case((flag = 0:Int64), 'x':Varchar, 'y':Varchar) as $expr4] }
+      └─LogicalExpand { column_subsets: [[t.a, t.x, t.y, $expr1, $expr2], [t.a, t.x, t.y, $expr1, $expr2]], conditions: [$expr1, $expr2] }
+        └─LogicalProject { exprs: [t.a, t.x, t.y, IsNotNull(t.x) as $expr1, IsNotNull(t.y) as $expr2] }
+          └─LogicalScan { table: t, columns: [t.a, t.x, t.y], predicate: (IsNotNull(t.x) OR IsNotNull(t.y)) }
   stream_plan: |-
     StreamMaterialize { columns: [a, r, kind], stream_key: [a, r, kind], pk_columns: [a, r, kind], pk_conflict: NoCheck }
-    └─StreamProject { exprs: [t.a, $expr1, $expr2], noop_update_hint: true }
-      └─StreamHashAgg { group_key: [t.a, $expr1, $expr2], aggs: [count] }
-        └─StreamExchange { dist: HashShard(t.a, $expr1, $expr2) }
-          └─StreamProject { exprs: [t.a, Case((flag = 0:Int64), t.x, t.y) as $expr1, Case((flag = 0:Int64), 'x':Varchar, 'y':Varchar) as $expr2, t.k, flag] }
-            └─StreamFilter { predicate: Case((flag = 0:Int64), IsNotNull(t.x), (flag = 1:Int64), IsNotNull(t.y)) }
-              └─StreamProject { exprs: [t.a, t.x, t.y, flag, t.k] }
-                └─StreamExpand { column_subsets: [[t.a, t.x, t.y], [t.a, t.x, t.y]] }
-                  └─StreamFilter { predicate: (IsNotNull(t.x) OR IsNotNull(t.y)) }
-                    └─StreamTableScan { table: t, columns: [t.a, t.x, t.y, t.k], stream_scan_type: SnapshotBackfill, stream_key: [t.k], pk: [k], dist: UpstreamHashShard(t.k) }
+    └─StreamProject { exprs: [t.a, $expr3, $expr4], noop_update_hint: true }
+      └─StreamHashAgg { group_key: [t.a, $expr3, $expr4], aggs: [count] }
+        └─StreamExchange { dist: HashShard(t.a, $expr3, $expr4) }
+          └─StreamProject { exprs: [t.a, Case((flag = 0:Int64), t.x, t.y) as $expr3, Case((flag = 0:Int64), 'x':Varchar, 'y':Varchar) as $expr4, t.k] }
+            └─StreamExpand { column_subsets: [[t.a, t.x, t.y, $expr1, $expr2], [t.a, t.x, t.y, $expr1, $expr2]], conditions: [$expr1, $expr2] }
+              └─StreamProject { exprs: [t.a, t.x, t.y, IsNotNull(t.x) as $expr1, IsNotNull(t.y) as $expr2, t.k] }
+                └─StreamFilter { predicate: (IsNotNull(t.x) OR IsNotNull(t.y)) }
+                  └─StreamTableScan { table: t, columns: [t.a, t.x, t.y, t.k], stream_scan_type: SnapshotBackfill, stream_key: [t.k], pk: [k], dist: UpstreamHashShard(t.k) }
 - name: aggregation above the union
   before:
   - setup
@@ -303,12 +284,11 @@
       select b, b from t where x <> 'out'
     ) s group by acc;
   optimized_logical_plan_for_stream: |-
-    LogicalAgg { group_key: [$expr1], aggs: [sum($expr2)] }
-    └─LogicalProject { exprs: [Case((flag = 0:Int64), t.a, t.b) as $expr1, Case((flag = 0:Int64), Neg(t.b), t.b) as $expr2] }
-      └─LogicalFilter { predicate: Case((flag = 0:Int64), (t.x <> 'in':Varchar), (flag = 1:Int64), (t.x <> 'out':Varchar)) }
-        └─LogicalProject { exprs: [t.a, t.b, t.x, flag] }
-          └─LogicalExpand { column_subsets: [[t.a, t.b, t.x], [t.a, t.b, t.x]] }
-            └─LogicalScan { table: t, columns: [t.a, t.b, t.x], predicate: ((t.x <> 'in':Varchar) OR (t.x <> 'out':Varchar)) }
+    LogicalAgg { group_key: [$expr3], aggs: [sum($expr4)] }
+    └─LogicalProject { exprs: [Case((flag = 0:Int64), t.a, t.b) as $expr3, Case((flag = 0:Int64), Neg(t.b), t.b) as $expr4] }
+      └─LogicalExpand { column_subsets: [[t.a, t.b, $expr1, $expr2], [t.a, t.b, $expr1, $expr2]], conditions: [$expr1, $expr2] }
+        └─LogicalProject { exprs: [t.a, t.b, (t.x <> 'in':Varchar) as $expr1, (t.x <> 'out':Varchar) as $expr2] }
+          └─LogicalScan { table: t, columns: [t.a, t.b, t.x], predicate: ((t.x <> 'in':Varchar) OR (t.x <> 'out':Varchar)) }
 - name: top-1 per key above the union
   before:
   - setup
@@ -321,18 +301,22 @@
       ) as v
     ) as r where rn = 1;
   optimized_logical_plan_for_stream: |-
-    LogicalProject { exprs: [h.k, $expr1] }
-    └─LogicalTopN { order: [$expr2 DESC], limit: 1, offset: 0, group_key: [h.k] }
-      └─LogicalProject { exprs: [h.k, Case((h.a > 10:Int32), 'high':Varchar, (h.a > 0:Int32), 'low':Varchar) as $expr1, Case((h.a > 10:Int32), 2:Int32, (h.a > 0:Int32), 1:Int32) as $expr2] }
-        └─LogicalScan { table: h, columns: [h.k, h.a], predicate: ((h.a > 10:Int32) OR (h.a > 0:Int32)) }
+    LogicalProject { exprs: [h.k, $expr3] }
+    └─LogicalTopN { order: [$expr4 DESC], limit: 1, offset: 0, group_key: [h.k] }
+      └─LogicalProject { exprs: [h.k, Case((flag = 0:Int64), 'low':Varchar, 'high':Varchar) as $expr3, Case((flag = 0:Int64), 1:Int32, 2:Int32) as $expr4] }
+        └─LogicalExpand { column_subsets: [[h.k, $expr1, $expr2], [h.k, $expr1, $expr2]], conditions: [$expr1, $expr2] }
+          └─LogicalProject { exprs: [h.k, (h.a > 0:Int32) as $expr1, (h.a > 10:Int32) as $expr2] }
+            └─LogicalScan { table: h, columns: [h.k, h.a], predicate: ((h.a > 0:Int32) OR (h.a > 10:Int32)) }
   stream_plan: |-
     StreamMaterialize { columns: [k, st], stream_key: [k], pk_columns: [k], pk_conflict: NoCheck }
-    └─StreamProject { exprs: [h.k, $expr1] }
-      └─StreamGroupTopN { order: [$expr2 DESC], limit: 1, offset: 0, group_key: [h.k] }
+    └─StreamProject { exprs: [h.k, $expr3] }
+      └─StreamGroupTopN { order: [$expr4 DESC], limit: 1, offset: 0, group_key: [h.k] }
         └─StreamExchange { dist: HashShard(h.k) }
-          └─StreamProject { exprs: [h.k, Case((h.a > 10:Int32), 'high':Varchar, (h.a > 0:Int32), 'low':Varchar) as $expr1, Case((h.a > 10:Int32), 2:Int32, (h.a > 0:Int32), 1:Int32) as $expr2, h.r] }
-            └─StreamFilter { predicate: ((h.a > 10:Int32) OR (h.a > 0:Int32)) }
-              └─StreamTableScan { table: h, columns: [h.k, h.a, h.r], stream_scan_type: SnapshotBackfill, stream_key: [h.r], pk: [r], dist: UpstreamHashShard(h.r) }
+          └─StreamProject { exprs: [h.k, Case((flag = 0:Int64), 'low':Varchar, 'high':Varchar) as $expr3, Case((flag = 0:Int64), 1:Int32, 2:Int32) as $expr4, h.r] }
+            └─StreamExpand { column_subsets: [[h.k, $expr1, $expr2], [h.k, $expr1, $expr2]], conditions: [$expr1, $expr2] }
+              └─StreamProject { exprs: [h.k, (h.a > 0:Int32) as $expr1, (h.a > 10:Int32) as $expr2, h.r] }
+                └─StreamFilter { predicate: ((h.a > 0:Int32) OR (h.a > 10:Int32)) }
+                  └─StreamTableScan { table: h, columns: [h.k, h.a, h.r], stream_scan_type: SnapshotBackfill, stream_key: [h.r], pk: [r], dist: UpstreamHashShard(h.r) }
 - name: a branch with a temporal filter, the other two are merged, the table is shared
   before:
   - setup_share
@@ -344,18 +328,17 @@
     select k, a from t where ts > now() - interval '1 day';
   optimized_logical_plan_for_stream: |-
     LogicalUnion { all: true }
-    ├─LogicalProject { exprs: [t.k, Case((flag = 0:Int64), t.a, t.b) as $expr1] }
-    │ └─LogicalFilter { predicate: Case((flag = 0:Int64), (t.a > 0:Int32), (flag = 1:Int64), (t.b > 0:Int32)) }
-    │   └─LogicalProject { exprs: [t.k, t.a, t.b, flag] }
-    │     └─LogicalExpand { column_subsets: [[t.k, t.a, t.b], [t.k, t.a, t.b]] }
-    │       └─LogicalFilter { predicate: ((t.a > 0:Int32) OR (t.b > 0:Int32)) }
-    │         └─LogicalProject { exprs: [t.k, t.a, t.b] }
-    │           └─LogicalShare { id: 1 }
-    │             └─LogicalScan { table: t, columns: [t.k, t.a, t.b, t.ts] }
-    └─LogicalJoin { type: LeftSemi, on: (t.ts > $expr2), output: [t.k, t.a] }
+    ├─LogicalProject { exprs: [t.k, Case((flag = 0:Int64), t.a, t.b) as $expr3] }
+    │ └─LogicalExpand { column_subsets: [[t.k, t.a, t.b, $expr1, $expr2], [t.k, t.a, t.b, $expr1, $expr2]], conditions: [$expr1, $expr2] }
+    │   └─LogicalProject { exprs: [t.k, t.a, t.b, (t.a > 0:Int32) as $expr1, (t.b > 0:Int32) as $expr2] }
+    │     └─LogicalFilter { predicate: ((t.a > 0:Int32) OR (t.b > 0:Int32)) }
+    │       └─LogicalProject { exprs: [t.k, t.a, t.b] }
+    │         └─LogicalShare { id: 1 }
+    │           └─LogicalScan { table: t, columns: [t.k, t.a, t.b, t.ts] }
+    └─LogicalJoin { type: LeftSemi, on: (t.ts > $expr4), output: [t.k, t.a] }
       ├─LogicalShare { id: 1 }
       │ └─LogicalScan { table: t, columns: [t.k, t.a, t.b, t.ts] }
-      └─LogicalProject { exprs: [(now - '1 day':Interval) as $expr2] }
+      └─LogicalProject { exprs: [(now - '1 day':Interval) as $expr4] }
         └─LogicalNow { output: [now] }
 - name: kept - a table with a watermark
   before:
@@ -437,27 +420,24 @@
     union all
     select k, c from c where a > 0;
   optimized_logical_plan_for_stream: |-
-    LogicalProject { exprs: [t.k, Case((flag = 0:Int64), t.a, u.c) as $expr1] }
-    └─LogicalFilter { predicate: Case((flag = 0:Int64), (u.c > 0:Int32), (flag = 1:Int64), (t.a > 0:Int32)) }
-      └─LogicalProject { exprs: [t.k, t.a, u.c, flag] }
-        └─LogicalExpand { column_subsets: [[t.k, t.a, u.c], [t.k, t.a, u.c]] }
-          └─LogicalJoin { type: Inner, on: (t.a = u.a) AND ((u.c > 0:Int32) OR (t.a > 0:Int32)), output: [t.k, t.a, u.c] }
-            ├─LogicalScan { table: t, columns: [t.k, t.a] }
-            └─LogicalScan { table: u, columns: [u.a, u.c] }
+    LogicalProject { exprs: [t.k, Case((flag = 0:Int64), t.a, u.c) as $expr3] }
+    └─LogicalExpand { column_subsets: [[t.k, t.a, u.c, $expr1, $expr2], [t.k, t.a, u.c, $expr1, $expr2]], conditions: [$expr1, $expr2] }
+      └─LogicalProject { exprs: [t.k, t.a, u.c, (u.c > 0:Int32) as $expr1, (t.a > 0:Int32) as $expr2] }
+        └─LogicalJoin { type: Inner, on: (t.a = u.a) AND ((u.c > 0:Int32) OR (t.a > 0:Int32)), output: [t.k, t.a, u.c] }
+          ├─LogicalScan { table: t, columns: [t.k, t.a] }
+          └─LogicalScan { table: u, columns: [u.a, u.c] }
   stream_plan: |-
     StreamMaterialize { columns: [k, a, u.k(hidden), t.a(hidden), flag(hidden)], stream_key: [k, u.k, t.a, flag], pk_columns: [k, u.k, t.a, flag], pk_conflict: NoCheck }
     └─StreamExchange { dist: HashShard(t.k, u.k, t.a, flag) }
-      └─StreamProject { exprs: [t.k, Case((flag = 0:Int64), t.a, u.c) as $expr1, u.k, t.a, flag] }
-        └─StreamFilter { predicate: Case((flag = 0:Int64), (u.c > 0:Int32), (flag = 1:Int64), (t.a > 0:Int32)) }
-          └─StreamProject { exprs: [t.k, t.a, u.c, flag, u.k] }
-            └─StreamExpand { column_subsets: [[t.k, t.a, u.c], [t.k, t.a, u.c]] }
-              └─StreamProject { exprs: [t.k, t.a, u.c, u.k] }
-                └─StreamFilter { predicate: ((u.c > 0:Int32) OR (t.a > 0:Int32)) }
-                  └─StreamHashJoin { type: Inner, predicate: t.a = u.a, output: all }
-                    ├─StreamExchange { dist: HashShard(t.a) }
-                    │ └─StreamTableScan { table: t, columns: [t.k, t.a], stream_scan_type: SnapshotBackfill, stream_key: [t.k], pk: [k], dist: UpstreamHashShard(t.k) }
-                    └─StreamExchange { dist: HashShard(u.a) }
-                      └─StreamTableScan { table: u, columns: [u.a, u.c, u.k], stream_scan_type: SnapshotBackfill, stream_key: [u.k], pk: [k], dist: UpstreamHashShard(u.k) }
+      └─StreamProject { exprs: [t.k, Case((flag = 0:Int64), t.a, u.c) as $expr3, u.k, t.a, flag] }
+        └─StreamExpand { column_subsets: [[t.k, t.a, u.c, $expr1, $expr2], [t.k, t.a, u.c, $expr1, $expr2]], conditions: [$expr1, $expr2] }
+          └─StreamProject { exprs: [t.k, t.a, u.c, (u.c > 0:Int32) as $expr1, (t.a > 0:Int32) as $expr2, u.k] }
+            └─StreamFilter { predicate: ((u.c > 0:Int32) OR (t.a > 0:Int32)) }
+              └─StreamHashJoin { type: Inner, predicate: t.a = u.a, output: all }
+                ├─StreamExchange { dist: HashShard(t.a) }
+                │ └─StreamTableScan { table: t, columns: [t.k, t.a], stream_scan_type: SnapshotBackfill, stream_key: [t.k], pk: [k], dist: UpstreamHashShard(t.k) }
+                └─StreamExchange { dist: HashShard(u.a) }
+                  └─StreamTableScan { table: u, columns: [u.a, u.c, u.k], stream_scan_type: SnapshotBackfill, stream_key: [u.k], pk: [k], dist: UpstreamHashShard(u.k) }
 - name: branches over a shared aggregation
   before:
   - setup
@@ -467,24 +447,22 @@
     union all
     select n, a from c where a > 0;
   optimized_logical_plan_for_stream: |-
-    LogicalProject { exprs: [Case((flag = 0:Int64), t.a::Int64, count) as $expr1, Case((flag = 0:Int64), count, t.a::Int64) as $expr2] }
-    └─LogicalFilter { predicate: Case((flag = 0:Int64), (count > 1:Int32), (flag = 1:Int64), (t.a > 0:Int32)) }
-      └─LogicalProject { exprs: [t.a, count, flag] }
-        └─LogicalExpand { column_subsets: [[t.a, count], [t.a, count]] }
-          └─LogicalFilter { predicate: ((count > 1:Int32) OR (t.a > 0:Int32)) }
-            └─LogicalAgg { group_key: [t.a], aggs: [count] }
-              └─LogicalScan { table: t, columns: [t.a] }
+    LogicalProject { exprs: [Case((flag = 0:Int64), t.a::Int64, count) as $expr3, Case((flag = 0:Int64), count, t.a::Int64) as $expr4] }
+    └─LogicalExpand { column_subsets: [[t.a, count, $expr1, $expr2], [t.a, count, $expr1, $expr2]], conditions: [$expr1, $expr2] }
+      └─LogicalProject { exprs: [t.a, count, (count > 1:Int32) as $expr1, (t.a > 0:Int32) as $expr2] }
+        └─LogicalFilter { predicate: ((count > 1:Int32) OR (t.a > 0:Int32)) }
+          └─LogicalAgg { group_key: [t.a], aggs: [count] }
+            └─LogicalScan { table: t, columns: [t.a] }
   stream_plan: |-
     StreamMaterialize { columns: [a, n, t.a(hidden), flag(hidden)], stream_key: [t.a, flag], pk_columns: [t.a, flag], pk_conflict: NoCheck }
     └─StreamExchange { dist: HashShard(t.a, flag) }
-      └─StreamProject { exprs: [Case((flag = 0:Int64), t.a::Int64, count) as $expr1, Case((flag = 0:Int64), count, t.a::Int64) as $expr2, t.a, flag] }
-        └─StreamFilter { predicate: Case((flag = 0:Int64), (count > 1:Int32), (flag = 1:Int64), (t.a > 0:Int32)) }
-          └─StreamProject { exprs: [t.a, count, flag] }
-            └─StreamExpand { column_subsets: [[t.a, count], [t.a, count]] }
-              └─StreamFilter { predicate: ((count > 1:Int32) OR (t.a > 0:Int32)) }
-                └─StreamHashAgg { group_key: [t.a], aggs: [count] }
-                  └─StreamExchange { dist: HashShard(t.a) }
-                    └─StreamTableScan { table: t, columns: [t.a, t.k], stream_scan_type: SnapshotBackfill, stream_key: [t.k], pk: [k], dist: UpstreamHashShard(t.k) }
+      └─StreamProject { exprs: [Case((flag = 0:Int64), t.a::Int64, count) as $expr3, Case((flag = 0:Int64), count, t.a::Int64) as $expr4, t.a, flag] }
+        └─StreamExpand { column_subsets: [[t.a, count, $expr1, $expr2], [t.a, count, $expr1, $expr2]], conditions: [$expr1, $expr2] }
+          └─StreamProject { exprs: [t.a, count, (count > 1:Int32) as $expr1, (t.a > 0:Int32) as $expr2] }
+            └─StreamFilter { predicate: ((count > 1:Int32) OR (t.a > 0:Int32)) }
+              └─StreamHashAgg { group_key: [t.a], aggs: [count] }
+                └─StreamExchange { dist: HashShard(t.a) }
+                  └─StreamTableScan { table: t, columns: [t.a, t.k], stream_scan_type: SnapshotBackfill, stream_key: [t.k], pk: [k], dist: UpstreamHashShard(t.k) }
 - name: kept - a shared sub-plan with a temporal filter
   before:
   - setup
