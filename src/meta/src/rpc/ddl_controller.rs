@@ -39,7 +39,7 @@ use risingwave_connector::sink::SinkParam;
 use risingwave_connector::sink::iceberg::IcebergSink;
 use risingwave_connector::source::cdc::CdcScanOptions;
 use risingwave_connector::source::{
-    ConnectorProperties, SourceEnumeratorContext, UPSTREAM_SOURCE_KEY,
+    CdcTableSnapshotSplit, ConnectorProperties, SourceEnumeratorContext, UPSTREAM_SOURCE_KEY,
 };
 use risingwave_meta_model::object::ObjectType;
 use risingwave_meta_model::{
@@ -87,7 +87,8 @@ use crate::model::{
     StreamContext, StreamJobFragments, StreamJobFragmentsToCreate,
 };
 use crate::stream::cdc::{
-    parallel_cdc_table_backfill_fragment, try_init_parallel_cdc_table_snapshot_splits,
+    compute_parallel_cdc_table_snapshot_splits, parallel_cdc_table_backfill_fragment,
+    parallel_cdc_table_backfill_node_in_graph, persist_parallel_cdc_table_snapshot_splits,
 };
 use crate::stream::{
     ActorGraphBuildResult, ActorGraphBuilder, AutoRefreshSchemaSinkContext,
@@ -1170,6 +1171,29 @@ impl DdlController {
                 .expect("backfill adaptive parallelism strategy should be validated in frontend")
         });
 
+        // The snapshot splits of a parallel CDC backfill are computed from the upstream table
+        // before anything is created: this only reads the upstream table and can take minutes on
+        // a big table, so it must not hold the creation permit and the reschedule lock taken
+        // below, which would block the other DDLs. They are persisted with the job.
+        let cdc_table_snapshot_splits =
+            if let StreamingJob::Table(None, _, TableJobType::SharedCdcSource) = &streaming_job
+                && let Some(stream_cdc_scan) =
+                    parallel_cdc_table_backfill_node_in_graph(&fragment_graph)
+            {
+                Some(
+                    compute_parallel_cdc_table_snapshot_splits(
+                        stream_cdc_scan.cdc_table_desc.as_ref().unwrap(),
+                        stream_cdc_scan.options.as_ref().unwrap(),
+                        self.env.opts.cdc_table_split_init_sleep_interval_splits,
+                        self.env.opts.cdc_table_split_init_sleep_duration_millis,
+                    )
+                    .instrument_await("compute_cdc_table_snapshot_splits")
+                    .await?,
+                )
+            } else {
+                None
+            };
+
         let streaming_job_model = match self
             .metadata_manager
             .catalog_controller
@@ -1252,6 +1276,7 @@ impl DdlController {
                 streaming_job_model,
                 replace_sink_info,
                 since_timestamp_epoch,
+                cdc_table_snapshot_splits,
             )
             .await
         {
@@ -1329,6 +1354,7 @@ impl DdlController {
         streaming_job_model: streaming_job::Model,
         replace_sink: Option<SinkId>,
         since_timestamp_epoch: Option<u64>,
+        cdc_table_snapshot_splits: Option<Vec<CdcTableSnapshotSplit>>,
     ) -> MetaResult<(StreamJobFragmentsToCreate, CreateStreamingJobContext)> {
         let mut fragment_graph =
             StreamFragmentGraph::new(&self.env, fragment_graph, &streaming_job)?;
@@ -1356,6 +1382,7 @@ impl DdlController {
                 resource_type,
                 streaming_job_model,
                 since_timestamp_epoch,
+                cdc_table_snapshot_splits,
             )
             .await?;
         ctx.replace_sink = replace_sink;
@@ -1950,6 +1977,7 @@ impl DdlController {
         resource_type: streaming_job_resource_type::ResourceType,
         streaming_job_model: streaming_job::Model,
         since_timestamp_epoch: Option<u64>,
+        precomputed_cdc_table_snapshot_splits: Option<Vec<CdcTableSnapshotSplit>>,
     ) -> MetaResult<(CreateStreamingJobContext, StreamJobFragmentsToCreate)> {
         let id = stream_job.id();
         let max_parallelism = NonZeroUsize::new(fragment_graph.max_parallelism()).unwrap();
@@ -2086,23 +2114,22 @@ impl DdlController {
 
         let mut cdc_table_snapshot_splits = None;
         if let StreamingJob::Table(None, table, TableJobType::SharedCdcSource) = &stream_job
-            && let Some((_, stream_cdc_scan)) =
-                parallel_cdc_table_backfill_fragment(stream_job_fragments.fragments.values())
+            && parallel_cdc_table_backfill_fragment(stream_job_fragments.fragments.values())
+                .is_some()
         {
-            {
-                // Create parallel splits for a CDC table. The resulted split assignments are persisted and immutable.
-                let splits = try_init_parallel_cdc_table_snapshot_splits(
-                    table.id,
-                    stream_cdc_scan.cdc_table_desc.as_ref().unwrap(),
-                    self.env.meta_store_ref(),
-                    stream_cdc_scan.options.as_ref().unwrap(),
-                    self.env.opts.cdc_table_split_init_insert_batch_size,
-                    self.env.opts.cdc_table_split_init_sleep_interval_splits,
-                    self.env.opts.cdc_table_split_init_sleep_duration_millis,
-                )
-                .await?;
-                cdc_table_snapshot_splits = Some(splits);
-            }
+            // Persist the parallel splits of a CDC table, computed before the job took the
+            // creation permit. The resulted split assignments are persisted and immutable.
+            let splits = precomputed_cdc_table_snapshot_splits.ok_or_else(|| {
+                anyhow!("the snapshot splits of the parallel CDC backfill were not computed")
+            })?;
+            let splits = persist_parallel_cdc_table_snapshot_splits(
+                table.id,
+                splits,
+                self.env.meta_store_ref(),
+                self.env.opts.cdc_table_split_init_insert_batch_size,
+            )
+            .await?;
+            cdc_table_snapshot_splits = Some(splits);
         }
 
         let ctx = CreateStreamingJobContext {
