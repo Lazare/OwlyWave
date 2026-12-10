@@ -38,7 +38,9 @@ BRANCHES=(
   selective-barriers
   hash-agg-new-group-state-reads
   pg-cdc-native-engine
+  cdc-slot-advance-defaults
   postgres-sink-group
+  postgres-sink-wal-retention-budget
   sink-append-only-force-compaction
   upstream-udf-purity
   batch-resource-governance
