@@ -37,6 +37,7 @@ use crate::optimizer::plan_node::{
 use crate::optimizer::property::{
     Distribution, Order, RequiredDist, StreamKind, expand_branch_functional_dependency,
 };
+use crate::optimizer::rule::with_branch_column_key;
 use crate::session::current;
 use crate::utils::{ColIndexMapping, ColIndexMappingRewriteExt, Condition, Substitute};
 
@@ -412,6 +413,7 @@ impl ToStream for LogicalProject {
             .cloned()
             .filter(|i| i2o.try_map(*i).is_none());
         let input_schema = input.schema();
+        let visible = proj.exprs().len();
         let exprs =
             proj.exprs()
                 .iter()
@@ -421,6 +423,14 @@ impl ToStream for LogicalProject {
                 }))
                 .collect();
         let proj = Self::new(input, exprs);
+        // Fork (`streaming_expand_branch_column_key`): over the branches of an `Expand`, keyed by
+        // a visible column that tells the branches apart instead of the flag. Not the root of the
+        // plan: the plan of a materialized view reduces its key on its own.
+        let proj = if ctx.is_root(self.id()) {
+            proj
+        } else {
+            with_branch_column_key(proj, visible)
+        };
         // The added columns is at the end, so it will not change existing column indices.
         // But the target size of `out_col_change` should be the same as the length of the new
         // schema.

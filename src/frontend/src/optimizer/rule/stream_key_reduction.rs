@@ -365,9 +365,10 @@ fn key_determined_inner(plan: &PlanRef, columns: &Columns, rewritten: bool) -> b
         return key_determined(&share.input(), columns, rewritten);
     }
     if let Some(project) = plan.as_logical_project() {
-        if project.reduced_stream_key().is_some() {
-            return false;
-        }
+        // A projection with a reduced stream key emits one message per message of its input, in
+        // the same order: columns that determine the stream key of its input message by message
+        // determine its own (its reduced key was accepted for the same reason). It is analysed
+        // as any projection.
         let input = project.input();
         let selected: Vec<ExprImpl> = columns
             .iter()
@@ -573,6 +574,86 @@ pub(crate) fn with_stream_key_without_constants(plan: PlanRef, join_columns: &[u
     LogicalProject::new(plan, exprs)
         .with_reduced_stream_key(reduced)
         .into()
+}
+
+/// `streaming_expand_branch_column_key`: a projection over the branches of an `Expand`
+/// (`property::expand_branches`), rewritten for streaming, whose last columns from `visible` on
+/// were added for its stream key (the stream key of its input that it does not output, the flag
+/// of the `Expand` among them), keyed instead by a visible column that tells the branches apart
+/// and the added columns still needed; the projection itself otherwise.
+///
+/// The new key determines the old one message by message (see the module): the column that tells
+/// the branches apart determines the flag, the other columns of the key are those of the old key.
+/// The flag is then no longer computed into the key, nor stored by the operators above.
+pub(crate) fn with_branch_column_key(project: LogicalProject, visible: usize) -> LogicalProject {
+    let ctx = project.ctx();
+    if !ctx
+        .session_ctx()
+        .config()
+        .streaming_expand_branch_column_key()
+        || ctx.is_stream_prune_baseline()
+    {
+        return project;
+    }
+    let len = project.schema().len();
+    let input = project.input();
+    if visible >= len
+        || project
+            .exprs()
+            .iter()
+            .any(|expr| !expr.is_pure() || expr.is_async())
+        || expand_branches_unchecked(&project.exprs()[..visible], &input).is_none()
+    {
+        return project;
+    }
+    let Some(key) = project.stream_key().map(|key| key.to_vec()) else {
+        return project;
+    };
+    let plan: PlanRef = project.clone().into();
+    let constants = message_constant_columns(&plan);
+    let added: Vec<usize> = (visible..len).collect();
+    for column in 0..visible {
+        if key.contains(&column) || constants.contains(&column) {
+            continue;
+        }
+        // The old key with the column, without each added column that the rest determines.
+        let mut candidate: Columns = key.iter().copied().collect();
+        candidate.insert(column);
+        for added_column in &added {
+            if !candidate.contains(added_column) {
+                continue;
+            }
+            let mut without = candidate.clone();
+            without.remove(added_column);
+            if key_determined(&plan, &without, true) {
+                candidate = without;
+            }
+        }
+        let kept: Vec<usize> = added
+            .iter()
+            .copied()
+            .filter(|added_column| candidate.contains(added_column))
+            .collect();
+        if kept.len() == added.len() {
+            continue;
+        }
+        let columns: Vec<usize> = (0..visible).chain(kept).collect();
+        let exprs = columns
+            .iter()
+            .map(|&column| project.exprs()[column].clone())
+            .collect();
+        let new_key = candidate
+            .iter()
+            .map(|column| {
+                columns
+                    .iter()
+                    .position(|other| other == column)
+                    .expect("a column of the new projection")
+            })
+            .collect();
+        return LogicalProject::new(input, exprs).with_reduced_stream_key(new_key);
+    }
+    project
 }
 
 /// The plan of a materialized view with a reduced stream key, and for each column of `plan` the

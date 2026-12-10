@@ -33,7 +33,9 @@ user batch_expand_branch_keys
 user batch_expr_strict_mode
 user batch_extended_unique_keys
 user batch_hnsw_ef_search
+user batch_merge_disjoint_union_scans
 user batch_merge_union_scans
+user batch_merge_union_scans_conditional_copies
 user batch_mv_functional_dependencies
 user batch_parallelism
 user batch_phased_stages
@@ -94,13 +96,16 @@ user streaming_cache_refill_policy
 user streaming_enable_bushy_join
 user streaming_enable_delta_join
 user streaming_enable_unaligned_join
+user streaming_expand_branch_column_key
 user streaming_expand_branch_keys
 user streaming_extended_unique_keys
 user streaming_force_filter_inside_join
 user streaming_join_encoding
 user streaming_max_parallelism
+user streaming_merge_disjoint_union_scans
 user streaming_merge_repeated_lookups
 user streaming_merge_union_scans
+user streaming_merge_union_scans_conditional_copies
 user streaming_mv_distribution_guard
 user streaming_mv_functional_dependencies
 user streaming_over_window_cache_policy
@@ -114,6 +119,7 @@ user streaming_parallelism_for_table
 user streaming_preserve_mv_key
 user streaming_project_expr_concurrency
 user streaming_project_expr_inflight_request_concurrency
+user streaming_project_set_element_key
 user streaming_prune_empty_relation
 user streaming_reduce_join_stream_key
 user streaming_reduce_stream_key

@@ -315,7 +315,13 @@ impl LogicalPlanVisitor for CardinalityVisitor {
     }
 
     fn visit_logical_expand(&mut self, plan: &plan_node::LogicalExpand) -> Cardinality {
-        self.visit(plan.input()) * plan.column_subsets().len()
+        let copies = self.visit(plan.input()) * plan.column_subsets().len();
+        if plan.has_conditions() {
+            // A conditional copy may not be made at all.
+            copies.min(0..)
+        } else {
+            copies
+        }
     }
 }
 
