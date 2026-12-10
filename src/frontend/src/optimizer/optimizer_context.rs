@@ -69,6 +69,32 @@ pub struct OptimizerContext {
     // planner/narrow-value-aggregates
     // planner/push-filters-below-group-topn
     // planner/preserve-materialized-view-key
+    /// `streaming_preserve_mv_key`: the distribution key (names of visible columns) that the
+    /// materialized view would have without the plan reductions, kept if still valid.
+    preferred_mv_distribution: RefCell<Option<Vec<String>>>,
+
+    /// `streaming_preserve_mv_key` with `streaming_reduce_stream_key`: the primary key (names of
+    /// visible columns) that the materialized view would have without the plan reductions, tried
+    /// first as its reduced stream key.
+    preferred_mv_key: RefCell<Option<Vec<String>>>,
+
+    /// `streaming_reduce_stream_key`: whether the streaming plan being generated is that of a
+    /// materialized view, whose stream key may be reduced (not a sink, an index or a table).
+    reduce_mv_stream_key: Cell<bool>,
+
+    /// Fork, `streaming_mv_functional_dependencies`: the columns of the last streaming plan
+    /// generated that are proven never `NULL`, recorded in the catalog of a materialized view.
+    proven_non_null_columns: RefCell<Vec<usize>>,
+
+    /// Fork, `streaming_extended_unique_keys`: the unique keys proven for the output of the last
+    /// streaming plan generated, as columns of that plan, recorded in the catalog of a
+    /// materialized view.
+    proven_unique_keys: RefCell<Vec<Vec<usize>>>,
+
+    /// Fork, `streaming_mv_functional_dependencies`: the functional dependencies (determining
+    /// columns, determined columns) proven for the output of the last streaming plan generated,
+    /// as columns of that plan, recorded in the catalog of a materialized view.
+    proven_functional_dependencies: RefCell<Vec<(Vec<usize>, Vec<usize>)>>,
 
     /// Last assigned plan node ID.
     last_plan_node_id: Cell<i32>,
@@ -128,9 +154,15 @@ impl OptimizerContext {
             // planner/narrow-value-aggregates
             // planner/push-filters-below-group-topn
             // planner/preserve-materialized-view-key
+            preferred_mv_distribution: RefCell::new(None),
             // planner/stream-key-reduction
+            preferred_mv_key: RefCell::new(None),
+            reduce_mv_stream_key: Cell::new(false),
+            proven_non_null_columns: RefCell::new(vec![]),
             // planner/extended-unique-keys
+            proven_unique_keys: RefCell::new(vec![]),
             // planner/materialized-view-functional-dependencies
+            proven_functional_dependencies: RefCell::new(vec![]),
             // planner/covered-outer-joins
 
             last_plan_node_id: Cell::new(RESERVED_ID_NUM.into()),
@@ -162,9 +194,15 @@ impl OptimizerContext {
             // planner/narrow-value-aggregates
             // planner/push-filters-below-group-topn
             // planner/preserve-materialized-view-key
+            preferred_mv_distribution: RefCell::new(None),
             // planner/stream-key-reduction
+            preferred_mv_key: RefCell::new(None),
+            reduce_mv_stream_key: Cell::new(false),
+            proven_non_null_columns: RefCell::new(vec![]),
             // planner/extended-unique-keys
+            proven_unique_keys: RefCell::new(vec![]),
             // planner/materialized-view-functional-dependencies
+            proven_functional_dependencies: RefCell::new(vec![]),
             // planner/covered-outer-joins
 
             last_plan_node_id: Cell::new(0),
@@ -251,11 +289,83 @@ impl OptimizerContext {
     // planner/narrow-value-aggregates
     // planner/push-filters-below-group-topn
     // planner/preserve-materialized-view-key
+    /// A new context for the same statement, that plans the job again without the plan
+    /// reductions (`stream_prune_baseline`), e.g. to find the key it would have without them.
+    pub fn new_stream_prune_baseline(&self) -> Self {
+        let mut context = Self::new(
+            HandlerArgs {
+                session: self.session_ctx.clone(),
+                sql: self.sql.clone(),
+                normalized_sql: self.normalized_sql.clone(),
+                with_options: self.with_options.clone(),
+            },
+            ExplainOptions::default(),
+        );
+        // The options of the `WITH` clause that `new` would have extracted are already extracted.
+        context.overwrite_options = self.overwrite_options.clone();
+        context.set_stream_prune_baseline();
+        context
+    }
+
     // planner/extended-unique-keys
+    /// See `proven_unique_keys`.
+    pub fn set_proven_unique_keys(&self, keys: Vec<Vec<usize>>) {
+        *self.proven_unique_keys.borrow_mut() = keys;
+    }
+
+    pub fn proven_unique_keys(&self) -> Vec<Vec<usize>> {
+        self.proven_unique_keys.borrow().clone()
+    }
+
     // planner/materialized-view-functional-dependencies
+    /// See `proven_functional_dependencies`.
+    pub fn set_proven_functional_dependencies(&self, fds: Vec<(Vec<usize>, Vec<usize>)>) {
+        *self.proven_functional_dependencies.borrow_mut() = fds;
+    }
+
+    pub fn proven_functional_dependencies(&self) -> Vec<(Vec<usize>, Vec<usize>)> {
+        self.proven_functional_dependencies.borrow().clone()
+    }
+
     // planner/covered-outer-joins
     // planner/preserve-materialized-view-key
+    /// See `preferred_mv_distribution`.
+    pub fn set_preferred_mv_distribution(&self, columns: Vec<String>) {
+        *self.preferred_mv_distribution.borrow_mut() = Some(columns);
+    }
+
+    pub fn preferred_mv_distribution(&self) -> Option<Vec<String>> {
+        self.preferred_mv_distribution.borrow().clone()
+    }
+
     // planner/stream-key-reduction
+    /// See `preferred_mv_key`.
+    pub fn set_preferred_mv_key(&self, columns: Vec<String>) {
+        *self.preferred_mv_key.borrow_mut() = Some(columns);
+    }
+
+    pub fn preferred_mv_key(&self) -> Option<Vec<String>> {
+        self.preferred_mv_key.borrow().clone()
+    }
+
+    /// See `reduce_mv_stream_key`.
+    pub fn set_reduce_mv_stream_key(&self, value: bool) {
+        self.reduce_mv_stream_key.set(value);
+    }
+
+    pub fn reduce_mv_stream_key(&self) -> bool {
+        self.reduce_mv_stream_key.get()
+    }
+
+    /// See `proven_non_null_columns`.
+    pub fn set_proven_non_null_columns(&self, columns: Vec<usize>) {
+        *self.proven_non_null_columns.borrow_mut() = columns;
+    }
+
+    pub fn proven_non_null_columns(&self) -> Vec<usize> {
+        self.proven_non_null_columns.borrow().clone()
+    }
+
     pub fn is_explain_verbose(&self) -> bool {
         self.explain_options.verbose
     }

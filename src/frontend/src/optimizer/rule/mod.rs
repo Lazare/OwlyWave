@@ -251,6 +251,8 @@ pub use repeated_lookup_merge_rule::*;
 // planner/lookups-under-dedup
 // planner/transitive-predicates
 // planner/stream-key-reduction
+mod stream_key_reduction;
+pub(crate) use stream_key_reduction::*;
 // planner/unique-key-simplifications
 mod unique_key_simplify_rule;
 pub use unique_key_simplify_rule::*;
@@ -260,6 +262,9 @@ pub use unique_key_simplify_rule::*;
 // planner/reduce-group-keys
 // planner/prune-null-union-branches
 // planner/preserve-materialized-view-key
+// The operator that gives a streaming job its key is kept (`streaming_preserve_mv_key`).
+mod key_operator_guard;
+pub use key_operator_guard::*;
 // planner/null-contradictions-and-in-lists
 // planner/broadcast-small-join-side-and-cross-joins
 // planner/join-below-group-ops
