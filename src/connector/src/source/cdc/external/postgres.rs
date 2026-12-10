@@ -663,12 +663,23 @@ impl PostgresExternalTableReader {
     /// backfill, which retries to create its reader forever (backfill v1).
     ///
     /// A primary key that is not the upstream one is left to the validation of the schema, which
-    /// refuses it with its own message.
+    /// refuses it with its own message. When the upstream database cannot be reached, the check is
+    /// left to the reader of the backfill, as before.
     pub async fn check_pk_ordering_for_backfill(
         config: &ExternalTableConfig,
         pk_names: &[String],
     ) -> ConnectorResult<()> {
-        let client = create_pg_client(&config.pg_connection_config()?, None).await?;
+        let client = match create_pg_client(&config.pg_connection_config()?, None).await {
+            Ok(client) => client,
+            Err(e) => {
+                tracing::warn!(
+                    error = %format!("{e:#}"),
+                    "cannot connect to the upstream Postgres database to check the primary-key \
+                     order of the CDC table, left to its backfill"
+                );
+                return Ok(());
+            }
+        };
         let schema_table_name = SchemaTableName {
             schema_name: config.schema.clone(),
             table_name: config.table.clone(),
