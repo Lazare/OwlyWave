@@ -49,14 +49,15 @@ the last column names the branch it continues (it changes the same lines).
 | 18 | `fork/upstream-udf-purity` |  |
 | 19 | `fork/batch-resource-governance` |  |
 | 20 | `fork/batch-hash-join-empty-build-side` | `fork/batch-resource-governance` |
-| 21 | `fork/resource-journal-and-nofile-limit` |  |
-| 22 | `fork/barrier-stall-warning` |  |
-| 23 | `fork/block-cache-exact-buffers` |  |
-| 24 | `fork/memory-manager-exhausted-warning` |  |
-| 25 | `fork/license` |  |
-| 26 | `fork/ci-multiarch-image` |  |
-| 27 | `fork/ci-validation` |  |
-| 28 | `fork/docs` |  |
+| 21 | `fork/conditional-expand` |  |
+| 22 | `fork/resource-journal-and-nofile-limit` |  |
+| 23 | `fork/barrier-stall-warning` |  |
+| 24 | `fork/block-cache-exact-buffers` |  |
+| 25 | `fork/memory-manager-exhausted-warning` |  |
+| 26 | `fork/license` |  |
+| 27 | `fork/ci-multiarch-image` |  |
+| 28 | `fork/ci-validation` |  |
+| 29 | `fork/docs` |  |
 
 The content of each branch is described in the [list of evolutions](README.md) and in the notes
 of [`corrections/`](corrections/) and [`evolutions/`](evolutions/).
@@ -145,7 +146,8 @@ rule, its session variables with their defaults, its tests and its notes.
 | 60 | `planner/restrict-optional-join-side` | The optional side of a left join that is only read for some rows of the preserved side is restricted to the keys of those rows by a semi join. | `streaming_restrict_optional_side` (false), `streaming_restrict_optional_side_max_selectivity_percent` (10), `streaming_restrict_optional_side_assumed_selectivity_percent` (none), `selectivity_probe_max_rows` (5000000), `selectivity_probe_timeout_ms` (2000) | `planner/lateral-table-functions-and-key-self-joins`, `planner/covered-outer-joins` |
 | 61 | `planner/share-table-scans` | The scans of one table in a streaming job become one scan of the union of their columns under a share. | `streaming_share_table_scans` (false), `streaming_share_table_scans_min_mb` (100) |  |
 | 62 | `planner/sink-fragment-reduction` | In a sink, an `EXISTS` gate becomes a dynamic filter, and the shuffle by a function of the key is avoided. | `streaming_exists_gate_dynamic_filter` (false), `streaming_sink_derived_key_shard` (false) | `planner/broadcast-small-join-side-and-cross-joins` |
-| 63 | `planner/combined-rules` | The code and the tests that need several independent rules at once, and the generated files (expected outputs of the planner tests, list of the session variables) as generated with every rule. |  | every branch above |
+| 63 | `planner/union-scans-without-copies` | When the branches of a `UNION ALL` read the same table: disjoint branches give each row at most one row without an `Expand`; otherwise a copy of a row is made only for the branches whose filter is true (conditional copies of the `Expand`, executors in `fork/conditional-expand`); a projection over an `Expand` is keyed by a column that tells the branches apart instead of the flag, and the rows of a set-returning function that yields distinct values by the value instead of its position. | `streaming_merge_disjoint_union_scans` (false), `batch_merge_disjoint_union_scans` (false), `streaming_merge_union_scans_conditional_copies` (false), `batch_merge_union_scans_conditional_copies` (false), `streaming_expand_branch_column_key` (false), `streaming_project_set_element_key` (false) | `planner/union-scans-merge-and-share`, `planner/join-stream-key-constant-side` |
+| 64 | `planner/combined-rules` | The code and the tests that need several independent rules at once, and the generated files (expected outputs of the planner tests, list of the session variables) as generated with every rule. |  | every branch above |
 
 ### What each rule is based on
 
@@ -204,6 +206,7 @@ graph LR
   n_covered_outer_joins["covered-outer-joins"]
   n_restrict_optional_join_side["restrict-optional-join-side"]
   n_sink_fragment_reduction["sink-fragment-reduction"]
+  n_union_scans_without_copies["union-scans-without-copies"]
   n_batch_empty_relation_pruning --> n_column_facts_and_empty_relations
   n_column_facts_and_empty_relations --> n_unique_key_simplifications
   n_unique_key_simplifications --> n_repeated_lookup_merge
@@ -262,6 +265,8 @@ graph LR
   n_lateral_table_functions_and_key_self_joins --> n_restrict_optional_join_side
   n_covered_outer_joins --> n_restrict_optional_join_side
   n_broadcast_small_join_side_and_cross_joins --> n_sink_fragment_reduction
+  n_union_scans_merge_and_share --> n_union_scans_without_copies
+  n_join_stream_key_constant_side --> n_union_scans_without_copies
 ```
 
 Based on `planner/common` only: `planner/prune-unread-first-last-value`, `planner/keep-group-key-single-row-input`, `planner/batch-distributed-union`, `planner/batch-spool-identical-subplans`, `planner/batch-limit-pushdown`, `planner/batch-limit-over-distinct`, `planner/exists-subquery-simplification`, `planner/or-join-to-union`, `planner/batch-date-range-predicates`, `planner/narrow-join-inputs`, `planner/share-table-scans`.
