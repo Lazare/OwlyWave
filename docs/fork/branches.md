@@ -54,10 +54,9 @@ the last column names the branch it continues (it changes the same lines).
 | 23 | `fork/barrier-stall-warning` |  |
 | 24 | `fork/block-cache-exact-buffers` |  |
 | 25 | `fork/memory-manager-exhausted-warning` |  |
-| 26 | `fork/license` |  |
-| 27 | `fork/ci-multiarch-image` |  |
-| 28 | `fork/ci-validation` |  |
-| 29 | `fork/docs` |  |
+| 26 | `fork/ci-multiarch-image` |  |
+| 27 | `fork/ci-validation` |  |
+| 28 | `fork/docs` |  |
 
 The content of each branch is described in the [list of evolutions](README.md) and in the notes
 of [`corrections/`](corrections/) and [`evolutions/`](evolutions/).
