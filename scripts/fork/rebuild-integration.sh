@@ -50,6 +50,10 @@ BRANCHES=(
   barrier-stall-warning
   block-cache-exact-buffers
   memory-manager-exhausted-warning
+  cdc-split-outside-ddl-lock
+  cdc-backfill-collation-safe-order
+  cdc-split-bounds-from-statistics
+  cdc-initial-load-conflict-check
   license
   ci-multiarch-image
   ci-validation
