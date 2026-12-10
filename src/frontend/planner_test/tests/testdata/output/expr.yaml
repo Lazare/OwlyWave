@@ -599,8 +599,8 @@
     └─BatchProjectSet { select_list: [Range(1:Int32, 2:Int32)] }
       └─BatchValues { rows: [[]] }
   stream_plan: |-
-    StreamMaterialize { columns: [range, _row_id(hidden), _rw_projected_row_id(hidden)], stream_key: [_row_id, _rw_projected_row_id], pk_columns: [_row_id, _rw_projected_row_id], pk_conflict: NoCheck }
-    └─StreamProject { exprs: [Range(1:Int32, 2:Int32), _row_id, _rw_projected_row_id] }
+    StreamMaterialize { columns: [range], stream_key: [range], pk_columns: [range], pk_conflict: NoCheck }
+    └─StreamProject { exprs: [Range(1:Int32, 2:Int32)] }
       └─StreamProjectSet { select_list: [Range(1:Int32, 2:Int32), $0] }
         └─StreamValues { rows: [[0:Int64]] }
 - sql: |
@@ -637,8 +637,8 @@
     │ └─BatchValues { rows: [[]] }
     └─BatchValues { rows: [[ARRAY["$user",  public]:List(Varchar)]] }
   stream_plan: |-
-    StreamMaterialize { columns: [i, s, _row_id(hidden), _rw_projected_row_id(hidden)], stream_key: [_row_id, _rw_projected_row_id], pk_columns: [_row_id, _rw_projected_row_id], pk_conflict: NoCheck }
-    └─StreamProject { exprs: [GenerateSeries(1:Int32, 2:Int32), ARRAY["$user",  public]:List(Varchar), _row_id, _rw_projected_row_id] }
+    StreamMaterialize { columns: [i, s], stream_key: [i], pk_columns: [i], pk_conflict: NoCheck }
+    └─StreamProject { exprs: [GenerateSeries(1:Int32, 2:Int32), ARRAY["$user",  public]:List(Varchar)] }
       └─StreamProjectSet { select_list: [GenerateSeries(1:Int32, 2:Int32), $0] }
         └─StreamValues { rows: [[0:Int64]] }
 - name: without variadic keyword

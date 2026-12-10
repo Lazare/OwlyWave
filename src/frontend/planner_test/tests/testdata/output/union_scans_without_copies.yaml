@@ -16,6 +16,12 @@
   sql: |
     set streaming_merge_union_scans = true;
     set batch_merge_union_scans = true;
+    set streaming_merge_disjoint_union_scans = false;
+    set batch_merge_disjoint_union_scans = false;
+    set streaming_merge_union_scans_conditional_copies = false;
+    set batch_merge_union_scans_conditional_copies = false;
+    set streaming_expand_branch_column_key = false;
+    set streaming_project_set_element_key = false;
     create table t (k int primary key, a int, b int, x varchar, y varchar, flag boolean, st varchar);
     create table u (k int, v int);
     create table j (r int primary key, f jsonb, arr int[]);
@@ -361,9 +367,14 @@
       select k, 'high', 2 from t where b > 2) v) r where rn = 1;
   stream_plan: |-
     StreamMaterialize { columns: [k, s], stream_key: [k], pk_columns: [k], pk_conflict: NoCheck }
-    └─StreamProject { exprs: [t.k, Case((t.b > 2:Int32), 'high':Varchar, (t.a > 0:Int32), 'low':Varchar) as $expr1] }
-      └─StreamFilter { predicate: ((t.b > 2:Int32) OR (t.a > 0:Int32)) }
-        └─StreamTableScan { table: t, columns: [t.k, t.a, t.b], stream_scan_type: SnapshotBackfill, stream_key: [t.k], pk: [k], dist: UpstreamHashShard(t.k) }
+    └─StreamProject { exprs: [t.k, $expr3] }
+      └─StreamGroupTopN { order: [$expr4 DESC], limit: 1, offset: 0, group_key: [t.k] }
+        └─StreamExchange { dist: HashShard(t.k) }
+          └─StreamProject { exprs: [t.k, Case((flag = 0:Int64), 'low':Varchar, 'high':Varchar) as $expr3, Case((flag = 0:Int64), 1:Int32, 2:Int32) as $expr4] }
+            └─StreamExpand { column_subsets: [[t.k, $expr1, $expr2], [t.k, $expr1, $expr2]], conditions: [$expr1, $expr2] }
+              └─StreamProject { exprs: [t.k, (t.a > 0:Int32) as $expr1, (t.b > 2:Int32) as $expr2] }
+                └─StreamFilter { predicate: ((t.a > 0:Int32) OR (t.b > 2:Int32)) }
+                  └─StreamTableScan { table: t, columns: [t.k, t.a, t.b], stream_scan_type: SnapshotBackfill, stream_key: [t.k], pk: [k], dist: UpstreamHashShard(t.k) }
 - name: off - generate_series keyed by its position
   before:
   - setup_off

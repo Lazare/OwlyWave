@@ -22,6 +22,12 @@
   sql: |
     set streaming_merge_union_scans = true;
     set batch_merge_union_scans = true;
+    set streaming_merge_disjoint_union_scans = false;
+    set batch_merge_disjoint_union_scans = false;
+    set streaming_merge_union_scans_conditional_copies = false;
+    set batch_merge_union_scans_conditional_copies = false;
+    set streaming_expand_branch_column_key = false;
+    set streaming_project_set_element_key = false;
     create table t (k int primary key, a int, b int, x varchar, y varchar, flag boolean, st varchar);
     create table u (k int, v int);
     create table j (r int primary key, f jsonb, arr int[]);

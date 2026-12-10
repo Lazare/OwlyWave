@@ -4,8 +4,8 @@
 |---|---|
 | Kind | optimizer rule, engine (`Expand` with conditional copies) |
 | Branch | `planner/union-scans-without-copies` (rule), `fork/conditional-expand` (executors) |
-| Status | candidate |
-| Variables | `streaming_merge_disjoint_union_scans`, `batch_merge_disjoint_union_scans`, `streaming_merge_union_scans_conditional_copies`, `batch_merge_union_scans_conditional_copies`, `streaming_expand_branch_column_key`, `streaming_project_set_element_key` (all false) |
+| Status | on by default |
+| Variables | `streaming_merge_disjoint_union_scans`, `batch_merge_disjoint_union_scans`, `streaming_merge_union_scans_conditional_copies`, `batch_merge_union_scans_conditional_copies`, `streaming_expand_branch_column_key`, `streaming_project_set_element_key` (all true) |
 
 ## Summary
 
@@ -171,10 +171,12 @@ order.
 
 ## Default
 
-All off in this version. Items 1, 3 and 4 only remove work (no copy, a narrower key) and do not
-change the engine: candidates for on by default once the differential test is green on the
-validation. Item 2 needs compute nodes that understand the new field of `ExpandNode`; on by
-default once the image that carries it is deployed everywhere.
+All on by default. Items 1, 3 and 4 only remove work (no copy, a narrower key) and do not change
+the engine; the differential test is green on the validation. Item 2 needs compute nodes that
+understand the new field of `ExpandNode` (`fork/conditional-expand`): the deployments run one
+standalone binary, so the frontend and the compute nodes always have the same version. A cluster
+with compute nodes of an older image must set `streaming_merge_union_scans_conditional_copies` and
+`batch_merge_union_scans_conditional_copies` to false until they are upgraded.
 
 ## Upstream relation
 
