@@ -39,6 +39,7 @@ BRANCHES=(
   hash-agg-new-group-state-reads
   pg-cdc-native-engine
   postgres-sink-group
+  postgres-sink-wal-retention-budget
   sink-append-only-force-compaction
   upstream-udf-purity
   batch-resource-governance
