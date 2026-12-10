@@ -44,19 +44,21 @@ the last column names the branch it continues (it changes the same lines).
 | 13 | `fork/selective-barriers` |  |
 | 14 | `fork/hash-agg-new-group-state-reads` | `fork/fix-last-seen-value-null` |
 | 15 | `fork/pg-cdc-native-engine` |  |
-| 16 | `fork/postgres-sink-group` |  |
-| 17 | `fork/sink-append-only-force-compaction` | `fork/upstream-sink-fixes` |
-| 18 | `fork/upstream-udf-purity` |  |
-| 19 | `fork/batch-resource-governance` |  |
-| 20 | `fork/batch-hash-join-empty-build-side` | `fork/batch-resource-governance` |
-| 21 | `fork/conditional-expand` |  |
-| 22 | `fork/resource-journal-and-nofile-limit` |  |
-| 23 | `fork/barrier-stall-warning` |  |
-| 24 | `fork/block-cache-exact-buffers` |  |
-| 25 | `fork/memory-manager-exhausted-warning` |  |
-| 26 | `fork/ci-multiarch-image` |  |
-| 27 | `fork/ci-validation` |  |
-| 28 | `fork/docs` |  |
+| 16 | `fork/cdc-slot-advance-defaults` | `fork/pg-cdc-native-engine` |
+| 17 | `fork/postgres-sink-group` |  |
+| 18 | `fork/postgres-sink-wal-retention-budget` | `fork/postgres-sink-group` |
+| 19 | `fork/sink-append-only-force-compaction` | `fork/upstream-sink-fixes` |
+| 20 | `fork/upstream-udf-purity` |  |
+| 21 | `fork/batch-resource-governance` |  |
+| 22 | `fork/batch-hash-join-empty-build-side` | `fork/batch-resource-governance` |
+| 23 | `fork/conditional-expand` |  |
+| 24 | `fork/resource-journal-and-nofile-limit` |  |
+| 25 | `fork/barrier-stall-warning` |  |
+| 26 | `fork/block-cache-exact-buffers` |  |
+| 27 | `fork/memory-manager-exhausted-warning` |  |
+| 28 | `fork/ci-multiarch-image` |  |
+| 29 | `fork/ci-validation` |  |
+| 30 | `fork/docs` |  |
 
 The content of each branch is described in the [list of evolutions](README.md) and in the notes
 of [`corrections/`](corrections/) and [`evolutions/`](evolutions/).
