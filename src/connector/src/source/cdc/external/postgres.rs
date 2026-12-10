@@ -26,6 +26,7 @@ use risingwave_common::log::LogSuppressor;
 use risingwave_common::row::{OwnedRow, Row};
 use risingwave_common::types::{DataType, Datum, ScalarImpl, ToOwnedDatum};
 use risingwave_common::util::iter_util::ZipEqFast;
+use risingwave_common::util::sort_util::{OrderType, cmp_datum};
 use serde::{Deserialize, Serialize};
 use thiserror_ext::AsReport;
 use tokio_postgres::types::{PgLsn, Type as PgType};
@@ -1210,10 +1211,182 @@ impl PostgresExternalTableReader {
         }
     }
 
+    /// Bounds of the splits estimated from the statistics of Postgres (histogram and most common
+    /// values of the split column), or from a sample of the pages of the table when there are no
+    /// statistics or too few values in them: one or two cheap queries, instead of one index scan
+    /// per split. The sizes of the splits are estimates.
+    ///
+    /// The bounds are distinct and sorted in the order RisingWave compares the column, which is the
+    /// order of the queries of the backfill (`COLLATE "C"` for text, see `ordering_column_expression`): the
+    /// splits `(-inf, b1), [b1, b2), ..., [bn, +inf)` cover every value exactly once, whatever
+    /// the values of the table are when it is read. Returns `None` when the statistics and the
+    /// sample cannot be used, so that the caller computes the bounds by scanning the index.
+    async fn split_bounds_from_statistics(
+        &self,
+        split_column: &Field,
+        rows_per_split: u64,
+    ) -> ConnectorResult<Option<Vec<ScalarImpl>>> {
+        let client = self.client.lock().await;
+        let schema = &self.schema_table_name.schema_name;
+        let table = &self.schema_table_name.table_name;
+        let Some(info) = client
+            .query_opt(
+                "SELECT c.reltuples::float8, c.relpages::int8, \
+                        (pg_relation_size(c.oid) / current_setting('block_size')::int8)::int8, \
+                        format_type(a.atttypid, a.atttypmod) \
+                 FROM pg_class c \
+                 JOIN pg_namespace n ON n.oid = c.relnamespace \
+                 JOIN pg_attribute a ON a.attrelid = c.oid AND a.attname = $3 AND NOT a.attisdropped \
+                 WHERE n.nspname = $1 AND c.relname = $2",
+                &[schema, table, &split_column.name],
+            )
+            .await?
+        else {
+            return Ok(None);
+        };
+        let type_name: String = info.get(3);
+        // The bounds are sorted in the order RisingWave compares the values: only when it is the
+        // order of the queries of the backfill. Text and varchar keys are read with
+        // `COLLATE "C"` (see `pk_ordering`) and uuid values compare as their lowercase texts;
+        // other strings (citext, enum, ... accepted with `bypass_pk_order_validation`), arrays,
+        // json and intervals may be ordered differently by Postgres.
+        let same_order = match &split_column.data_type {
+            DataType::Varchar => {
+                self.pk_ordering.contains_key(&split_column.name) || type_name == "uuid"
+            }
+            DataType::List(_)
+            | DataType::Jsonb
+            | DataType::Struct(_)
+            | DataType::Map(_)
+            | DataType::Interval => false,
+            _ => true,
+        };
+        if !same_order {
+            return Ok(None);
+        }
+        let reltuples: f64 = info.get(0);
+        let relpages: i64 = info.get(1);
+        let pages: i64 = info.get(2);
+
+        // Rows now: the density of the last ANALYZE times the current size, as the planner of
+        // Postgres estimates it. Unknown when the table was never analyzed (`reltuples` < 0 since
+        // Postgres 14, 0 before) or is partitioned (no pages of its own).
+        let mut estimated_rows = if reltuples >= 0.0 && relpages > 0 && pages > 0 {
+            Some(reltuples / relpages as f64 * pages as f64)
+        } else if reltuples >= 0.0 && relpages == 0 && pages == 0 && reltuples == 0.0 {
+            Some(0.0)
+        } else {
+            None
+        };
+        let wanted_splits = |rows: f64| (rows / rows_per_split as f64).ceil().max(1.0) as usize;
+
+        let decode = |rows: Vec<tokio_postgres::Row>| -> ConnectorResult<Vec<ScalarImpl>> {
+            let mut values = Vec::with_capacity(rows.len());
+            for row in rows {
+                if let Some(value) = postgres_cell_to_scalar_impl_strict(
+                    &row,
+                    &split_column.data_type,
+                    0,
+                    &split_column.name,
+                )? {
+                    values.push(value);
+                }
+            }
+            Ok(values)
+        };
+
+        let mut candidates = vec![];
+        if let Some(rows) = estimated_rows {
+            if wanted_splits(rows) <= 1 {
+                return Ok(Some(vec![]));
+            }
+            // The histogram leaves out the most common values: both are taken.
+            let sql = format!(
+                "SELECT v FROM pg_stats s, unnest(s.histogram_bounds::text::{type_name}[]) v \
+                 WHERE s.schemaname = $1 AND s.tablename = $2 AND s.attname = $3 \
+                 UNION ALL \
+                 SELECT v FROM pg_stats s, unnest(s.most_common_vals::text::{type_name}[]) v \
+                 WHERE s.schemaname = $1 AND s.tablename = $2 AND s.attname = $3"
+            );
+            let rows = client
+                .query(&sql, &[schema, table, &split_column.name])
+                .await?;
+            candidates = decode(rows)?;
+        }
+        let enough = |candidates: &Vec<ScalarImpl>, rows: Option<f64>| {
+            rows.is_some_and(|rows| candidates.len() + 1 >= wanted_splits(rows))
+        };
+        if !enough(&candidates, estimated_rows) {
+            // A sample of about 2000 pages (or the whole table if smaller), read at random places:
+            // values of the column spread over the whole table, and the number of rows.
+            const SAMPLE_PAGES: f64 = 2000.0;
+            let percent = if pages > 0 {
+                (SAMPLE_PAGES / pages as f64 * 100.0).clamp(0.0001, 100.0)
+            } else {
+                // Partitioned table: the size is the sum of the partitions, unknown here.
+                1.0
+            };
+            let sql = format!(
+                "SELECT {} FROM {} TABLESAMPLE SYSTEM ({percent}) REPEATABLE (0)",
+                Self::quote_column(&split_column.name),
+                Self::get_normalized_table_name(&self.schema_table_name),
+            );
+            let rows = client.query(&sql, &[]).await?;
+            let sampled_rows = rows.len();
+            let sample = decode(rows)?;
+            if estimated_rows.is_none() {
+                estimated_rows = Some(sampled_rows as f64 * 100.0 / percent);
+            }
+            candidates.extend(sample);
+        }
+        drop(client);
+        let Some(rows) = estimated_rows else {
+            return Ok(None);
+        };
+        Ok(Some(pick_split_bounds(candidates, wanted_splits(rows))))
+    }
+
     #[try_stream(boxed, ok = CdcTableSnapshotSplit, error = ConnectorError)]
     async fn as_uneven_splits(&self, options: CdcTableSnapshotSplitOption) {
         let split_column = self.split_column(&options);
         let mut split_id = CDC_TABLE_SPLIT_ID_START;
+        match self
+            .split_bounds_from_statistics(&split_column, options.backfill_num_rows_per_split)
+            .await
+        {
+            Ok(Some(bounds)) => {
+                tracing::info!(
+                    ?self.schema_table_name,
+                    splits = bounds.len() + 1,
+                    "CDC table snapshot splits estimated from the statistics of the table."
+                );
+                let mut left: Datum = None;
+                for bound in bounds.into_iter().map(Some).chain(std::iter::once(None)) {
+                    let split = CdcTableSnapshotSplit {
+                        split_id,
+                        left_bound_inclusive: OwnedRow::new(vec![left.clone()]),
+                        right_bound_exclusive: OwnedRow::new(vec![bound.clone()]),
+                    };
+                    try_increase_split_id(&mut split_id)?;
+                    yield split;
+                    left = bound;
+                }
+                return Ok(());
+            }
+            Ok(None) => {
+                tracing::info!(
+                    ?self.schema_table_name,
+                    "no statistics usable for the CDC table snapshot splits, scanning the index."
+                );
+            }
+            Err(e) => {
+                tracing::warn!(
+                    ?self.schema_table_name,
+                    error = %e.as_report(),
+                    "failed to estimate the CDC table snapshot splits from the statistics, scanning the index."
+                );
+            }
+        }
         let Some((min_value, max_value)) = self.min_and_max(&split_column).await? else {
             let left_bound_row = OwnedRow::new(vec![None]);
             let right_bound_row = OwnedRow::new(vec![None]);
@@ -1341,6 +1514,28 @@ impl PostgresExternalTableReader {
         self.rw_schema.fields[self.pk_indices[options.backfill_split_pk_column_index as usize]]
             .clone()
     }
+}
+
+/// Chooses `wanted_splits - 1` bounds among the candidate values, evenly spaced by rank once
+/// sorted in the order RisingWave compares them, without duplicates: the bounds of the splits
+/// between the first one (unbounded below) and the last one (unbounded above).
+fn pick_split_bounds(mut candidates: Vec<ScalarImpl>, wanted_splits: usize) -> Vec<ScalarImpl> {
+    candidates.sort_by(|a, b| cmp_datum(Some(a), Some(b), OrderType::ascending()));
+    candidates.dedup_by(|a, b| cmp_datum(Some(&*a), Some(&*b), OrderType::ascending()).is_eq());
+    if wanted_splits <= 1 || candidates.is_empty() {
+        return vec![];
+    }
+    let n = candidates.len();
+    let mut bounds: Vec<ScalarImpl> = vec![];
+    for i in 1..wanted_splits {
+        let candidate = &candidates[(i * n / wanted_splits).min(n - 1)];
+        if bounds.last().is_none_or(|last| {
+            cmp_datum(Some(last), Some(candidate), OrderType::ascending()).is_lt()
+        }) {
+            bounds.push(candidate.clone());
+        }
+    }
+    bounds
 }
 
 fn to_int_scalar(i: i64, data_type: &DataType) -> ScalarImpl {
@@ -1507,6 +1702,7 @@ mod tests {
 
     use futures::pin_mut;
     use futures_async_stream::for_await;
+    use itertools::Itertools;
     use maplit::{convert_args, hashmap};
     use risingwave_common::catalog::{ColumnDesc, ColumnId, Field, Schema};
     use risingwave_common::row::OwnedRow;
@@ -1517,7 +1713,7 @@ mod tests {
     use crate::connector_common::PostgresExternalTable;
     use crate::source::cdc::external::postgres::{
         PostgresCollation, PostgresExternalTableReader, PostgresIndexKey, PostgresOffset,
-        PostgresTextOrdering,
+        PostgresTextOrdering, pick_split_bounds,
     };
     use crate::source::cdc::external::{ExternalTableConfig, ExternalTableReader, SchemaTableName};
 
@@ -1708,6 +1904,41 @@ mod tests {
         assert!(result.is_err());
         let error_msg = result.unwrap_err().to_string();
         assert!(error_msg.contains("invalid postgres lsn_proc"));
+    }
+
+    #[test]
+    fn test_pick_split_bounds() {
+        let text = |s: &str| ScalarImpl::Utf8(s.into());
+        // Unsorted, with duplicates; "B" < "a" in byte order (not in en_US).
+        let candidates = ["b", "a", "B", "c", "a", "d", "e", "f"]
+            .iter()
+            .map(|s| text(s))
+            .collect_vec();
+        assert_eq!(pick_split_bounds(candidates.clone(), 1), vec![]);
+        assert_eq!(pick_split_bounds(vec![], 4), vec![]);
+        // 7 distinct values ["B", "a", "b", "c", "d", "e", "f"] in 3 splits: ranks 2 and 4.
+        assert_eq!(
+            pick_split_bounds(candidates.clone(), 3),
+            vec![text("b"), text("d")]
+        );
+        // More splits than values: every value once, strictly increasing.
+        let bounds = pick_split_bounds(candidates, 20);
+        assert_eq!(
+            bounds,
+            ["B", "a", "b", "c", "d", "e", "f"]
+                .iter()
+                .map(|s| text(s))
+                .collect_vec()
+        );
+        let ints = (0..100).rev().map(ScalarImpl::Int64).collect_vec();
+        assert_eq!(
+            pick_split_bounds(ints, 4),
+            vec![
+                ScalarImpl::Int64(25),
+                ScalarImpl::Int64(50),
+                ScalarImpl::Int64(75)
+            ]
+        );
     }
 
     #[test]
