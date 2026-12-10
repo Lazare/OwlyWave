@@ -104,6 +104,7 @@ BRANCHES=(
   restrict-optional-join-side
   share-table-scans
   sink-fragment-reduction
+  union-scans-without-copies
 )
 # Merged last: it is based on every branch above.
 LAST=combined-rules
