@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | Kind | optimizer rule (streaming and batch) |
-| Branch | `proto/streaming-prune-empty-relation` (streaming), `proto/plan-reduction-batch-keys` (batch) |
+| Branch | `planner/unique-key-simplifications` |
 | Status | prototype; streaming in rc4, batch in rc5; present in rc8 |
 | Variables | `streaming_simplify_on_unique_key` (false), `batch_simplify_on_unique_key` (false) |
 | Design note | [`streaming-plan-reduction.md`](../../dev/src/design/streaming-plan-reduction.md), ideas 4, 1 and 2 |

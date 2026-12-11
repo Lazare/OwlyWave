@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | Kind | optimizer rule (streaming) |
-| Branch | `proto/plan-reduction-flat-lookups` |
+| Branch | `planner/lookups-under-dedup` |
 | Status | prototype in rc4; present in rc8 |
 | Variables | `streaming_merge_lookups_under_dedup` (false) |
 | Design note | [`streaming-plan-reduction.md`](../../dev/src/design/streaming-plan-reduction.md), idea 3, "Duplicates that a consumer does not see" |

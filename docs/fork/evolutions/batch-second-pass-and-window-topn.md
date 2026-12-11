@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | Kind | optimizer rule (batch) |
-| Branch | `proto/plan-reduction-batch-pass2` |
+| Branch | `planner/batch-second-pass-and-window-topn` |
 | Status | prototype in rc7; present in rc8 |
 | Variables | `batch_reduce_keys_after_conversions` (false), `batch_over_window_to_topn` (false) |
 | Design note | [`streaming-plan-reduction.md`](../../dev/src/design/streaming-plan-reduction.md), section "BP and BT" |
