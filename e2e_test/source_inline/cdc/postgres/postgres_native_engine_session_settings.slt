@@ -44,6 +44,7 @@ PGDATABASE=${PGDATABASE:-postgres} psql -At -U rw_native_guc_user -c "SELECT '\x
 ----
 \012
 
+
 statement ok
 create source pg_native_guc_src with (
     connector = 'postgres-cdc',

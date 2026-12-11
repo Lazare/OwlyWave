@@ -84,11 +84,11 @@ system ok
 psql -v ON_ERROR_STOP=1 "postgres://root@$RISEDEV_RW_FRONTEND_LISTEN_ADDRESS:$RISEDEV_RW_FRONTEND_PORT/dev" -c "
     create source pg_native_default_src_dbz_opt with (
         connector = 'postgres-cdc',
-        hostname = '${PGHOST:localhost}',
-        port = '${PGPORT:5432}',
-        username = '${PGUSER:$USER}',
-        password = '${PGPASSWORD:}',
-        database.name = '${PGDATABASE:postgres}',
+        hostname = '${PGHOST:-localhost}',
+        port = '${PGPORT:-5432}',
+        username = '${PGUSER:-$USER}',
+        password = '${PGPASSWORD:-}',
+        database.name = '${PGDATABASE:-postgres}',
         schema.name = 'public',
         publication.name = 'pg_native_default_pub',
         publication.create.enable = 'false',
@@ -155,11 +155,11 @@ system ok
 psql -v ON_ERROR_STOP=1 "postgres://root@$RISEDEV_RW_FRONTEND_LISTEN_ADDRESS:$RISEDEV_RW_FRONTEND_PORT/dev" -c "
     create source pg_native_default_src_explicit_native with (
         connector = 'postgres-cdc',
-        hostname = '${PGHOST:localhost}',
-        port = '${PGPORT:5432}',
-        username = '${PGUSER:$USER}',
-        password = '${PGPASSWORD:}',
-        database.name = '${PGDATABASE:postgres}',
+        hostname = '${PGHOST:-localhost}',
+        port = '${PGPORT:-5432}',
+        username = '${PGUSER:-$USER}',
+        password = '${PGPASSWORD:-}',
+        database.name = '${PGDATABASE:-postgres}',
         schema.name = 'public',
         publication.name = 'pg_native_default_pub',
         publication.create.enable = 'false',
