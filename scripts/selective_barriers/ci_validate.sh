@@ -448,6 +448,17 @@ CDC_POSTGRES_SLT=(
   ./e2e_test/source_inline/cdc/postgres/postgres_native_engine.slt
   ./e2e_test/source_inline/cdc/postgres/postgres_native_engine_validate.slt
   ./e2e_test/source_inline/cdc/postgres/postgres_native_engine_primary_key_include.slt
+  ./e2e_test/source_inline/cdc/postgres/postgres_backfill_key_collation.slt
+  ./e2e_test/source_inline/cdc/postgres/postgres_backfill_split_bounds.slt
+  ./e2e_test/source_inline/cdc/postgres/postgres_backfill_split_outside_ddl_lock.slt
+  ./e2e_test/source_inline/cdc/postgres/postgres_native_engine_default.slt
+  ./e2e_test/source_inline/cdc/postgres/postgres_native_engine_session_settings.slt
+  ./e2e_test/source_inline/cdc/postgres/postgres_default_time_precision_mode.slt
+  ./e2e_test/source_inline/cdc/postgres/postgres_null_with_default.slt
+  ./e2e_test/source_inline/cdc/postgres/postgres_publication_reuse.slt
+  ./e2e_test/source_inline/cdc/postgres/postgres_quoted_column_identifier.slt
+  ./e2e_test/source_inline/cdc/postgres/postgres_select_privilege.slt
+  ./e2e_test/source_inline/cdc/postgres/postgres_variant_reject.slt
 )
 
 step_cdc_postgres() {
